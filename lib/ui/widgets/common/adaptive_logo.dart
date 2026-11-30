@@ -1,4 +1,4 @@
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 
 import 'package:data7_expedicao/core/constants/app_assets.dart';
 import 'package:data7_expedicao/core/theme/theme_extensions.dart';

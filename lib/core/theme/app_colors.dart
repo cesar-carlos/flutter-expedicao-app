@@ -1,4 +1,4 @@
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 
 /// Classe com as cores definidas para o tema da aplicação
 class AppColors {

@@ -1,5 +1,5 @@
 import 'dart:io';
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 
 import 'package:data7_expedicao/domain/usecases/user/register_user_usecase.dart';
 import 'package:data7_expedicao/domain/models/user/user_models.dart';

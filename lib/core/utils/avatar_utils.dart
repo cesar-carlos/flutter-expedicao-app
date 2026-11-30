@@ -1,7 +1,7 @@
 import 'dart:convert';
 import 'dart:typed_data';
 
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 import 'package:data7_expedicao/core/theme/app_fonts.dart';
 
 /// Utilitários centralizados para gerenciamento de avatares

@@ -1,5 +1,5 @@
 import 'package:hive/hive.dart';
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 
 part 'user_preferences.g.dart';
 
