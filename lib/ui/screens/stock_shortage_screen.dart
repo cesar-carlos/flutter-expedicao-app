@@ -1,6 +1,7 @@
 import 'package:go_router/go_router.dart';
 import 'package:material_ui/material_ui.dart';
 
+import 'package:data7_expedicao/core/constants/ui_constants.dart';
 import 'package:data7_expedicao/core/results/app_failure.dart';
 import 'package:data7_expedicao/domain/models/stock_shortage.dart';
 import 'package:data7_expedicao/domain/models/stock_shortage_quantity.dart';
@@ -66,30 +67,39 @@ class _StockShortageScreenState extends State<StockShortageScreen> {
         appBar: AppBar(title: Text(vm.isCorrection ? 'Alterar falta de estoque' : 'Informar falta de estoque')),
         body: SafeArea(
           child: SingleChildScrollView(
-            padding: const EdgeInsets.all(16),
+            padding: const EdgeInsets.symmetric(
+              horizontal: UIConstants.smallPadding,
+              vertical: UIConstants.defaultPadding,
+            ),
             child: Form(
               key: _form,
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.stretch,
                 children: [
-                  Text(widget.productName, style: Theme.of(context).textTheme.titleLarge),
-                  Text('Separação ${widget.line.separation} • Item ${widget.line.item}'),
-                  const SizedBox(height: 16),
+                  _ShortageProductSummary(
+                    productName: widget.productName,
+                    line: widget.line,
+                    data: data,
+                    cart: data?.correctionFields['CodCarrinho'] ?? widget.selection['CodCarrinho'],
+                  ),
+                  const SizedBox(height: UIConstants.defaultPadding),
                   if (vm.busy) const LinearProgressIndicator(),
                   if (data != null) ...[
-                    Text('Produto ${data.product} • Unidade ${data.unit} • Local ${data.location}'),
-                    Text('Carrinho ${data.correctionFields['CodCarrinho'] ?? widget.selection['CodCarrinho']}'),
-                    const SizedBox(height: 12),
                     Text(
-                      'Solicitado: ${data.demand.wireValue}\nSeparado: ${data.physical.wireValue}\nFalta atual: ${data.shortage.wireValue}',
+                      'Detalhes da falta',
+                      style: Theme.of(context).textTheme.titleMedium?.copyWith(fontWeight: FontWeight.bold),
                     ),
-                    const SizedBox(height: 16),
+                    const SizedBox(height: UIConstants.defaultPadding),
                     TextFormField(
                       controller: _quantity,
                       enabled: !vm.busy && vm.pending == null && !vm.saved,
                       decoration: InputDecoration(
                         labelText: vm.isCorrection ? 'Novo total da falta' : 'Total não encontrado',
                         helperText: 'Informe o total. O valor não será somado à falta atual.',
+                        helperMaxLines: 3,
+                        errorMaxLines: 4,
+                        filled: true,
+                        fillColor: colors.surfaceContainerLowest,
                       ),
                       keyboardType: const TextInputType.numberWithOptions(decimal: true),
                       textInputAction: TextInputAction.next,
@@ -109,13 +119,23 @@ class _StockShortageScreenState extends State<StockShortageScreen> {
                     TextFormField(
                       controller: _reason,
                       enabled: !vm.busy && vm.pending == null && !vm.saved,
-                      decoration: const InputDecoration(labelText: 'Motivo'),
+                      decoration: InputDecoration(
+                        labelText: 'Motivo / observação',
+                        hintText: 'Descreva o motivo da falta e os detalhes encontrados na separação.',
+                        alignLabelWithHint: true,
+                        filled: true,
+                        fillColor: colors.surfaceContainerLowest,
+                        contentPadding: const EdgeInsets.all(UIConstants.defaultPadding),
+                      ),
+                      keyboardType: TextInputType.multiline,
+                      textInputAction: TextInputAction.newline,
                       maxLength: 1000,
-                      minLines: 2,
-                      maxLines: 4,
+                      minLines: 5,
+                      maxLines: 8,
                       validator: (value) => value == null || value.trim().isEmpty ? 'Informe o motivo.' : null,
                     ),
                   ],
+                  const SizedBox(height: UIConstants.smallPadding),
                   if (vm.error != null)
                     Padding(
                       padding: const EdgeInsets.symmetric(vertical: 16),
@@ -130,6 +150,9 @@ class _StockShortageScreenState extends State<StockShortageScreen> {
                     FilledButton(onPressed: () => context.pop(true), child: const Text('Voltar ao picking')),
                   ] else if (vm.pending != null || data != null)
                     FilledButton(
+                      style: FilledButton.styleFrom(
+                        minimumSize: const Size.fromHeight(UIConstants.defaultButtonHeight),
+                      ),
                       onPressed: vm.busy
                           ? null
                           : () {
@@ -164,6 +187,87 @@ class _StockShortageScreenState extends State<StockShortageScreen> {
           ),
         ),
       ),
+    );
+  }
+}
+
+class _ShortageProductSummary extends StatelessWidget {
+  final String productName;
+  final StockShortageLine line;
+  final StockShortageContext? data;
+  final Object? cart;
+
+  const _ShortageProductSummary({
+    required this.productName,
+    required this.line,
+    required this.data,
+    required this.cart,
+  });
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    final colors = theme.colorScheme;
+    final current = data;
+    return Container(
+      padding: const EdgeInsets.all(UIConstants.defaultPadding),
+      decoration: BoxDecoration(
+        color: colors.surfaceContainerLow,
+        borderRadius: BorderRadius.circular(UIConstants.defaultBorderRadius),
+        border: Border.all(color: colors.outlineVariant),
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Text(
+            'Separação ${line.separation} • Item ${line.item}',
+            style: theme.textTheme.labelLarge?.copyWith(color: colors.onSurfaceVariant),
+          ),
+          const SizedBox(height: UIConstants.smallPadding),
+          Text(productName, style: theme.textTheme.titleMedium?.copyWith(fontWeight: FontWeight.bold)),
+          if (current != null) ...[
+            const SizedBox(height: UIConstants.smallPadding),
+            Text(
+              'Produto ${current.product} • Unidade ${current.unit} • Local ${current.location}',
+              style: theme.textTheme.bodyMedium,
+            ),
+            Text('Carrinho $cart', style: theme.textTheme.bodyMedium),
+            const Padding(
+              padding: EdgeInsets.symmetric(vertical: UIConstants.smallPadding),
+              child: Divider(height: 1),
+            ),
+            Wrap(
+              spacing: UIConstants.largePadding,
+              runSpacing: UIConstants.smallPadding,
+              children: [
+                _ShortageBalance(label: 'Solicitado', value: current.demand.wireValue),
+                _ShortageBalance(label: 'Separado', value: current.physical.wireValue),
+                _ShortageBalance(label: 'Falta atual', value: current.shortage.wireValue),
+              ],
+            ),
+          ],
+        ],
+      ),
+    );
+  }
+}
+
+class _ShortageBalance extends StatelessWidget {
+  final String label;
+  final String value;
+
+  const _ShortageBalance({required this.label, required this.value});
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      mainAxisSize: MainAxisSize.min,
+      children: [
+        Text(label, style: theme.textTheme.labelMedium?.copyWith(color: theme.colorScheme.onSurfaceVariant)),
+        Text(value.replaceAll('.', ','), style: theme.textTheme.titleMedium?.copyWith(fontWeight: FontWeight.bold)),
+      ],
     );
   }
 }

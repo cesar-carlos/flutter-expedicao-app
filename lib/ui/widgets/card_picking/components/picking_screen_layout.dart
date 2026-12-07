@@ -1,15 +1,14 @@
-import 'package:data7_expedicao/ui/widgets/card_picking/stock_shortage_button.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:provider/provider.dart';
 
-import 'package:data7_expedicao/ui/widgets/card_picking/widgets/index.dart';
-import 'package:data7_expedicao/presentation/viewmodels/card_picking_viewmodel.dart';
-import 'package:data7_expedicao/domain/models/expedition_cart_route_internship_consultation_model.dart';
-import 'package:data7_expedicao/ui/widgets/card_picking/widgets/barcode_scanner_card_optimized.dart';
-import 'package:data7_expedicao/ui/widgets/card_picking/components/picking_scan_state.dart';
 import 'package:data7_expedicao/core/constants/ui_constants.dart';
-import 'package:data7_expedicao/domain/models/separate_item_consultation_model.dart';
+import 'package:data7_expedicao/domain/models/expedition_cart_route_internship_consultation_model.dart';
 import 'package:data7_expedicao/domain/models/picking_state.dart';
+import 'package:data7_expedicao/domain/models/separate_item_consultation_model.dart';
+import 'package:data7_expedicao/presentation/viewmodels/card_picking_viewmodel.dart';
+import 'package:data7_expedicao/ui/widgets/card_picking/components/picking_scan_state.dart';
+import 'package:data7_expedicao/ui/widgets/card_picking/widgets/barcode_scanner_card_optimized.dart';
+import 'package:data7_expedicao/ui/widgets/card_picking/widgets/index.dart';
 
 class PickingScreenLayout extends StatelessWidget {
   final ExpeditionCartRouteInternshipConsultationModel cart;
@@ -83,19 +82,14 @@ class PickingScreenLayout extends StatelessWidget {
       selector: (_, vm) => _NextItemViewData.fromViewModel(vm),
       builder: (context, data, _) {
         return RepaintBoundary(
-          child: Column(
-            children: [
-              NextItemCard(
-                nextItem: data.nextItem,
-                completedCount: data.completedCount,
-                totalCount: data.totalCount,
-                userSectorCode: data.userSectorCode,
-                pickedQuantity: data.pickedQuantity,
-                itemState: data.itemState,
-                hasItemsForUserSector: data.hasItemsForUserSector,
-              ),
-              if (data.nextItem != null) StockShortageButton(item: data.nextItem!, viewModel: viewModel),
-            ],
+          child: NextItemCard(
+            nextItem: data.nextItem,
+            completedCount: data.completedCount,
+            totalCount: data.totalCount,
+            userSectorCode: data.userSectorCode,
+            pickedQuantity: data.pickedQuantity,
+            itemState: data.itemState,
+            hasItemsForUserSector: data.hasItemsForUserSector,
           ),
         );
       },

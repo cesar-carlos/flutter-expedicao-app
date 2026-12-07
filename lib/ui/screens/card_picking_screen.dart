@@ -1,21 +1,23 @@
 import 'dart:async';
 
+import 'package:go_router/go_router.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:provider/provider.dart';
-import 'package:go_router/go_router.dart';
 
-import 'package:data7_expedicao/core/utils/app_logger.dart';
-import 'package:data7_expedicao/domain/models/user_system_models.dart';
-import 'package:data7_expedicao/presentation/viewmodels/card_picking_viewmodel.dart';
-import 'package:data7_expedicao/domain/models/expedition_cart_route_internship_consultation_model.dart';
-import 'package:data7_expedicao/ui/widgets/card_picking/picking_actions_bottom_bar.dart';
-import 'package:data7_expedicao/ui/widgets/card_picking/picking_card_scan.dart';
-import 'package:data7_expedicao/ui/widgets/common/custom_app_bar.dart';
-import 'package:data7_expedicao/ui/widgets/card_picking/cart_status_warning.dart';
-import 'package:data7_expedicao/ui/widgets/cart_title_with_connection_status.dart';
-import 'package:data7_expedicao/ui/widgets/cart_status_bar.dart';
 import 'package:data7_expedicao/core/theme/app_colors.dart';
 import 'package:data7_expedicao/core/theme/app_fonts.dart';
+import 'package:data7_expedicao/core/utils/app_logger.dart';
+import 'package:data7_expedicao/domain/models/expedition_cart_route_internship_consultation_model.dart';
+import 'package:data7_expedicao/domain/models/user_system_models.dart';
+import 'package:data7_expedicao/presentation/viewmodels/card_picking_viewmodel.dart';
+import 'package:data7_expedicao/ui/widgets/card_picking/cart_status_warning.dart';
+import 'package:data7_expedicao/ui/widgets/card_picking/picking_actions_bottom_bar.dart';
+import 'package:data7_expedicao/ui/widgets/card_picking/picking_card_scan.dart';
+import 'package:data7_expedicao/ui/widgets/card_picking/picking_options_menu.dart';
+import 'package:data7_expedicao/ui/widgets/card_picking/stock_shortage_action.dart';
+import 'package:data7_expedicao/ui/widgets/cart_status_bar.dart';
+import 'package:data7_expedicao/ui/widgets/cart_title_with_connection_status.dart';
+import 'package:data7_expedicao/ui/widgets/common/custom_app_bar.dart';
 
 class CardPickingScreen extends StatefulWidget {
   final ExpeditionCartRouteInternshipConsultationModel cart;
@@ -145,49 +147,21 @@ class _CardPickingScreenState extends State<CardPickingScreen> with WidgetsBindi
             ),
           ),
 
-          PopupMenuButton<String>(
-            onSelected: (value) => _onMenuItemSelected(context, value),
-            itemBuilder: (context) => [
-              const PopupMenuItem(
-                value: 'pending',
-                child: Row(
-                  children: [
-                    Icon(Icons.pending_actions, color: AppColors.warning, size: 20),
-                    SizedBox(width: 12),
-                    Text('Produtos Pendentes'),
-                  ],
-                ),
-              ),
-              const PopupMenuItem(
-                value: 'completed',
-                child: Row(
-                  children: [
-                    Icon(Icons.check_circle, color: AppColors.success, size: 20),
-                    SizedBox(width: 12),
-                    Text('Produtos Separados'),
-                  ],
-                ),
-              ),
-              const PopupMenuDivider(),
-              const PopupMenuItem(
-                value: 'cart_info',
-                child: Row(
-                  children: [Icon(Icons.info_outline, size: 20), SizedBox(width: 12), Text('Informações do Carrinho')],
-                ),
-              ),
-              const PopupMenuItem(
-                value: 'progress',
-                child: Row(
-                  children: [
-                    Icon(Icons.analytics_outlined, size: 20),
-                    SizedBox(width: 12),
-                    Text('Progresso da Separação'),
-                  ],
-                ),
-              ),
-            ],
-            icon: const Icon(Icons.more_vert),
-            tooltip: 'Mais opções',
+          Consumer<CardPickingViewModel>(
+            builder: (context, viewModel, _) {
+              final action = StockShortageAction(item: viewModel.nextItem, viewModel: viewModel);
+              return PickingOptionsMenu(
+                shortageLabel: action.label,
+                shortageEnabled: action.enabled,
+                onSelected: (value) {
+                  if (value == 'stock_shortage') {
+                    unawaited(action.open(context));
+                  } else {
+                    _onMenuItemSelected(context, value);
+                  }
+                },
+              );
+            },
           ),
         ],
       ),

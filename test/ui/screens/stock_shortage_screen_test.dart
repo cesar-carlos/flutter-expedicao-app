@@ -61,7 +61,9 @@ void main() {
     await mount(tester);
     expect(repo.contextModes, [false, true]);
     expect(find.text('Alterar falta de estoque'), findsOneWidget);
-    expect(find.text('2,0000'), findsOneWidget);
+    expect(tester.widget<EditableText>(find.byType(EditableText).first).controller.text, '2,0000');
+    expect(find.text('2,0000', skipOffstage: true).evaluate().where((element) => element.widget is Text), hasLength(1));
+    expect(find.text('2.0000'), findsNothing);
     expect(repo.calls, isEmpty);
   });
   testWidgets('should preserve business refusal without attempting correction for another 50090', (tester) async {
