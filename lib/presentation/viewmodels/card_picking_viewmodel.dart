@@ -363,7 +363,7 @@ class CardPickingViewModel extends ChangeNotifier {
       stateManager: _stateManager,
       pendingOperations: _pendingOperations,
       isDisposed: () => _disposed,
-      notifyListeners: _safeNotifyListeners,
+      notifyListeners: _notifyPickingStateChanged,
       scheduleQueuedResync: _scheduleQueuedResyncIfReady,
       notifyOperationError: _notifyOperationError,
     );
@@ -384,6 +384,12 @@ class CardPickingViewModel extends ChangeNotifier {
     if (!_disposed) {
       notifyListeners();
     }
+  }
+
+  void _notifyPickingStateChanged() {
+    if (_disposed) return;
+    _nextItemCacheManager.update(_items, isItemCompleted);
+    _safeNotifyListeners();
   }
 
   void _setError(String message) {
@@ -504,6 +510,10 @@ class CardPickingViewModel extends ChangeNotifier {
       final userSystem = appUser.userSystemModel;
       final sessionId = socketValidation.sessionId!;
 
+      if (quantity <= 0 || quantity > item.remainingPickingQuantity(getPickedQuantity(itemId))) {
+        return AddItemSeparationResult.error('A quantidade excede o saldo disponível após considerar a falta.');
+      }
+
       final params = AddItemSeparationParams(
         codEmpresa: _cart!.codEmpresa,
         codSepararEstoque: _cart!.codOrigem,
@@ -533,7 +543,7 @@ class CardPickingViewModel extends ChangeNotifier {
   void _updateLocalPickingStateOptimistic(String itemId, int quantity, DateTime timestamp) {
     if (_disposed) return;
     _stateManager.updateItemQuantityAndAddPending(itemId, quantity, timestamp);
-    _safeNotifyListeners();
+    _notifyPickingStateChanged();
   }
 
   void updatePickedQuantity(String itemId, int quantity) {
@@ -586,6 +596,10 @@ class CardPickingViewModel extends ChangeNotifier {
       final userSystem = appUser.userSystemModel;
       final sessionId = socketValidation.sessionId!;
 
+      if (delta > item.remainingPickingQuantity(getPickedQuantity(itemId))) {
+        return AddItemSeparationResult.error('A quantidade excede o saldo disponível após considerar a falta.');
+      }
+
       _stateManager.updateItemQuantity(itemId, newQuantity);
       _nextItemCacheManager.update(_items, isItemCompleted);
       _safeNotifyListeners();
@@ -637,7 +651,7 @@ class CardPickingViewModel extends ChangeNotifier {
   bool isItemCompleted(String itemId) {
     final item = _findItemByItemId(itemId);
     if (item == null || (item.quantidadeFaltaEstoque ?? 0) <= 0) return _stateManager.isItemCompleted(itemId);
-    return item.shortageCoverage?.isCovered ?? false;
+    return item.pickingCoverage(getPickedQuantity(itemId)).isCovered;
   }
 
   int get maxQuantityForNextItem => _nextItemCacheManager.maxQuantity(getPickedQuantity);

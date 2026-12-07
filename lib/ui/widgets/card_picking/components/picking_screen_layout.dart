@@ -167,6 +167,7 @@ class _NextItemViewData {
       identical(this, other) ||
       other is _NextItemViewData &&
           nextItem?.item == other.nextItem?.item &&
+          nextItem?.pickingCoverage(0).remaining == other.nextItem?.pickingCoverage(0).remaining &&
           completedCount == other.completedCount &&
           totalCount == other.totalCount &&
           userSectorCode == other.userSectorCode &&
@@ -187,6 +188,7 @@ class _NextItemViewData {
   @override
   int get hashCode => Object.hash(
     nextItem?.item,
+    nextItem?.pickingCoverage(0).remaining,
     completedCount,
     totalCount,
     userSectorCode,
@@ -203,19 +205,27 @@ class _NextItemViewData {
 class _QuantitySelectorViewData {
   final String? nextItemId;
   final int maxQuantity;
+  final String? remaining;
 
-  _QuantitySelectorViewData({this.nextItemId, required this.maxQuantity});
+  _QuantitySelectorViewData({this.nextItemId, required this.maxQuantity, this.remaining});
 
   factory _QuantitySelectorViewData.fromViewModel(CardPickingViewModel vm) {
     final nextItem = vm.nextItem;
-    return _QuantitySelectorViewData(nextItemId: nextItem?.item, maxQuantity: vm.maxQuantityForNextItem);
+    return _QuantitySelectorViewData(
+      nextItemId: nextItem?.item,
+      maxQuantity: vm.maxQuantityForNextItem,
+      remaining: nextItem?.pickingCoverage(vm.getPickedQuantity(nextItem.item)).remaining,
+    );
   }
 
   @override
   bool operator ==(Object other) =>
       identical(this, other) ||
-      other is _QuantitySelectorViewData && nextItemId == other.nextItemId && maxQuantity == other.maxQuantity;
+      other is _QuantitySelectorViewData &&
+          nextItemId == other.nextItemId &&
+          maxQuantity == other.maxQuantity &&
+          remaining == other.remaining;
 
   @override
-  int get hashCode => Object.hash(nextItemId, maxQuantity);
+  int get hashCode => Object.hash(nextItemId, maxQuantity, remaining);
 }

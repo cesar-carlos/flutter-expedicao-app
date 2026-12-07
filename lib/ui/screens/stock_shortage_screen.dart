@@ -4,6 +4,7 @@ import 'package:material_ui/material_ui.dart';
 import 'package:data7_expedicao/core/constants/ui_constants.dart';
 import 'package:data7_expedicao/core/results/app_failure.dart';
 import 'package:data7_expedicao/domain/models/stock_shortage.dart';
+import 'package:data7_expedicao/domain/models/stock_shortage_coverage.dart';
 import 'package:data7_expedicao/domain/models/stock_shortage_quantity.dart';
 import 'package:data7_expedicao/presentation/viewmodels/stock_shortage_viewmodel.dart';
 
@@ -42,7 +43,14 @@ class _StockShortageScreenState extends State<StockShortageScreen> {
     final current = widget.viewModel.context;
     if (current != null && !identical(current, _displayed)) {
       _displayed = current;
-      if (widget.viewModel.isCorrection) _quantity.text = current.shortage.wireValue.replaceAll('.', ',');
+      final initialQuantity = widget.viewModel.isCorrection
+          ? current.shortage.wireValue
+          : StockShortageCoverage(
+              demand: current.demand,
+              physical: current.physical,
+              shortage: current.shortage,
+            ).remaining;
+      _quantity.text = initialQuantity.replaceAll('.', ',');
     }
     if (mounted) setState(() {});
   }

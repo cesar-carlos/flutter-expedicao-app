@@ -46,6 +46,16 @@ class SeparateItemConsultationModel {
   final double? quantidadeFaltaEstoque;
   final StockShortageCoverage? shortageCoverage;
 
+  /// Cobertura da linha com as leituras atuais, inclusive as pendentes de envio.
+  StockShortageCoverage pickingCoverage(int pickedQuantity) => StockShortageCoverage.fromValues(
+    shortageCoverage?.demand.wireValue ?? quantidade.toStringAsFixed(4),
+    pickedQuantity,
+    shortageCoverage?.shortage.wireValue ?? (quantidadeFaltaEstoque ?? 0).toStringAsFixed(4),
+  );
+
+  int remainingPickingQuantity(int pickedQuantity) =>
+      int.parse(pickingCoverage(pickedQuantity).remaining.split('.').first);
+
   final List<SeparateItemUnidadeMedidaConsultationModel> unidadeMedidas;
 
   SeparateItemConsultationModel({

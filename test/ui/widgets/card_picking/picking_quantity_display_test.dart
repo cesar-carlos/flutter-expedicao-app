@@ -1,0 +1,94 @@
+import 'package:material_ui/material_ui.dart';
+import 'package:flutter_test/flutter_test.dart';
+import 'package:data7_expedicao/domain/models/separate_item_consultation_model.dart';
+import 'package:data7_expedicao/domain/models/expedition_origem_model.dart';
+import 'package:data7_expedicao/domain/models/situation/situation_model.dart';
+import 'package:data7_expedicao/presentation/viewmodels/card_picking_viewmodel.dart';
+import 'package:data7_expedicao/ui/widgets/card_picking/widgets/next_item_card.dart';
+import 'package:data7_expedicao/ui/widgets/card_picking/widgets/quantity_selector_card.dart';
+
+void main() {
+  for (final shortage in [0.0, 3.0, 3.5]) {
+    testWidgets('exibe previsão e saldo físicos descontando falta $shortage', (tester) async {
+      final item = SeparateItemConsultationModel(
+        codEmpresa: 1,
+        codSepararEstoque: 1,
+        item: '1',
+        origem: ExpeditionOrigem.separacaoEstoque,
+        codOrigem: 1,
+        codProduto: 1,
+        nomeProduto: 'Produto',
+        ativo: Situation.ativo,
+        codTipoProduto: 'P',
+        codUnidadeMedida: 'UN',
+        nomeUnidadeMedida: 'Unidade',
+        codGrupoProduto: 1,
+        nomeGrupoProduto: 'Grupo',
+        codLocalArmazenagem: 1,
+        nomeLocaArmazenagem: 'Local',
+        quantidade: 10,
+        quantidadeInterna: 10,
+        quantidadeExterna: 0,
+        quantidadeSeparacao: 0,
+        quantidadeFaltaEstoque: shortage,
+        unidadeMedidas: [],
+      );
+      final vm = _PickingViewModel(item);
+      final controller = TextEditingController(text: '1');
+      final focus = FocusNode();
+      await tester.pumpWidget(
+        MaterialApp(
+          home: Scaffold(
+            body: Column(
+              children: [
+                NextItemCard(
+                  nextItem: item,
+                  completedCount: 0,
+                  totalCount: 1,
+                  userSectorCode: null,
+                  pickedQuantity: 5,
+                  itemState: null,
+                  hasItemsForUserSector: true,
+                ),
+                QuantitySelectorCard(controller: controller, focusNode: focus, viewModel: vm),
+              ],
+            ),
+          ),
+        ),
+      );
+      final expected = switch (shortage) {
+        3.0 => '7,0000',
+        3.5 => '6,5000',
+        _ => '10,0000',
+      };
+      final remaining = switch (shortage) {
+        3.0 => '2,0000',
+        3.5 => '1,5000',
+        _ => '5,0000',
+      };
+      expect(find.text('5/$expected'), findsOneWidget);
+      expect(find.text('Quantidade restante a separar: $remaining'), findsOneWidget);
+      expect(controller.text, '1');
+      await tester.enterText(find.byType(TextField), '9');
+      expect(controller.text, switch (shortage) {
+        3.0 => '2',
+        3.5 => '1',
+        _ => '5',
+      });
+      expect(tester.takeException(), isNull);
+      await tester.pumpWidget(const SizedBox.shrink());
+      controller.dispose();
+      focus.dispose();
+    });
+  }
+}
+
+class _PickingViewModel extends Fake implements CardPickingViewModel {
+  _PickingViewModel(this.nextItem);
+  @override
+  final SeparateItemConsultationModel nextItem;
+  @override
+  int getPickedQuantity(String itemId) => 5;
+  @override
+  int get maxQuantityForNextItem => nextItem.remainingPickingQuantity(5);
+}

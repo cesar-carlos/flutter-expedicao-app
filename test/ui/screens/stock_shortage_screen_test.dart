@@ -47,8 +47,20 @@ void main() {
     await tester.pumpAndSettle();
   }
 
+  testWidgets('should prefill remaining quantity without sending a registration', (tester) async {
+    await mount(tester);
+    expect(tester.widget<EditableText>(find.byType(EditableText).first).controller.text, '3,0000');
+    expect(repo.calls, isEmpty);
+    await tester.ensureVisible(find.text('Registrar falta'));
+    await tester.tap(find.text('Registrar falta'));
+    await tester.pump();
+    expect(find.text('Informe o motivo.'), findsOneWidget);
+    expect(repo.calls, isEmpty);
+  });
+
   testWidgets('should require quantity and reason before sending', (tester) async {
     await mount(tester);
+    await tester.enterText(find.byType(TextFormField).first, '');
     await tester.ensureVisible(find.text('Registrar falta'));
     await tester.tap(find.text('Registrar falta'));
     await tester.pump();

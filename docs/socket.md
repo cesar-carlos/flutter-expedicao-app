@@ -228,10 +228,24 @@ Os resultados esperados do roteiro ainda exigem execução e evidências de
 homologação; não constituem confirmação de testes no dispositivo.
 
 Fluxo habilitado por pedido do responsável para testes em ambiente controlado.
-A tela dedicada abre por **Informar falta** / **Alterar falta** no próximo item
-ou na lista do picking. A identificação é empresa + separação + item solicitado;
+A tela dedicada abre por **Informar falta** / **Alterar falta** no menu de
+opções do picking (para o próximo item) ou na lista de produtos. A identificação é empresa + separação + item solicitado;
 a marca QE possui outra chave. O formulário mostra saldos do contexto, exige
 total positivo e motivo e não soma o novo total à falta anterior.
+
+No novo registro, **Total não encontrado** vem preenchido com o saldo do
+contexto (solicitado − físico − falta); o operador pode editá-lo e deve informar
+o motivo e confirmar. Na correção, o campo recebe a falta atual, não o saldo.
+A interface usa vírgula decimal; o protocolo mantém ponto e escala quatro.
+
+Durante a coleta, o saldo considera as leituras físicas atuais, inclusive as
+pendentes de sincronização, e desconta a falta da mesma linha solicitada.
+Com demanda 10, falta 3 e físico 5, **Separado / previsto** mostra `5/7,0000`
+e o restante mostra `2,0000`. O campo de leitura indica a quantidade da próxima
+coleta, não o saldo total. O coletor recusa leitura/edição excedente antes do
+envio e avança ao próximo item quando físico + falta = demanda. Se a coleta
+falhar na sincronização, restaura o físico e recalcula o próximo item, exibindo
+o erro. A validação transacional do servidor permanece soberana.
 
 - Registro: `separacao.falta.contexto` → `separacao.falta.registro`, com seleção
   explícita dos três identificadores do carrinho/estágio.

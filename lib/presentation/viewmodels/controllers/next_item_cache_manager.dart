@@ -23,10 +23,7 @@ class NextItemCacheManager {
 
   /// Recalcula o cache a partir da lista atual de itens
   /// (espelha o antigo `_updateNextItemCache`).
-  void update(
-    List<SeparateItemConsultationModel> items,
-    bool Function(String itemId) isItemCompleted,
-  ) {
+  void update(List<SeparateItemConsultationModel> items, bool Function(String itemId) isItemCompleted) {
     _cache = _findNext(items, isItemCompleted);
   }
 
@@ -41,14 +38,13 @@ class NextItemCacheManager {
   }
 
   /// Quantidade máxima que ainda pode ser separada para o próximo item em
-  /// cache. Preserva exatamente a regra antiga de `maxQuantityForNextItem`:
-  /// retorna 999 sem item em cache e no mínimo 1 quando o restante é <= 0.
+  /// cache, descontando as leituras atuais e a falta registrada na linha.
+  /// Mantém o mínimo 1 exigido pelo seletor; a leitura valida o saldo real.
   int maxQuantity(int Function(String itemId) getPickedQuantity) {
     final nextItem = _cache;
     if (nextItem == null) return 999;
-    final totalQuantity = nextItem.quantidade.toInt();
     final pickedQuantity = getPickedQuantity(nextItem.item);
-    final remainingQuantity = totalQuantity - pickedQuantity;
+    final remainingQuantity = nextItem.remainingPickingQuantity(pickedQuantity);
     return remainingQuantity > 0 ? remainingQuantity : 1;
   }
 

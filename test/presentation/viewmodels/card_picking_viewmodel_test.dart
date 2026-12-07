@@ -599,6 +599,70 @@ void main() {
       expect(viewModel.items, hasLength(1));
     });
 
+    for (final failSync in [false, true]) {
+      test('avança em 7 físicos + 3 faltantes e restaura após falha: $failSync', () async {
+        final queuedAddUseCase = QueuedAddItemSeparationUseCase();
+        final response = Completer<Result<AddItemSeparationSuccess>>();
+        queuedAddUseCase.pendingResponses.add(response);
+        viewModel.dispose();
+        viewModel = CardPickingViewModel.withDependencies(
+          repository: repository,
+          sectorStockRepository: sectorStockRepository,
+          filtersStorage: filtersStorage,
+          addItemSeparationUseCase: queuedAddUseCase,
+          saveSeparationCartUseCase: buildSaveCartUseCase(userSessionService),
+          userSessionService: userSessionService,
+          validateSocketState: () => SocketValidationResult.success('abcd12345678'),
+          cartEventRepository: eventRepository,
+          shelfScanningService: ShelfScanningService(),
+          stateManager: PickingStateManager(),
+          cartValidationService: CartValidationService(repository: repository),
+          unitConversions: buildUnitConversions(),
+        );
+
+        userSessionService.session = AppUser(
+          codLoginApp: 1,
+          ativo: Situation.ativo,
+          nome: 'Usuario',
+          codUsuario: 10,
+          userSystemModel: buildUserModel(),
+        );
+
+        final first = SeparateItemConsultationModel.fromJson(
+          buildPendingItem(quantidadeSeparacao: 6).copyWith(quantidadeFaltaEstoque: 3).toJson(),
+        );
+        final second = buildPendingItem(item: '2');
+        repository.onSelect = (_) async => [first, second];
+        await viewModel.initializeCart(buildCart(), userModel: buildUserModel());
+        expect(viewModel.maxQuantityForNextItem, 1);
+        expect(viewModel.isItemCompleted(first.item), isFalse);
+
+        final result = await viewModel.addScannedItem(itemId: first.item, quantity: 1);
+        expect(result.isSuccess, isTrue);
+        expect(viewModel.getPickedQuantity(first.item), 7);
+        expect(viewModel.isItemCompleted(first.item), isTrue);
+        expect(viewModel.nextItem?.item, second.item);
+        expect(viewModel.maxQuantityForNextItem, 10);
+        expect(viewModel.isItemCompleted(second.item), isFalse);
+
+        final excess = await viewModel.addScannedItem(itemId: first.item, quantity: 1);
+        expect(excess.isSuccess, isFalse);
+        final editedExcess = await viewModel.updatePickedQuantityWithSync(first.item, 8);
+        expect(editedExcess.isSuccess, isFalse);
+        expect(queuedAddUseCase.callCount, 1);
+
+        response.complete(
+          failSync
+              ? Failure(DataFailure(message: 'Falha de sincronização'))
+              : queuedAddUseCase.buildSuccess(_buildAddParamsForItem(first)),
+        );
+        await Future<void>.delayed(Duration.zero);
+        expect(viewModel.getPickedQuantity(first.item), failSync ? 6 : 7);
+        expect(viewModel.isItemCompleted(first.item), !failSync);
+        expect(viewModel.nextItem?.item, failSync ? first.item : second.item);
+      });
+    }
+
     test('switching scanned items does not wait for pending operations or trigger a full refresh', () async {
       final queuedAddUseCase = QueuedAddItemSeparationUseCase();
       final firstPendingResponse = Completer<Result<AddItemSeparationSuccess>>();

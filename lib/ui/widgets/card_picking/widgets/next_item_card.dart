@@ -170,8 +170,8 @@ class NextItemCard extends StatelessWidget {
             child: ProductDetailItem(
               theme: theme,
               colorScheme: colorScheme,
-              label: 'Quantidade',
-              value: '$pickedQuantity/${nextItem.quantidade}',
+              label: 'Separado / previsto',
+              value: '$pickedQuantity/${nextItem.pickingCoverage(0).remaining.replaceAll('.', ',')}',
               icon: Icons.inventory_2,
             ),
           ),

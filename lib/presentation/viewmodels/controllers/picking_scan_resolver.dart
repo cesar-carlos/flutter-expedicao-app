@@ -154,9 +154,8 @@ class PickingScanResolver {
       final item = validation.expectedItem!;
       final effectiveQuantity = _convertQuantityWithBarcode(item, trimmedBarcode, inputQuantity);
 
-      final totalQuantity = item.quantidade.toInt();
       final pickedQuantity = getPickedQuantity(item.item);
-      final remainingQuantity = totalQuantity - pickedQuantity;
+      final remainingQuantity = item.remainingPickingQuantity(pickedQuantity);
 
       if (effectiveQuantity > remainingQuantity) {
         return ScanProcessResult.quantityExceeded(item, effectiveQuantity, remainingQuantity);
@@ -174,10 +173,7 @@ class PickingScanResolver {
 
   /// Registra a métrica de scan a partir do resultado resolvido, preservando as
   /// mensagens de erro usadas anteriormente em cada caminho.
-  void _recordForResult(
-    void Function(bool success, String? errorMessage) record,
-    ScanProcessResult result,
-  ) {
+  void _recordForResult(void Function(bool success, String? errorMessage) record, ScanProcessResult result) {
     switch (result.status) {
       case ScanProcessStatus.success:
       case ScanProcessStatus.shelfScanned:

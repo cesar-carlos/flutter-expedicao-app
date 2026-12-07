@@ -53,6 +53,21 @@ void main() {
     );
   }
 
+  test('desconta falta do saldo antes de aceitar a leitura', () {
+    final item = _buildItem().copyWith(quantidadeFaltaEstoque: 3);
+    pickedQuantities[item.item] = 6;
+    expect(callResolve(items: [item]).status, ScanProcessStatus.success);
+    expect(callResolve(items: [item], inputQuantity: 2).status, ScanProcessStatus.quantityExceeded);
+    pickedQuantities[item.item] = 7;
+    expect(callResolve(items: [item]).status, ScanProcessStatus.quantityExceeded);
+  });
+
+  test('não arredonda saldo fracionário para permitir leitura excedente', () {
+    final item = _buildItem().copyWith(quantidadeFaltaEstoque: 3.0001);
+    pickedQuantities[item.item] = 6;
+    expect(callResolve(items: [item]).status, ScanProcessStatus.quantityExceeded);
+  });
+
   group('PickingScanResolver - early returns', () {
     test('barcode vazio retorna ignored e registra metrica', () {
       final result = callResolve(barcode: '   ');
@@ -69,10 +84,7 @@ void main() {
 
   group('PickingScanResolver - shelf scanning', () {
     test('shelf scanning desativado: nao valida prateleira', () {
-      final result = callResolve(
-        requiresShelfScanning: false,
-        items: [_buildItem(endereco: '01-A-2')],
-      );
+      final result = callResolve(requiresShelfScanning: false, items: [_buildItem(endereco: '01-A-2')]);
       // Vai pro fluxo normal de validacao do produto.
       expect(result.status, isNot(ScanProcessStatus.wrongShelf));
     });
@@ -121,58 +133,48 @@ void main() {
       expect(result.status, ScanProcessStatus.success);
     });
 
-    test(
-      'out-of-sequence: bipar produto de outro item pendente nao retorna wrongShelf',
-      () {
-        // Proximo item da ordem exige scan de prateleira (endereco 01-A-2).
-        // O operador (com permissao) bipa o PRODUTO de outro item pendente.
-        // Sem allowOutOfSequence isso daria wrongShelf; com a permissao, deve
-        // resolver como produto (success).
-        final items = [
-          _buildItem(item: '1', codigoBarras: '111', endereco: '01-A-2'),
-          _buildItem(item: '2', codigoBarras: '7891234567890', endereco: '09-Z-9'),
-        ];
-        final result = callResolve(
-          barcode: '7891234567890', // produto do item 2 (fora de sequencia)
-          requiresShelfScanning: true,
-          items: items,
-          lastScannedAddress: null,
-          allowOutOfSequence: true,
-        );
-        expect(result.status, ScanProcessStatus.success);
-        expect(result.expectedItem?.item, equals('2'));
-        expect(matchedShelves, isEmpty);
-      },
-    );
+    test('out-of-sequence: bipar produto de outro item pendente nao retorna wrongShelf', () {
+      // Proximo item da ordem exige scan de prateleira (endereco 01-A-2).
+      // O operador (com permissao) bipa o PRODUTO de outro item pendente.
+      // Sem allowOutOfSequence isso daria wrongShelf; com a permissao, deve
+      // resolver como produto (success).
+      final items = [
+        _buildItem(item: '1', codigoBarras: '111', endereco: '01-A-2'),
+        _buildItem(item: '2', codigoBarras: '7891234567890', endereco: '09-Z-9'),
+      ];
+      final result = callResolve(
+        barcode: '7891234567890', // produto do item 2 (fora de sequencia)
+        requiresShelfScanning: true,
+        items: items,
+        lastScannedAddress: null,
+        allowOutOfSequence: true,
+      );
+      expect(result.status, ScanProcessStatus.success);
+      expect(result.expectedItem?.item, equals('2'));
+      expect(matchedShelves, isEmpty);
+    });
 
-    test(
-      'out-of-sequence: codigo que nao casa com produto mantem wrongShelf',
-      () {
-        final items = [
-          _buildItem(item: '1', codigoBarras: '111', endereco: '01-A-2'),
-          _buildItem(item: '2', codigoBarras: '222', endereco: '09-Z-9'),
-        ];
-        final result = callResolve(
-          barcode: '99-X-9', // nao bate com produto algum nem com a prateleira
-          requiresShelfScanning: true,
-          items: items,
-          lastScannedAddress: null,
-          allowOutOfSequence: true,
-        );
-        expect(result.status, ScanProcessStatus.wrongShelf);
-        expect(result.expectedShelf, equals('01-A-2'));
-      },
-    );
+    test('out-of-sequence: codigo que nao casa com produto mantem wrongShelf', () {
+      final items = [
+        _buildItem(item: '1', codigoBarras: '111', endereco: '01-A-2'),
+        _buildItem(item: '2', codigoBarras: '222', endereco: '09-Z-9'),
+      ];
+      final result = callResolve(
+        barcode: '99-X-9', // nao bate com produto algum nem com a prateleira
+        requiresShelfScanning: true,
+        items: items,
+        lastScannedAddress: null,
+        allowOutOfSequence: true,
+      );
+      expect(result.status, ScanProcessStatus.wrongShelf);
+      expect(result.expectedShelf, equals('01-A-2'));
+    });
   });
 
   group('PickingScanResolver - validacao do barcode', () {
     test('produto correto + quantidade dentro do limite -> success', () {
       final item = _buildItem(codigoBarras: '7891234567890', quantidade: 5);
-      final result = callResolve(
-        barcode: '7891234567890',
-        inputQuantity: 3,
-        items: [item],
-      );
+      final result = callResolve(barcode: '7891234567890', inputQuantity: 3, items: [item]);
       expect(result.status, ScanProcessStatus.success);
       expect(result.expectedItem?.codigoBarras, equals('7891234567890'));
       expect(result.convertedQuantity, equals(3));
@@ -182,11 +184,7 @@ void main() {
     test('quantidade excederia o restante -> quantityExceeded', () {
       final item = _buildItem(codigoBarras: '7891234567890', quantidade: 5);
       pickedQuantities[item.item] = 3; // ja separou 3, restante = 2
-      final result = callResolve(
-        barcode: '7891234567890',
-        inputQuantity: 5,
-        items: [item],
-      );
+      final result = callResolve(barcode: '7891234567890', inputQuantity: 5, items: [item]);
       expect(result.status, ScanProcessStatus.quantityExceeded);
       expect(result.requestedQuantity, equals(5));
       expect(result.availableQuantity, equals(2));
@@ -197,11 +195,7 @@ void main() {
         _buildItem(item: '1', codigoBarras: 'XYZ', codSetorEstoque: 5),
         _buildItem(item: '2', codigoBarras: '999', codSetorEstoque: 99),
       ];
-      final result = callResolve(
-        barcode: '999',
-        items: items,
-        userSectorCode: 5,
-      );
+      final result = callResolve(barcode: '999', items: items, userSectorCode: 5);
       expect(result.status, ScanProcessStatus.wrongSector);
       expect(result.scannedItem?.item, equals('2'));
     });
@@ -217,24 +211,14 @@ void main() {
     test('todos os itens completados -> allItemsCompleted', () {
       final item = _buildItem(item: '1');
       completedItems.add('1');
-      final result = callResolve(
-        barcode: '7891234567890',
-        items: [item],
-      );
+      final result = callResolve(barcode: '7891234567890', items: [item]);
       expect(result.status, ScanProcessStatus.allItemsCompleted);
     });
 
     test('usuario tem setor mas nao ha mais itens dele -> noItemsForSector', () {
-      final items = [
-        _buildItem(item: '1', codSetorEstoque: 99),
-        _buildItem(item: '2', codSetorEstoque: 99),
-      ];
+      final items = [_buildItem(item: '1', codSetorEstoque: 99), _buildItem(item: '2', codSetorEstoque: 99)];
       completedItems.addAll(['1', '2']);
-      final result = callResolve(
-        barcode: '7891234567890',
-        items: items,
-        userSectorCode: 5,
-      );
+      final result = callResolve(barcode: '7891234567890', items: items, userSectorCode: 5);
       expect(result.status, ScanProcessStatus.noItemsForSector);
       expect(result.userSectorCode, equals(5));
     });
@@ -247,11 +231,7 @@ void main() {
         quantidade: 100,
         unidadeMedidas: [_buildUnidade(codigoBarras: 'CX12', codUnidadeMedida: 'CX', fatorConversao: 12)],
       );
-      final result = callResolve(
-        barcode: '7891234567890',
-        inputQuantity: 5,
-        items: [item],
-      );
+      final result = callResolve(barcode: '7891234567890', inputQuantity: 5, items: [item]);
       // Como unidadeMedidas.length <= 1, sem conversao.
       expect(result.status, ScanProcessStatus.success);
       expect(result.convertedQuantity, equals(5));

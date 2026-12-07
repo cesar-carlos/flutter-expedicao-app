@@ -50,9 +50,7 @@ class _QuantitySelectorCardState extends State<QuantitySelectorCard> {
         final max = vm.maxQuantityForNextItem;
         final clamped = current.clamp(_minQuantity, max);
         widget.controller.text = clamped.toString();
-        widget.controller.selection = TextSelection.fromPosition(
-          TextPosition(offset: widget.controller.text.length),
-        );
+        widget.controller.selection = TextSelection.fromPosition(TextPosition(offset: widget.controller.text.length));
       }
     }
   }
@@ -324,10 +322,14 @@ class _QuantitySelectorCardState extends State<QuantitySelectorCard> {
   Widget _buildHelpText(ThemeData theme, ColorScheme colorScheme) {
     final maxQuantity = _maxQuantity;
 
-    final hasNextItem = widget.viewModel != null && widget.viewModel!.nextItem != null;
+    final viewModel = widget.viewModel;
+    final nextItem = viewModel?.nextItem;
+    final remaining = nextItem == null || viewModel == null
+        ? null
+        : nextItem.pickingCoverage(viewModel.getPickedQuantity(nextItem.item)).remaining.replaceAll('.', ',');
 
-    final helpText = hasNextItem
-        ? 'Quantidade restante a separar: $maxQuantity'
+    final helpText = remaining != null
+        ? 'Quantidade restante a separar: $remaining'
         : 'Defina a quantidade que será separada (máximo: $maxQuantity)';
 
     return Text(

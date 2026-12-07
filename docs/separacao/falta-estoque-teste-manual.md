@@ -23,9 +23,11 @@ O contrato de negócio permanece nos documentos do servidor
 
 ## 1. Registro e persistência
 
-1. Selecionar a linha no picking e abrir **Informar falta**.
+1. Selecionar a linha pela lista de produtos ou abrir **Informar falta** no
+   menu de opções, quando ela for o próximo item do picking.
 2. Conferir separação, item, produto, unidade, carrinho e saldos.
-3. Informar quantidade 3 e motivo `Teste manual — falta parcial`.
+3. Conferir que **Total não encontrado** vem preenchido com `3,0000`, sem
+   gravação automática; informar motivo `Teste manual — falta parcial`.
 4. Tocar em **Registrar falta**, aguardar confirmação e **Voltar ao picking**.
 5. Atualizar e sair/entrar novamente na separação.
 
@@ -33,6 +35,25 @@ Esperado: solicitado 10, físico 7 e falta 3, com marca QE persistida. O item
 está totalmente tratado, mas o físico continua 7. A nova abertura deve permitir
 alteração da falta existente, sem duplicá-la. Duplo toque não deve criar duas
 ocorrências. Confirmar o estado também na consulta do servidor/desktop.
+
+### Registro antes de terminar a coleta
+
+Usar outra linha com demanda 10 e um próximo item disponível:
+
+1. Coletar 5 físicas, abrir **Informar falta** e conferir o preenchimento `5,0000`.
+2. Trocar o total para `3,0000`, preencher o motivo e confirmar.
+3. Ao voltar, conferir **Separado / previsto: 5/7,0000** e restante `2,0000`.
+   O campo central continua sendo a quantidade por leitura, normalmente `1`.
+4. Tentar digitar quantidade 3: o seletor deve limitar a 2. Leitura convertida
+   por embalagem que exceda o saldo deve ser recusada antes de gravar.
+5. Coletar mais uma unidade: físico 6 e restante `1,0000`.
+6. Coletar a sétima: deve avançar ao próximo item, sem tentar coletar até 10.
+7. Atualizar: físico 7 e falta 3 permanecem separados, sem criação de físico QE.
+
+Também conferir que corrigir ou cancelar a falta atualiza os indicadores sem
+precisar mudar de item. Em teste controlado de recusa da última coleta, o
+coletor deve mostrar o erro, restaurar físico 6 e voltar ao item com saldo 1.
+Sem falta, demanda 10 e físico 5 continuam mostrando previsto 10 e saldo 5.
 
 ## 2. Correção do total
 
