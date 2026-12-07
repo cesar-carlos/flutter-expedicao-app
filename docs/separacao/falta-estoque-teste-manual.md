@@ -70,6 +70,13 @@ permanecem. Se houver outro carrinho aberto, a correção não pode transferir a
 falta para ele. Uma recusa de negócio que não seja ocorrência existente não
 deve provocar tentativa automática de correção.
 
+Ao reabrir **Alterar falta**, conferir também que **Motivo / observação**
+contém o texto salvo, incluindo acentos e quebras de linha. Alterar o texto,
+salvar, voltar ao picking e reabrir: deve aparecer a observação mais recente.
+Conferir outra linha para garantir que não reutiliza a observação anterior.
+Esse teste exige o servidor atualizado com `Motivo` no contexto de correção;
+sem esse campo, a versão anterior continua abrindo com observação vazia.
+
 ## 3. Validação de entrada
 
 Executar em registro e correção, conferindo que entradas inválidas não gravam:

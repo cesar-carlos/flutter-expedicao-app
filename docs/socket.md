@@ -235,7 +235,11 @@ total positivo e motivo e não soma o novo total à falta anterior.
 
 No novo registro, **Total não encontrado** vem preenchido com o saldo do
 contexto (solicitado − físico − falta); o operador pode editá-lo e deve informar
-o motivo e confirmar. Na correção, o campo recebe a falta atual, não o saldo.
+o motivo e confirmar. Na correção, o campo recebe a falta atual, não o saldo. A observação é
+preenchida com `Motivo` retornado pelo contexto de correção (último registro
+ou correção da ocorrência). Servidores anteriores que não retornem esse
+campo continuam compatíveis, mas não permitem recuperar o texto salvo.
+O texto em edição não é sobrescrito por notificações de gravação.
 A interface usa vírgula decimal; o protocolo mantém ponto e escala quatro.
 
 Durante a coleta, o saldo considera as leituras físicas atuais, inclusive as

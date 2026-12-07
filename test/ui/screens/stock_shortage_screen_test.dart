@@ -19,18 +19,19 @@ class _Config extends Fake implements IAppConfigService {
 void main() {
   late FakeShortageRepository repo;
   late StockShortageViewModel vm;
+  StockShortageViewModel createViewModel() => StockShortageViewModel(
+    useCase: StockShortageUseCase(
+      repository: repo,
+      store: MemoryPendingStore(),
+      newOperation: () => '20000000-0000-4000-8000-000000000001',
+    ),
+    users: FakeUserSessionService(),
+    config: _Config(),
+    session: () => 'session',
+  );
   setUp(() {
     repo = FakeShortageRepository()..contextValue = shortageContext();
-    vm = StockShortageViewModel(
-      useCase: StockShortageUseCase(
-        repository: repo,
-        store: MemoryPendingStore(),
-        newOperation: () => '20000000-0000-4000-8000-000000000001',
-      ),
-      users: FakeUserSessionService(),
-      config: _Config(),
-      session: () => 'session',
-    );
+    vm = createViewModel();
   });
   Future<void> mount(WidgetTester tester) async {
     await tester.pumpWidget(
@@ -46,6 +47,33 @@ void main() {
     );
     await tester.pumpAndSettle();
   }
+
+  testWidgets('restaura observação salva ao reabrir e permite corrigir o texto', (tester) async {
+    await mount(tester);
+    const original = 'Não encontrado na prateleira\nContagem conferida';
+    await tester.enterText(find.byType(TextFormField).at(1), original);
+    await tester.ensureVisible(find.text('Registrar falta'));
+    await tester.tap(find.text('Registrar falta'));
+    await tester.pumpAndSettle();
+    expect(repo.calls.single.payload['Motivo'], original);
+    await tester.pumpWidget(const SizedBox.shrink());
+    repo.contextValue = shortageContext(correction: true, reason: repo.calls.single.payload['Motivo'] as String);
+    vm = createViewModel();
+    await mount(tester);
+    expect(tester.widget<EditableText>(find.byType(EditableText).at(1)).controller.text, original);
+    const edited = 'Quantidade revisada';
+    await tester.enterText(find.byType(TextFormField).at(1), edited);
+    await tester.ensureVisible(find.text('Salvar alteração'));
+    await tester.tap(find.text('Salvar alteração'));
+    await tester.pumpAndSettle();
+    expect(repo.calls.last.payload['Motivo'], edited);
+    expect(tester.widget<EditableText>(find.byType(EditableText).at(1)).controller.text, edited);
+    await tester.pumpWidget(const SizedBox.shrink());
+    repo.contextValue = shortageContext(correction: true, reason: edited);
+    vm = createViewModel();
+    await mount(tester);
+    expect(tester.widget<EditableText>(find.byType(EditableText).at(1)).controller.text, edited);
+  });
 
   testWidgets('should prefill remaining quantity without sending a registration', (tester) async {
     await mount(tester);

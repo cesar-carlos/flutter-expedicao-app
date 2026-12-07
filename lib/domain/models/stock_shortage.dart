@@ -17,6 +17,7 @@ class StockShortageLine {
 }
 
 class StockShortageContext {
+  final String? reason;
   final StockShortageLine line;
   final String revision;
   final String description;
@@ -29,6 +30,7 @@ class StockShortageContext {
   final Map<String, dynamic> correctionFields;
 
   StockShortageContext({
+    this.reason,
     required this.line,
     required this.revision,
     required this.description,

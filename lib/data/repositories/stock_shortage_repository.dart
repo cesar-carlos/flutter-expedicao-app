@@ -55,6 +55,10 @@ class StockShortageRepository implements IStockShortageRepository {
         ),
       );
       _match(data, line.fields, line.fields.keys);
+      final reason = data['Motivo'];
+      if (reason != null && (reason is! String || reason.length > 1000)) {
+        throw const StockShortageFailure('Resposta da falta inválida: Motivo.');
+      }
       final correctionFields = <String, dynamic>{};
       if (correction) {
         correctionFields.addAll({
@@ -71,6 +75,7 @@ class StockShortageRepository implements IStockShortageRepository {
       }
       return Success(
         StockShortageContext(
+          reason: reason as String?,
           line: line,
           revision: _string(data, 'Revisao', pattern: r'^[a-f0-9]{64}$'),
           description: data['DescricaoProduto'] is String ? data['DescricaoProduto'] as String : '',

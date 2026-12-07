@@ -51,6 +51,7 @@ class _StockShortageScreenState extends State<StockShortageScreen> {
               shortage: current.shortage,
             ).remaining;
       _quantity.text = initialQuantity.replaceAll('.', ',');
+      _reason.text = widget.viewModel.isCorrection ? current.reason ?? '' : '';
     }
     if (mounted) setState(() {});
   }

@@ -51,26 +51,28 @@ class FakeShortageRepository implements IStockShortageRepository {
   }
 }
 
-StockShortageContext shortageContext({bool correction = false, String? shortage}) => StockShortageContext(
-  line: StockShortageLine(1, 20, '00001'),
-  revision: 'a' * 64,
-  description: 'Produto teste',
-  unit: 'UN',
-  product: 10,
-  location: 1,
-  demand: StockShortageQuantity.parse('10'),
-  physical: StockShortageQuantity.parse('7'),
-  shortage: StockShortageQuantity.parse(shortage ?? (correction ? '2' : '0')),
-  correctionFields: correction
-      ? {
-          'Ocorrencia': '10000000-0000-4000-8000-000000000001',
-          'ItemMarca': '00009',
-          'CodCarrinho': 8,
-          'CodCarrinhoPercurso': 9,
-          'ItemCarrinhoPercurso': '00002',
-        }
-      : {},
-);
+StockShortageContext shortageContext({bool correction = false, String? shortage, String? reason}) =>
+    StockShortageContext(
+      reason: reason,
+      line: StockShortageLine(1, 20, '00001'),
+      revision: 'a' * 64,
+      description: 'Produto teste',
+      unit: 'UN',
+      product: 10,
+      location: 1,
+      demand: StockShortageQuantity.parse('10'),
+      physical: StockShortageQuantity.parse('7'),
+      shortage: StockShortageQuantity.parse(shortage ?? (correction ? '2' : '0')),
+      correctionFields: correction
+          ? {
+              'Ocorrencia': '10000000-0000-4000-8000-000000000001',
+              'ItemMarca': '00009',
+              'CodCarrinho': 8,
+              'CodCarrinhoPercurso': 9,
+              'ItemCarrinhoPercurso': '00002',
+            }
+          : {},
+    );
 
 void main() {
   late MemoryPendingStore store;

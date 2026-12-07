@@ -40,6 +40,31 @@ Map<String, dynamic> contextRow() => {
 };
 
 void main() {
+  for (final reason in [null, 'Observação salva\nOutra linha', 42]) {
+    test('valida e preserva motivo retornado: $reason', () async {
+      final repo = StockShortageRepository(
+        socket: ShortageSocket({
+          'Data': [
+            {
+              ...contextRow(),
+              'Motivo': reason,
+              'Ocorrencia': '10000000-0000-4000-8000-000000000001',
+              'ItemMarca': '00009',
+              'CodCarrinho': 5,
+              'CodCarrinhoPercurso': 6,
+              'ItemCarrinhoPercurso': '00001',
+            },
+          ],
+        }),
+      );
+      final result = await repo.context(StockShortageLine(1, 20, '00001'), user: 2, sector: 0, correction: true);
+      if (reason is int) {
+        expect(result.isError(), isTrue);
+      } else {
+        expect(result.getOrThrow().reason, reason);
+      }
+    });
+  }
   test('should send exactly five equality filters without pagination and clean listener', () async {
     final socket = ShortageSocket({
       'Data': [contextRow()],
