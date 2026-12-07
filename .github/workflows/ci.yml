@@ -32,7 +32,7 @@ jobs:
           test -f integration_test/.env || cp integration_test/.env.exemple integration_test/.env
 
       - name: Install dependencies
-        run: flutter pub get
+        run: flutter pub get --enforce-lockfile
 
       - name: Verify source UTF-8 (no double-encoding mojibake)
         run: dart run tool/verify_no_utf8_mojibake.dart
@@ -66,7 +66,7 @@ jobs:
           test -f integration_test/.env || cp integration_test/.env.exemple integration_test/.env
 
       - name: Install dependencies
-        run: flutter pub get
+        run: flutter pub get --enforce-lockfile
 
       - name: Configure Flutter SDK for Gradle
         run: echo "flutter.sdk=$FLUTTER_ROOT" > android/local.properties
