@@ -23,7 +23,7 @@ jobs:
       - uses: subosito/flutter-action@v2
         with:
           channel: stable
-          flutter-version: "3.47.7"
+          flutter-version: "3.50.2"
           cache: true
 
       - name: Prepare local env files
@@ -57,7 +57,7 @@ jobs:
       - uses: subosito/flutter-action@v2
         with:
           channel: stable
-          flutter-version: "3.47.7"
+          flutter-version: "3.50.2"
           cache: true
 
       - name: Prepare local env files
