@@ -124,7 +124,7 @@ Widget _buildHarness(
 
   return MaterialApp.router(
     locale: const Locale('pt', 'BR'),
-    localizationsDelegates: AppLocalizations.localizationsDelegates,
+    localizationsDelegates: const [AppLocalizations.delegate, ...GlobalMaterialLocalizations.delegates],
     supportedLocales: AppLocalizations.supportedLocales,
     routerConfig: router,
   );

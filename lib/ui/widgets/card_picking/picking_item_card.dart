@@ -1,3 +1,4 @@
+import 'package:data7_expedicao/ui/widgets/card_picking/stock_shortage_button.dart';
 import 'dart:async';
 
 import 'package:material_ui/material_ui.dart';
@@ -48,6 +49,7 @@ class PickingItemCard extends StatelessWidget {
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
+            StockShortageButton(item: item, viewModel: viewModel),
             _buildLocationHeader(context, theme, colorScheme),
 
             const SizedBox(height: 16),

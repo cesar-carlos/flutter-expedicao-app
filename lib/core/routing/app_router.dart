@@ -1,3 +1,7 @@
+import 'package:data7_expedicao/core/config/stock_shortage_feature.dart';
+import 'package:data7_expedicao/domain/models/stock_shortage.dart';
+import 'package:data7_expedicao/presentation/viewmodels/stock_shortage_viewmodel.dart';
+import 'package:data7_expedicao/ui/screens/stock_shortage_screen.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:go_router/go_router.dart';
 import 'package:provider/provider.dart';
@@ -178,6 +182,42 @@ class AppRouter {
           name: 'home',
           builder: (context, state) => const HomeScreen(),
           routes: [
+            GoRoute(
+              path: 'stock-shortage',
+              builder: (context, state) {
+                if (!StockShortageFeature.isEnabled) {
+                  return _invalidArguments(state, 'Falta de estoque disponível somente em build de teste.');
+                }
+                final args = routeExtraMap(state.extra);
+                try {
+                  if (args == null) throw const FormatException('Dados ausentes');
+                  final line = StockShortageLine(
+                    args['company'] as int,
+                    args['separation'] as int,
+                    args['item'] as String,
+                  );
+                  final selection = <String, dynamic>{
+                    'CodCarrinho': args['cart'] as int,
+                    'CodCarrinhoPercurso': args['route'] as int,
+                    'ItemCarrinhoPercurso': args['stage'] as String,
+                  };
+                  return StockShortageScreen(
+                    viewModel: locator<StockShortageViewModel>(),
+                    line: line,
+                    selection: selection,
+                    correction: args['correction'] == true,
+                    productName: args['name'] as String,
+                  );
+                } catch (error, stack) {
+                  return _invalidArguments(
+                    state,
+                    'Dados da falta inválidos. Reabra a linha no picking.',
+                    error: error,
+                    stackTrace: stack,
+                  );
+                }
+              },
+            ),
             GoRoute(path: 'scanner', name: 'scanner', builder: (context, state) => const ScannerScreen()),
 
             GoRoute(

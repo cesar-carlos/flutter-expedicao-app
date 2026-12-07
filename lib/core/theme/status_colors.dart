@@ -21,20 +21,20 @@ import 'package:data7_expedicao/domain/models/situation/expedition_situation_mod
 
 extension SeparationItemStatusColors on SeparationItemStatus {
   Color get color => switch (this) {
-        SeparationItemStatus.separado => AppColors.success,
-        SeparationItemStatus.pendente => AppColors.warning,
-        SeparationItemStatus.parcial => AppColors.info,
-        SeparationItemStatus.cancelado => AppColors.error,
-      };
+    SeparationItemStatus.separado => AppColors.success,
+    SeparationItemStatus.pendente => AppColors.warning,
+    SeparationItemStatus.parcial => AppColors.info,
+    SeparationItemStatus.cancelado => AppColors.error,
+  };
 
   static List<Color> get colors => SeparationItemStatus.availableForFilter.map((e) => e.color).toList();
 }
 
 extension EntityTypeColors on EntityType {
   Color get color => switch (this) {
-        EntityType.cliente => AppColors.info,
-        EntityType.fornecedor => AppColors.success,
-      };
+    EntityType.cliente => AppColors.info,
+    EntityType.fornecedor => AppColors.success,
+  };
 
   static Color colorFromCode(String code) => EntityType.fromCode(code)?.color ?? AppColors.grey;
 }
@@ -45,69 +45,74 @@ extension EntityTypeColorString on String {
 
 extension ExpeditionSituationColors on ExpeditionSituation {
   Color get color => switch (this) {
-        ExpeditionSituation.aguardando => AppColors.grey,
-        ExpeditionSituation.emPausa => AppColors.yellow,
-        ExpeditionSituation.cancelada => AppColors.error,
-        ExpeditionSituation.separando => AppColors.warning,
-        ExpeditionSituation.separado => AppColors.lightGreen,
-        ExpeditionSituation.conferindo => AppColors.purple,
-        ExpeditionSituation.conferido => AppColors.lightGreen,
-        ExpeditionSituation.entregue => AppColors.success,
-        ExpeditionSituation.embalando => AppColors.teal,
-        ExpeditionSituation.embalado => AppColors.teal,
-        ExpeditionSituation.agrupado => AppColors.error,
-        ExpeditionSituation.finalizada => AppColors.success,
-        ExpeditionSituation.naoLocalizada => AppColors.error,
-      };
+    ExpeditionSituation.separadoParcial => AppColors.warning,
+    ExpeditionSituation.pendenciaEstoque => AppColors.warning,
+    ExpeditionSituation.aguardando => AppColors.grey,
+    ExpeditionSituation.emPausa => AppColors.yellow,
+    ExpeditionSituation.cancelada => AppColors.error,
+    ExpeditionSituation.separando => AppColors.warning,
+    ExpeditionSituation.separado => AppColors.lightGreen,
+    ExpeditionSituation.conferindo => AppColors.purple,
+    ExpeditionSituation.conferido => AppColors.lightGreen,
+    ExpeditionSituation.entregue => AppColors.success,
+    ExpeditionSituation.embalando => AppColors.teal,
+    ExpeditionSituation.embalado => AppColors.teal,
+    ExpeditionSituation.agrupado => AppColors.error,
+    ExpeditionSituation.finalizada => AppColors.success,
+    ExpeditionSituation.naoLocalizada => AppColors.error,
+  };
 
   static Color colorFromCode(String code) => ExpeditionSituation.fromCode(code)?.color ?? AppColors.grey;
 }
 
 extension ExpeditionItemSituationColors on ExpeditionItemSituation {
   Color get color => switch (this) {
-        ExpeditionItemSituation.separado => AppColors.lightGreen,
-        ExpeditionItemSituation.cancelado => AppColors.error,
-        ExpeditionItemSituation.pendente => AppColors.grey,
-        ExpeditionItemSituation.conferido => AppColors.lightGreen,
-        ExpeditionItemSituation.embalado => AppColors.teal,
-        ExpeditionItemSituation.entregue => AppColors.success,
-        ExpeditionItemSituation.expedido => AppColors.success,
-        ExpeditionItemSituation.pausado => AppColors.yellow,
-        ExpeditionItemSituation.reiniciado => AppColors.info,
-        ExpeditionItemSituation.finalizado => AppColors.success,
-        ExpeditionItemSituation.armazenar => AppColors.brown,
-        ExpeditionItemSituation.vazio => AppColors.grey,
-      };
+    ExpeditionItemSituation.quebraEstoque => AppColors.warning,
+    ExpeditionItemSituation.separado => AppColors.lightGreen,
+    ExpeditionItemSituation.cancelado => AppColors.error,
+    ExpeditionItemSituation.pendente => AppColors.grey,
+    ExpeditionItemSituation.conferido => AppColors.lightGreen,
+    ExpeditionItemSituation.embalado => AppColors.teal,
+    ExpeditionItemSituation.entregue => AppColors.success,
+    ExpeditionItemSituation.expedido => AppColors.success,
+    ExpeditionItemSituation.pausado => AppColors.yellow,
+    ExpeditionItemSituation.reiniciado => AppColors.info,
+    ExpeditionItemSituation.finalizado => AppColors.success,
+    ExpeditionItemSituation.armazenar => AppColors.brown,
+    ExpeditionItemSituation.vazio => AppColors.grey,
+  };
 
   static Color colorFromCode(String code) => ExpeditionItemSituation.fromCode(code)?.color ?? AppColors.grey;
 }
 
 extension ExpeditionCartSituationColors on ExpeditionCartSituation {
   Color get color => switch (this) {
-        ExpeditionCartSituation.liberado => AppColors.info,
-        ExpeditionCartSituation.emSeparacao => AppColors.warning,
-        ExpeditionCartSituation.separado => AppColors.success,
-        ExpeditionCartSituation.emConferencia => AppColors.purple,
-        ExpeditionCartSituation.conferindo => AppColors.lightGreen,
-        ExpeditionCartSituation.emEntrega => AppColors.error,
-        ExpeditionCartSituation.emPausa => AppColors.yellow,
-        ExpeditionCartSituation.vazio => AppColors.grey,
-      };
+    ExpeditionCartSituation.liberado => AppColors.info,
+    ExpeditionCartSituation.emSeparacao => AppColors.warning,
+    ExpeditionCartSituation.separado => AppColors.success,
+    ExpeditionCartSituation.emConferencia => AppColors.purple,
+    ExpeditionCartSituation.conferindo => AppColors.lightGreen,
+    ExpeditionCartSituation.emEntrega => AppColors.error,
+    ExpeditionCartSituation.emPausa => AppColors.yellow,
+    ExpeditionCartSituation.vazio => AppColors.grey,
+  };
 }
 
 extension ExpeditionCartRouterSituationColors on ExpeditionCartRouterSituation {
   Color get color => switch (this) {
-        ExpeditionCartRouterSituation.cancelada => AppColors.error,
-        ExpeditionCartRouterSituation.conferido => AppColors.lightGreen,
-        ExpeditionCartRouterSituation.emConferencia => AppColors.purple,
-        ExpeditionCartRouterSituation.emEntrega => AppColors.teal,
-        ExpeditionCartRouterSituation.entregue => AppColors.yellow,
-        ExpeditionCartRouterSituation.emSeparacao => AppColors.warning,
-        ExpeditionCartRouterSituation.finalizada => AppColors.success,
-        ExpeditionCartRouterSituation.separado => AppColors.lightGreen,
-        ExpeditionCartRouterSituation.embalado => AppColors.teal,
-        ExpeditionCartRouterSituation.vazio => AppColors.grey,
-      };
+    ExpeditionCartRouterSituation.separadoParcial => AppColors.warning,
+    ExpeditionCartRouterSituation.pendenciaEstoque => AppColors.warning,
+    ExpeditionCartRouterSituation.cancelada => AppColors.error,
+    ExpeditionCartRouterSituation.conferido => AppColors.lightGreen,
+    ExpeditionCartRouterSituation.emConferencia => AppColors.purple,
+    ExpeditionCartRouterSituation.emEntrega => AppColors.teal,
+    ExpeditionCartRouterSituation.entregue => AppColors.yellow,
+    ExpeditionCartRouterSituation.emSeparacao => AppColors.warning,
+    ExpeditionCartRouterSituation.finalizada => AppColors.success,
+    ExpeditionCartRouterSituation.separado => AppColors.lightGreen,
+    ExpeditionCartRouterSituation.embalado => AppColors.teal,
+    ExpeditionCartRouterSituation.vazio => AppColors.grey,
+  };
 
   static Color colorFromCode(String code) => ExpeditionCartRouterSituation.fromCode(code)?.color ?? AppColors.grey;
 }

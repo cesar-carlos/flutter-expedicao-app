@@ -1,0 +1,102 @@
+import 'dart:convert';
+import 'package:flutter_test/flutter_test.dart';
+import 'package:data7_expedicao/core/results/index.dart';
+import 'package:data7_expedicao/data/repositories/stock_shortage_repository.dart';
+import 'package:data7_expedicao/domain/models/stock_shortage.dart';
+
+class ShortageSocket {
+  String id = 'socket-id';
+  final listeners = <String, Function>{};
+  Map<String, dynamic> response;
+  Map<String, dynamic>? sent;
+  String? event;
+  ShortageSocket(this.response);
+  void on(String event, Function callback) {
+    listeners[event] = callback;
+  }
+
+  void off(String event) {
+    listeners.remove(event);
+  }
+
+  void emit(String event, String payload) {
+    this.event = event;
+    sent = jsonDecode(payload) as Map<String, dynamic>;
+    listeners[sent!['ResponseIn']]!(jsonEncode(response));
+  }
+}
+
+Map<String, dynamic> contextRow() => {
+  'CodEmpresa': 1,
+  'CodSepararEstoque': 20,
+  'Item': '00001',
+  'Revisao': 'a' * 64,
+  'CodProduto': 10,
+  'CodUnidadeMedida': 'UN',
+  'Local': 1,
+  'Demanda': '10.0000',
+  'Fisico': '7.0000',
+  'Falta': '0.0000',
+};
+
+void main() {
+  test('should send exactly five equality filters without pagination and clean listener', () async {
+    final socket = ShortageSocket({
+      'Data': [contextRow()],
+    });
+    final result = await StockShortageRepository(
+      socket: socket,
+    ).context(StockShortageLine(1, 20, '00001'), user: 2, sector: 0, correction: false);
+    expect(result.isSuccess(), isTrue);
+    expect(socket.sent!['Where'], hasLength(5));
+    expect(socket.sent!.containsKey('Pagination'), isFalse);
+    expect(socket.sent!.containsKey('OrderBy'), isFalse);
+    expect(socket.event, 'socket-id separacao.falta.contexto');
+    expect(socket.listeners, isEmpty);
+  });
+  for (final rows in [
+    [],
+    [contextRow(), contextRow()],
+    [
+      {...contextRow(), 'Item': '00002'},
+    ],
+    [
+      {...contextRow(), 'Fisico': null},
+    ],
+  ]) {
+    test('should reject malformed or unrelated context $rows', () async {
+      final repo = StockShortageRepository(socket: ShortageSocket({'Data': rows}));
+      expect(
+        (await repo.context(StockShortageLine(1, 20, '00001'), user: 2, sector: 0, correction: false)).isError(),
+        isTrue,
+      );
+    });
+  }
+  test('should preserve business error identifier', () async {
+    final repo = StockShortageRepository(
+      socket: ShortageSocket({
+        'Error': ['[50092] Revisao alterada.'],
+      }),
+    );
+    final result = await repo.execute(StockShortageCommand('separacao.falta.registro', {}));
+    expect((result.exceptionOrNull() as AppFailure).code, '50092');
+  });
+  test('should reject success for a different operation', () async {
+    final repo = StockShortageRepository(
+      socket: ShortageSocket({
+        'Mutation': [
+          {...contextRow(), 'Operacao': 'other'},
+        ],
+      }),
+    );
+    final result = await repo.execute(
+      StockShortageCommand('separacao.falta.registro', {
+        'CodEmpresa': 1,
+        'CodSepararEstoque': 20,
+        'Item': '00001',
+        'Operacao': 'requested',
+      }),
+    );
+    expect(result.isError(), isTrue);
+  });
+}

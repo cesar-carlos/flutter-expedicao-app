@@ -139,7 +139,7 @@ Widget _buildScreen(
 ) {
   return MaterialApp(
     locale: const Locale('pt', 'BR'),
-    localizationsDelegates: AppLocalizations.localizationsDelegates,
+    localizationsDelegates: const [AppLocalizations.delegate, ...GlobalMaterialLocalizations.delegates],
     supportedLocales: AppLocalizations.supportedLocales,
     home: ChangeNotifierProvider<AuthViewModel>.value(
       value: authViewModel,

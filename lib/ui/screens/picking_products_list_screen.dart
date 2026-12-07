@@ -52,6 +52,7 @@ class _PickingProductsListScreenState extends State<PickingProductsListScreen> w
   /// muda. A regra de filtro permanece inalterada.
   List<SeparateItemConsultationModel>? _cachedPendingItems;
   int? _cachedPendingTotal;
+  List<SeparateItemConsultationModel>? _cachedSource;
   int? _cachedPendingCompleted;
 
   List<SeparateItemConsultationModel> _computePendingItems(CardPickingViewModel viewModel) {
@@ -59,11 +60,17 @@ class _PickingProductsListScreenState extends State<PickingProductsListScreen> w
     final completed = viewModel.completedItems;
 
     final cached = _cachedPendingItems;
-    if (cached != null && _cachedPendingTotal == total && _cachedPendingCompleted == completed) {
+    if (cached != null &&
+        identical(_cachedSource, viewModel.items) &&
+        _cachedPendingTotal == total &&
+        _cachedPendingCompleted == completed) {
       return cached;
     }
 
-    final pending = viewModel.items.where((item) => !viewModel.isItemCompleted(item.item)).toList();
+    final pending = viewModel.items
+        .where((item) => !viewModel.isItemCompleted(item.item) || (item.quantidadeFaltaEstoque ?? 0) > 0)
+        .toList();
+    _cachedSource = viewModel.items;
     _cachedPendingItems = pending;
     _cachedPendingTotal = total;
     _cachedPendingCompleted = completed;
@@ -450,7 +457,7 @@ class _PickingProductsListScreenState extends State<PickingProductsListScreen> w
             itemCount: pendingItems.length,
             itemBuilder: (context, index) {
               final item = pendingItems[index];
-              return PickingProductListItem(item: item, viewModel: viewModel, isCompleted: false, allowEdit: false);
+              return PickingProductListItem(item: item, viewModel: viewModel, isCompleted: viewModel.isItemCompleted(item.item), allowEdit: false, allowShortage: !widget.isReadOnly);
             },
           ),
         ),

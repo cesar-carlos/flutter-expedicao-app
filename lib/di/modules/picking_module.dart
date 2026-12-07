@@ -1,3 +1,13 @@
+import 'package:data7_expedicao/domain/services/stock_shortage_pending_guard.dart';
+import 'package:uuid/uuid.dart';
+import 'package:data7_expedicao/core/network/socket_config.dart';
+import 'package:data7_expedicao/data/datasources/stock_shortage_pending_store.dart';
+import 'package:data7_expedicao/data/repositories/stock_shortage_repository.dart';
+import 'package:data7_expedicao/domain/repositories/i_stock_shortage_repository.dart';
+import 'package:data7_expedicao/domain/services/i_stock_shortage_pending_store.dart';
+import 'package:data7_expedicao/domain/services/i_app_config_service.dart';
+import 'package:data7_expedicao/domain/usecases/stock_shortage/stock_shortage_use_case.dart';
+import 'package:data7_expedicao/presentation/viewmodels/stock_shortage_viewmodel.dart';
 import 'package:data7_expedicao/domain/services/i_socket_connection_port.dart';
 import 'package:get_it/get_it.dart';
 
@@ -25,6 +35,31 @@ import 'package:data7_expedicao/domain/usecases/save_separation_cart/save_separa
 import 'package:data7_expedicao/presentation/viewmodels/card_picking_viewmodel.dart';
 
 void registerPickingModule(GetIt locator) {
+  locator.registerLazySingleton<StockShortagePendingGuard>(
+    () => StockShortagePendingGuard(
+      store: locator<IStockShortagePendingStore>(),
+      config: locator<IAppConfigService>(),
+      users: locator<IUserSessionService>(),
+    ),
+  );
+  locator.registerLazySingleton<IStockShortageRepository>(() => StockShortageRepository());
+  locator.registerLazySingleton<IStockShortagePendingStore>(() => StockShortagePendingStore());
+  locator.registerLazySingleton<StockShortageUseCase>(
+    () => StockShortageUseCase(
+      repository: locator<IStockShortageRepository>(),
+      store: locator<IStockShortagePendingStore>(),
+      newOperation: const Uuid().v4,
+    ),
+  );
+  locator.registerFactory<StockShortageViewModel>(
+    () => StockShortageViewModel(
+      useCase: locator<StockShortageUseCase>(),
+      users: locator<IUserSessionService>(),
+      config: locator<IAppConfigService>(),
+      session: () => SocketConfig.sessionId,
+    ),
+  );
+
   locator.registerLazySingleton<PickingStateManager>(() => PickingStateManager());
 
   locator.registerLazySingleton<CartValidationService>(
@@ -39,6 +74,7 @@ void registerPickingModule(GetIt locator) {
 
   locator.registerLazySingleton<AddItemSeparationUseCase>(
     () => AddItemSeparationUseCase(
+      shortageGuard: locator<StockShortagePendingGuard>(),
       separateItemRepository: locator<BasicRepository<SeparateItemModel>>(),
       separationItemRepository: locator<BasicRepository<SeparationItemModel>>(),
       userSessionService: locator<IUserSessionService>(),
@@ -58,6 +94,7 @@ void registerPickingModule(GetIt locator) {
 
   locator.registerLazySingleton<DeleteItemSeparationUseCase>(
     () => DeleteItemSeparationUseCase(
+      shortageGuard: locator<StockShortagePendingGuard>(),
       separateItemRepository: locator<BasicRepository<SeparateItemModel>>(),
       separationItemRepository: locator<BasicRepository<SeparationItemModel>>(),
       separateRepository: locator<BasicRepository<SeparateModel>>(),
@@ -67,6 +104,8 @@ void registerPickingModule(GetIt locator) {
 
   locator.registerFactory<CardPickingViewModel>(
     () => CardPickingViewModel.withDependencies(
+      shortageStore: locator<IStockShortagePendingStore>(),
+      shortageConfig: locator<IAppConfigService>(),
       socket: locator<ISocketConnectionPort>(),
       repository: locator<BasicConsultationRepository<SeparateItemConsultationModel>>(),
       sectorStockRepository: locator<BasicRepository<ExpeditionSectorStockModel>>(),

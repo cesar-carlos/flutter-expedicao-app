@@ -1,3 +1,4 @@
+import 'package:data7_expedicao/domain/services/stock_shortage_pending_guard.dart';
 import 'dart:developer' as developer;
 
 import 'package:uuid/uuid.dart';
@@ -28,6 +29,7 @@ import 'package:data7_expedicao/core/results/index.dart';
 /// - Inserir item na tabela separation_item
 /// - Atualizar quantidade de separação na tabela separate_item
 class AddItemSeparationUseCase {
+  final StockShortagePendingGuard? shortageGuard;
   final BasicRepository<SeparateItemModel> _separateItemRepository;
   final BasicRepository<SeparationItemModel> _separationItemRepository;
   final IUserSessionService _userSessionService;
@@ -36,6 +38,7 @@ class AddItemSeparationUseCase {
   static const _uuid = Uuid();
 
   AddItemSeparationUseCase({
+    this.shortageGuard,
     required BasicRepository<SeparateItemModel> separateItemRepository,
     required BasicRepository<SeparationItemModel> separationItemRepository,
     required IUserSessionService userSessionService,
@@ -132,6 +135,7 @@ class AddItemSeparationUseCase {
 
     try {
       // INSERT: Criar e inserir novo item de separação
+      await shortageGuard?.ensureResolved(params.codEmpresa, params.codSepararEstoque, item: params.itemSepararEstoque);
       final newSeparationItem = _createSeparationItem(params, userSystem.codEmpresa ?? params.codEmpresa);
       final createdSeparationItems = await _separationItemRepository.insert(newSeparationItem);
 

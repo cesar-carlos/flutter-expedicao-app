@@ -1,0 +1,156 @@
+import 'package:flutter_test/flutter_test.dart';
+import 'package:data7_expedicao/core/results/index.dart';
+import 'package:data7_expedicao/domain/models/stock_shortage.dart';
+import 'package:data7_expedicao/domain/models/stock_shortage_quantity.dart';
+import 'package:data7_expedicao/domain/repositories/i_stock_shortage_repository.dart';
+import 'package:data7_expedicao/domain/services/i_stock_shortage_pending_store.dart';
+import 'package:data7_expedicao/domain/usecases/stock_shortage/stock_shortage_use_case.dart';
+
+class MemoryPendingStore implements IStockShortagePendingStore {
+  final values = <String, StockShortageCommand>{};
+  bool failWrite = false;
+  @override
+  Future<StockShortageCommand?> read(String scope, StockShortageLine line) async => values['$scope/${line.key}'];
+  @override
+  Future<void> write(String scope, StockShortageLine line, StockShortageCommand command) async {
+    if (failWrite) throw StateError('disk full');
+    values['$scope/${line.key}'] = command;
+  }
+
+  @override
+  Future<void> remove(String scope, StockShortageLine line) async {
+    values.remove('$scope/${line.key}');
+  }
+
+  @override
+  Future<bool> hasPending(String scope, int company, int separation) async =>
+      values.keys.any((key) => key.startsWith('$scope/$company/$separation/'));
+}
+
+class FakeShortageRepository implements IStockShortageRepository {
+  final calls = <StockShortageCommand>[];
+  Result<Map<String, dynamic>> result = Success(<String, dynamic>{});
+  StockShortageContext? contextValue;
+  Result<StockShortageContext>? registrationContextResult;
+  final contextModes = <bool>[];
+  @override
+  Future<Result<StockShortageContext>> context(
+    StockShortageLine line, {
+    required int user,
+    required int sector,
+    required bool correction,
+  }) async {
+    contextModes.add(correction);
+    return !correction && registrationContextResult != null ? registrationContextResult! : Success(contextValue!);
+  }
+
+  @override
+  Future<Result<Map<String, dynamic>>> execute(StockShortageCommand command) async {
+    calls.add(command);
+    return result;
+  }
+}
+
+StockShortageContext shortageContext({bool correction = false, String? shortage}) => StockShortageContext(
+  line: StockShortageLine(1, 20, '00001'),
+  revision: 'a' * 64,
+  description: 'Produto teste',
+  unit: 'UN',
+  product: 10,
+  location: 1,
+  demand: StockShortageQuantity.parse('10'),
+  physical: StockShortageQuantity.parse('7'),
+  shortage: StockShortageQuantity.parse(shortage ?? (correction ? '2' : '0')),
+  correctionFields: correction
+      ? {
+          'Ocorrencia': '10000000-0000-4000-8000-000000000001',
+          'ItemMarca': '00009',
+          'CodCarrinho': 8,
+          'CodCarrinhoPercurso': 9,
+          'ItemCarrinhoPercurso': '00002',
+        }
+      : {},
+);
+
+void main() {
+  late MemoryPendingStore store;
+  late FakeShortageRepository repo;
+  late StockShortageUseCase useCase;
+  setUp(() {
+    store = MemoryPendingStore();
+    repo = FakeShortageRepository();
+    useCase = StockShortageUseCase(
+      repository: repo,
+      store: store,
+      newOperation: () => '20000000-0000-4000-8000-000000000001',
+    );
+  });
+  StockShortageCommand prepare({String total = '3', String reason = 'Não encontrado', bool correction = false}) =>
+      useCase.prepare(
+        context: shortageContext(correction: correction),
+        input: total,
+        reason: reason,
+        user: 1,
+        sector: 0,
+        session: 'original-session',
+        selection: {'CodCarrinho': 5, 'CodCarrinhoPercurso': 6, 'ItemCarrinhoPercurso': '00001'},
+      );
+
+  test('should preserve exact total and selected stage when registering', () {
+    final command = prepare(total: '2,9999');
+    expect(command.payload['Total'], '2.9999');
+    expect(command.payload['CodCarrinho'], 5);
+    expect(command.payload.containsKey('Situacao'), isFalse);
+  });
+  test('should reject registering a second occurrence when context already has shortage', () {
+    expect(
+      () => useCase.prepare(
+        context: shortageContext(shortage: '2'),
+        input: '3',
+        reason: 'Contagem',
+        user: 1,
+        sector: 0,
+        session: 'session',
+        selection: {'CodCarrinho': 5, 'CodCarrinhoPercurso': 6, 'ItemCarrinhoPercurso': '00001'},
+      ),
+      throwsA(isA<StockShortageFailure>().having((failure) => failure.code, 'code', '50090')),
+    );
+    expect(repo.calls, isEmpty);
+  });
+  test('should preserve original mark destination when correcting', () {
+    final command = prepare(correction: true);
+    expect(command.event, 'separacao.falta.correcao');
+    expect(command.payload['CodCarrinho'], 8);
+    expect(command.payload['Item'], '00001');
+    expect(command.payload['ItemMarca'], '00009');
+  });
+  for (final total in ['0', '3.0001', '-1', '1.00001']) {
+    test('should reject invalid total $total', () => expect(() => prepare(total: total), throwsA(isA<AppFailure>())));
+  }
+  test('should require a meaningful reason', () => expect(() => prepare(reason: ' '), throwsA(isA<AppFailure>())));
+  test('should retain original command when response is uncertain and replay it', () async {
+    repo.result = Failure(const StockShortageFailure('Timeout', code: 'UNCONFIRMED'));
+    final command = prepare();
+    await useCase('server|1', shortageContext().line, command);
+    final pending = await store.read('server|1', shortageContext().line);
+    expect(pending, same(command));
+    repo.result = Success(<String, dynamic>{});
+    await useCase('server|1', shortageContext().line, pending!);
+    expect(repo.calls.last.payload, repo.calls.first.payload);
+    expect(await store.read('server|1', shortageContext().line), isNull);
+  });
+  test('should not emit when persistence fails', () async {
+    store.failWrite = true;
+    final result = await useCase('server|1', shortageContext().line, prepare());
+    expect(result.isError(), isTrue);
+    expect(repo.calls, isEmpty);
+  });
+  test('should release rejected revision and preserve other scope pending', () async {
+    final line = shortageContext().line;
+    await store.write('other|1', line, prepare());
+    repo.result = Failure(const StockShortageFailure('Revisão mudou', code: '50092'));
+    await useCase('server|1', line, prepare());
+    expect(await store.read('server|1', line), isNull);
+    expect(await store.read('other|1', line), isNotNull);
+  });
+}

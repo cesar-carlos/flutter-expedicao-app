@@ -1,3 +1,4 @@
+import 'package:data7_expedicao/domain/services/stock_shortage_pending_guard.dart';
 import 'package:data7_expedicao/core/results/index.dart';
 import 'package:data7_expedicao/core/utils/app_helper.dart';
 import 'package:data7_expedicao/core/utils/app_logger.dart';
@@ -20,6 +21,7 @@ import 'package:data7_expedicao/domain/repositories/basic_repository.dart';
 import 'package:data7_expedicao/domain/models/separation_item_model.dart';
 
 class SaveSeparationCartUseCase {
+  final StockShortagePendingGuard? shortageGuard;
   final BasicRepository<ExpeditionCartRouteInternshipModel> _cartRouteInternshipRepository;
   final BasicConsultationRepository<SeparationItemConsultationModel> _separationItemRepository;
   final BasicConsultationRepository<SeparateItemConsultationModel> _separateItemRepository;
@@ -29,6 +31,7 @@ class SaveSeparationCartUseCase {
   final IUserSessionService _userSessionService;
 
   SaveSeparationCartUseCase({
+    this.shortageGuard,
     required BasicRepository<ExpeditionCartRouteInternshipModel> cartRouteInternshipRepository,
     required BasicConsultationRepository<SeparationItemConsultationModel> separationItemConsultationRepository,
     required BasicConsultationRepository<SeparateItemConsultationModel> separateItemRepository,
@@ -63,6 +66,7 @@ class SaveSeparationCartUseCase {
         return Failure(SaveSeparationCartFailure.userNotAuthenticated());
       }
 
+      await shortageGuard?.ensureResolved(params.codEmpresa, params.codSepararEstoque);
       final (separateProgress, itemsSeparation, cartRouteInternship) = await _wait3(
         _findSeparateProgress(params),
         _findItemsSeparation(params.codEmpresa, params.codCarrinhoPercurso, params.itemCarrinhoPercurso),
@@ -93,7 +97,10 @@ class SaveSeparationCartUseCase {
         return Failure(SaveSeparationCartFailure.noItems());
       }
 
-      final hasSeparatedItems = itemsSeparation.any((item) => item.situacao == ExpeditionItemSituation.separado);
+      final hasSeparatedItems = itemsSeparation.any(
+        (item) =>
+            item.situacao == ExpeditionItemSituation.separado || item.situacao == ExpeditionItemSituation.quebraEstoque,
+      );
 
       if (!hasSeparatedItems) {
         AppLogger.warning(
@@ -192,7 +199,7 @@ class SaveSeparationCartUseCase {
             'rollbackCarrinho=${rollbackCartResult ? 'ok' : 'falhou'}';
         return Failure(
           SaveSeparationCartFailure(
-            message: 'Falha ao finalizar carrinho',
+            message: AppFailure.forUser(e),
             details: 'Operação revertida parcialmente ($rollbackStatus).',
           ),
         );
@@ -286,8 +293,10 @@ class SaveSeparationCartUseCase {
       ..allRows(thenBy: ['CodProduto']);
 
     final separationItems = await _separationItemModelRepository.select(query);
-    final originalItems = List<SeparationItemModel>.from(separationItems);
-    final finalizedItems = separationItems
+    final originalItems = separationItems
+        .where((item) => item.situacao != ExpeditionItemSituation.quebraEstoque)
+        .toList();
+    final finalizedItems = originalItems
         .map((item) => item.copyWith(situacao: ExpeditionItemSituation.finalizado))
         .toList();
 
@@ -372,8 +381,24 @@ class SaveSeparationCartUseCase {
         return null;
       }
 
+      for (final item in separateItems) {
+        final coverage = item.shortageCoverage;
+        if (coverage != null &&
+            coverage.shortage.scaledValue > BigInt.zero &&
+            coverage.physical.scaledValue + coverage.shortage.scaledValue > coverage.demand.scaledValue) {
+          return SaveSeparationCartFailure(
+            message:
+                'Separado mais falta supera o solicitado para ${item.nomeProduto}. Corrija a falta antes de salvar.',
+          );
+        }
+      }
+
       final validSeparationItems = itemsSeparation
-          .where((item) => item.situacao != ExpeditionItemSituation.cancelado)
+          .where(
+            (item) =>
+                item.situacao != ExpeditionItemSituation.cancelado &&
+                item.situacao != ExpeditionItemSituation.quebraEstoque,
+          )
           .toList();
 
       if (validSeparationItems.isEmpty) {

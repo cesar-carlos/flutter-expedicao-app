@@ -25,6 +25,88 @@ import '../../support/fake_user_session_service.dart';
 
 void main() {
   group('SaveSeparationCartUseCase rollback', () {
+    test('should save a shortage-only cart without converting QE to physical', () async {
+      final marks = _InMemorySeparationItemModelRepository(
+        items: [_buildSeparationItemModel().copyWith(situacao: ExpeditionItemSituation.quebraEstoque)],
+      );
+      final useCase = SaveSeparationCartUseCase(
+        cartRouteInternshipRepository: _InMemoryCartRouteRepository(item: _buildCartRoute()),
+        separationItemConsultationRepository: _FakeSeparationItemConsultationRepository(
+          items: [_buildSeparationItemConsultation().copyWith(situacao: ExpeditionItemSituation.quebraEstoque)],
+        ),
+        separateItemRepository: _FakeSeparateItemConsultationRepository(items: [_buildSeparateItem()]),
+        separateProgressRepository: _FakeProgressRepository(
+          item: const SeparateProgressConsultationModel(
+            codEmpresa: 1,
+            codSepararEstoque: 100,
+            origem: ExpeditionOrigem.separacaoEstoque,
+            codOrigem: 100,
+            situacao: ExpeditionSituation.separando,
+            processoSeparacao: ExpeditionSituation.separando,
+          ),
+        ),
+        separationItemModelRepository: marks,
+        cartRepository: _InMemoryCartRepository(item: _buildCart()),
+        userSessionService: FakeUserSessionService(),
+      );
+      final result = await useCase(
+        const SaveSeparationCartParams(
+          codEmpresa: 1,
+          codCarrinhoPercurso: 200,
+          itemCarrinhoPercurso: '0001',
+          codSepararEstoque: 100,
+        ),
+      );
+      expect(result.isSuccess(), isTrue);
+      expect(marks.items.single.situacao, ExpeditionItemSituation.quebraEstoque);
+    });
+
+    test('should reject physical plus shortage excess before finalizing a cart', () async {
+      final marks = _InMemorySeparationItemModelRepository(
+        items: [_buildSeparationItemModel().copyWith(situacao: ExpeditionItemSituation.quebraEstoque)],
+      );
+      final useCase = SaveSeparationCartUseCase(
+        cartRouteInternshipRepository: _InMemoryCartRouteRepository(item: _buildCartRoute()),
+        separationItemConsultationRepository: _FakeSeparationItemConsultationRepository(
+          items: [_buildSeparationItemConsultation().copyWith(situacao: ExpeditionItemSituation.quebraEstoque)],
+        ),
+        separateItemRepository: _FakeSeparateItemConsultationRepository(
+          items: [
+            SeparateItemConsultationModel.fromJson({
+              ..._buildSeparateItem().toJson(),
+              'Quantidade': '10',
+              'QuantidadeSeparacao': '8',
+              'QuantidadeFaltaEstoque': '3',
+            }),
+          ],
+        ),
+        separateProgressRepository: _FakeProgressRepository(
+          item: const SeparateProgressConsultationModel(
+            codEmpresa: 1,
+            codSepararEstoque: 100,
+            origem: ExpeditionOrigem.separacaoEstoque,
+            codOrigem: 100,
+            situacao: ExpeditionSituation.separando,
+            processoSeparacao: ExpeditionSituation.separando,
+          ),
+        ),
+        separationItemModelRepository: marks,
+        cartRepository: _InMemoryCartRepository(item: _buildCart()),
+        userSessionService: FakeUserSessionService(),
+      );
+      final result = await useCase(
+        const SaveSeparationCartParams(
+          codEmpresa: 1,
+          codCarrinhoPercurso: 200,
+          itemCarrinhoPercurso: '0001',
+          codSepararEstoque: 100,
+        ),
+      );
+      expect(result.isError(), isTrue);
+      expect(result.exceptionOrNull().toString(), contains('Separado mais falta'));
+      expect(marks.items.single.situacao, ExpeditionItemSituation.quebraEstoque);
+    });
+
     test('deve restaurar itens e percurso quando update do carrinho falha', () async {
       final cartRouteRepository = _InMemoryCartRouteRepository(item: _buildCartRoute());
       final separationItemConsultationRepository = _FakeSeparationItemConsultationRepository(

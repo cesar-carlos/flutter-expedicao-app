@@ -388,12 +388,12 @@ class NextItemCard extends StatelessWidget {
           Icon(Icons.check_circle, color: AppColors.success, size: 48),
           const SizedBox(height: 6),
           Text(
-            'Separação Concluída!',
+            'Itens tratados',
             style: theme.textTheme.titleLarge?.copyWith(fontWeight: FontWeight.bold, color: AppColors.green700),
           ),
           const SizedBox(height: 6),
           Text(
-            'Todos os itens foram separados com sucesso.',
+            'Todos os itens foram tratados. Confira as faltas registradas antes de salvar.',
             style: theme.textTheme.bodyMedium?.copyWith(color: AppColors.green600),
             textAlign: TextAlign.center,
           ),

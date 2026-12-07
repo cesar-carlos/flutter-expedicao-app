@@ -440,7 +440,7 @@ class _CardPickingScreenState extends State<CardPickingScreen> with WidgetsBindi
                             ).textTheme.titleLarge?.copyWith(fontWeight: FontWeight.bold, color: AppColors.success),
                           ),
                           Text(
-                            'Separados',
+                            'Tratados',
                             style: Theme.of(dialogContext).textTheme.bodySmall?.copyWith(color: AppColors.green700),
                           ),
                         ],

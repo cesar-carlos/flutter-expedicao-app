@@ -29,7 +29,7 @@ void main() {
 Widget _buildForm(ApiConfig config) {
   return MaterialApp(
     locale: const Locale('pt', 'BR'),
-    localizationsDelegates: AppLocalizations.localizationsDelegates,
+    localizationsDelegates: const [AppLocalizations.delegate, ...GlobalMaterialLocalizations.delegates],
     supportedLocales: AppLocalizations.supportedLocales,
     home: ChangeNotifierProvider<ConfigViewModel>.value(
       value: _FakeConfigViewModel(config),

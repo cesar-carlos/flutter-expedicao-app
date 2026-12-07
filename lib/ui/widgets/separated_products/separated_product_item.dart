@@ -261,6 +261,8 @@ class SeparatedProductItem extends StatelessWidget {
 
   IconData _getSituationIcon(ExpeditionItemSituation situation) {
     switch (situation) {
+      case ExpeditionItemSituation.quebraEstoque:
+        return Icons.inventory_2_outlined;
       case ExpeditionItemSituation.separado:
         return Icons.check;
       case ExpeditionItemSituation.cancelado:
@@ -296,12 +298,7 @@ class SeparatedProductItem extends StatelessWidget {
         Object e,
         StackTrace s,
       ) {
-        AppLogger.warning(
-          'Falha ao exibir dialog de exclusão',
-          tag: 'SeparatedProductItem',
-          error: e,
-          stackTrace: s,
-        );
+        AppLogger.warning('Falha ao exibir dialog de exclusão', tag: 'SeparatedProductItem', error: e, stackTrace: s);
       }),
     );
   }
@@ -332,7 +329,11 @@ class SeparatedProductItem extends StatelessWidget {
       mainAxisSize: MainAxisSize.min,
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
-        const Text('Deseja realmente excluir este item?'),
+        Text(
+          item.situacao == ExpeditionItemSituation.quebraEstoque
+              ? 'Cancelar falta de estoque?'
+              : 'Deseja realmente excluir este item?',
+        ),
         Padding(
           padding: _dialogSpacing,
           child: Text(
@@ -390,10 +391,7 @@ class SeparatedProductItem extends StatelessWidget {
       );
     } else {
       messenger.showSnackBar(
-        SnackBar(
-          content: Text(viewModel!.errorMessage ?? 'Erro ao excluir item'),
-          backgroundColor: errorColor,
-        ),
+        SnackBar(content: Text(viewModel!.errorMessage ?? 'Erro ao excluir item'), backgroundColor: errorColor),
       );
     }
   }

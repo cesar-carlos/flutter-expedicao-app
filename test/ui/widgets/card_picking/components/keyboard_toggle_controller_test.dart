@@ -77,6 +77,36 @@ void main() {
     harness.dispose();
   });
 
+  for (final manual in [false, true]) {
+    testWidgets('should preserve dedicated form focus and restore scanner mode $manual on return', (tester) async {
+      final harness = _ScannerHarness(keyboardMode: manual);
+      final editorFocus = FocusNode();
+      await tester.pumpWidget(harness.app);
+      harness.focus.requestFocus();
+      await tester.pump();
+      Navigator.of(harness.context).push(
+        MaterialPageRoute<void>(
+          builder: (_) => Scaffold(body: TextField(focusNode: editorFocus, autofocus: true)),
+        ),
+      );
+      await tester.pumpAndSettle();
+      harness.keyboard.restoreInputFocus(keyboardEnabled: manual);
+      await tester.pump();
+      expect(editorFocus.hasFocus, isTrue);
+      expect(harness.focus.hasFocus, isFalse);
+      Navigator.of(harness.context).pop();
+      await tester.pumpAndSettle();
+      harness.keyboard.restoreInputFocus(keyboardEnabled: manual);
+      await tester.pump();
+      await tester.pump();
+      expect(harness.focus.hasFocus, isTrue);
+      expect(tester.testTextInput.isVisible, manual);
+      await tester.pumpWidget(const SizedBox.shrink());
+      editorFocus.dispose();
+      harness.dispose();
+    });
+  }
+
   testWidgets('should ignore pending focus restoration after leaving the screen', (tester) async {
     final harness = _ScannerHarness();
     await tester.pumpWidget(harness.app);

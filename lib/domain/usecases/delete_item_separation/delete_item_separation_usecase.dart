@@ -1,3 +1,5 @@
+import 'package:data7_expedicao/domain/services/stock_shortage_pending_guard.dart';
+import 'package:data7_expedicao/domain/models/situation/expedition_item_situation_model.dart';
 import 'package:data7_expedicao/core/results/index.dart';
 import 'package:data7_expedicao/core/errors/app_error.dart';
 import 'package:data7_expedicao/core/utils/app_logger.dart';
@@ -12,6 +14,7 @@ import 'package:data7_expedicao/domain/repositories/basic_repository.dart';
 import 'package:data7_expedicao/domain/services/i_user_session_service.dart';
 
 class DeleteItemSeparationUseCase {
+  final StockShortagePendingGuard? shortageGuard;
   static const String _deleteFailedCode = 'DELETE_FAILED';
   static const String _updateFailedCode = 'UPDATE_FAILED';
 
@@ -21,6 +24,7 @@ class DeleteItemSeparationUseCase {
   final IUserSessionService _userSessionService;
 
   DeleteItemSeparationUseCase({
+    this.shortageGuard,
     required BasicRepository<SeparateItemModel> separateItemRepository,
     required BasicRepository<SeparationItemModel> separationItemRepository,
     required BasicRepository<SeparateModel> separateRepository,
@@ -35,11 +39,34 @@ class DeleteItemSeparationUseCase {
       final validationResult = await _validateRequest(params);
       if (validationResult != null) return validationResult;
 
+      await shortageGuard?.ensureResolved(params.codEmpresa, params.codSepararEstoque);
       final separationItem = await _findSeparationItem(params);
       if (separationItem == null) {
         return failure(DataFailure.notFound('Item de separação'));
       }
 
+      if (separationItem.situacao == ExpeditionItemSituation.quebraEstoque) {
+        final user = (await _userSessionService.loadUserSession())?.userSystemModel;
+        if (user == null || user.codUsuario != separationItem.codSeparador) {
+          return Failure(BusinessFailure(message: 'Somente o autor pode cancelar esta falta.'));
+        }
+        try {
+          final deleted = await _separationItemRepository.delete(separationItem);
+          if (deleted.isEmpty) {
+            return Failure(
+              DataFailure(message: 'Cancelamento não confirmado. Recarregue o carrinho antes de tentar novamente.'),
+            );
+          }
+          return Success(DeleteItemSeparationSuccess(deletedSeparationItem: separationItem, deletedQuantity: 0));
+        } catch (error) {
+          // Consulta pela chave real: nunca reinserir QE ou repetir delete automaticamente.
+          final persisted = await _findSeparationItem(params);
+          if (persisted == null) {
+            return Success(DeleteItemSeparationSuccess(deletedSeparationItem: separationItem, deletedQuantity: 0));
+          }
+          rethrow;
+        }
+      }
       final separateItem = await _findSeparateItem(separationItem);
       if (separateItem == null) {
         return failure(DataFailure.notFound('Item base para o produto ${separationItem.codProduto}'));

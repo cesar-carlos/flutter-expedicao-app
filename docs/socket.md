@@ -218,3 +218,65 @@ Nao inventar no cliente: token obrigatorio no handshake, teto de `LIMIT`
 explicito, recusa de `LIKE`, `transacao: true`. Quando o servidor ligar
 kick por lock, o aviso sai em `servidor.emergencia.listen` antes do
 `disconnect`.
+
+
+## Falta de estoque no exp — 2026-12-07
+
+Fluxo habilitado por pedido do responsável para testes em ambiente controlado.
+A tela dedicada abre por **Informar falta** / **Alterar falta** no próximo item
+ou na lista do picking. A identificação é empresa + separação + item solicitado;
+a marca QE possui outra chave. O formulário mostra saldos do contexto, exige
+total positivo e motivo e não soma o novo total à falta anterior.
+
+- Registro: `separacao.falta.contexto` → `separacao.falta.registro`, com seleção
+  explícita dos três identificadores do carrinho/estágio.
+- Correção: `separacao.falta.correcao.contexto` → `separacao.falta.correcao`;
+  ocorrência, marca e destino permanecem os retornados pelo contexto.
+- Cancelamento: lixeira da marca persistida, `separacao.item.delete`. Não altera
+  quantidade física nem reinserta QE como compensação. Resposta perdida exige
+  consulta pela chave da marca antes de nova decisão.
+- Não há novos listens: ao voltar da tela, o picking relê os dados; a lista do
+  carrinho usa sua consulta existente. Falha de refresh não desfaz o sucesso.
+
+Quantidades de contexto/comando e cobertura confirmada são decimais exatos em
+escala quatro. QE não conta como físico, não entra no lote FN nem no rollback
+físico. Carrinho somente com QE pode ser salvo; o servidor decide fechamento
+parcial ou pendência total e gera conferência somente quando aplicável.
+
+Registro/correção persistem o comando original em Hive antes de emitir, por
+URL configurada + operador + empresa/separação/item. Timeout ou resposta
+inconclusiva conserva UUID, conteúdo e SessionId. O botão de verificação reenvia
+esse mesmo comando, sem retry automático. Troca de operador/servidor não envia
+pendências do destino anterior. Mudança da base por trás da mesma URL não é
+identificável pelo protocolo: resolver pendências antes dessa alteração.
+Pendência impede coleta da linha e fechamento; exclusão fica bloqueada no
+documento enquanto houver comando de falta sem confirmação, pois a marca não
+fornece vínculo local inequívoco com a linha solicitada.
+
+A tela suspende leitura do picking. Ao retornar, restaura foco somente quando
+permitido, preservando a preferência scan/manual. A emergência do servidor
+continua bloqueando tráfego pelo helper Socket compartilhado.
+
+Pré-requisito: eventos disponíveis e V15/V16 conforme a linhagem homologada.
+Servidor sem suporte pode não responder; isso não autoriza fallback para CRUD
+ou exclusão. Não altera estoque, venda, devolução, permissões ou correio pelo
+coletor. Testes locais não comprovam implantação SQL, fechamento comercial ou
+liberação para clientes; validar o fluxo no ambiente controlado antes de uso.
+
+Alinhamento com o desktop `app_expedicao` (2026-12-07): o acesso fica habilitado
+em debug ou com `--dart-define=FALTA_ESTOQUE_TESTE=true`, inclusive na rota.
+Build release normal não exibe a ação. O total da correção substitui a falta;
+zero continua sendo cancelamento pela lixeira. Contexto com falta ativa ou
+recusa 50090 específica de ocorrência existente leva à consulta de correção,
+sem emitir novo registro. Outras recusas 50090 permanecem visíveis e não
+acionam esse fluxo. Antes de fechar, saldos consultados com falta ativa devem
+respeitar físico + falta <= solicitado; a decisão transacional final continua
+no servidor. O coletor mantém a persistência de tentativas incertas mesmo após
+reinício, preservando a chave e o conteúdo originais.
+
+Cancelamento do carrinho inteiro exige cancelar previamente cada QE pela
+lixeira. O lote recusa antes de alterar o físico quando encontra uma QE;
+não a transforma em CA, não deduz sua quantidade e não a inclui em rollback.
+Essa sequência preserva a validação de autoria e estágio pelo servidor e
+evita apresentar exclusões de QE como reversíveis pelo cliente. Comando de
+falta ainda sem confirmação também bloqueia o cancelamento do carrinho.

@@ -1,4 +1,5 @@
 enum ExpeditionItemSituation {
+  quebraEstoque('QE', 'Falta de estoque'),
   separado('SP', 'Separado'),
   cancelado('CA', 'Cancelado'),
   pendente('PE', 'Pendente'),

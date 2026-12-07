@@ -1,4 +1,6 @@
 enum ExpeditionSituation {
+  separadoParcial('SEPARADO PARCIAL', 'Separado parcial'),
+  pendenciaEstoque('PENDENCIA ESTOQUE', 'Pendência de estoque'),
   aguardando('AGUARDANDO', 'Aguardando'),
   emPausa('EM PAUSA', 'Em Pausa'),
   cancelada('CANCELADA', 'Cancelada'),

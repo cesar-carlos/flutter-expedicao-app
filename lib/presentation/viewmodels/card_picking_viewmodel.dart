@@ -1,3 +1,6 @@
+import 'package:data7_expedicao/domain/services/i_stock_shortage_pending_store.dart';
+import 'package:data7_expedicao/domain/services/i_app_config_service.dart';
+import 'package:data7_expedicao/domain/models/stock_shortage.dart';
 import 'dart:async';
 import 'package:flutter/foundation.dart';
 
@@ -42,6 +45,28 @@ import 'package:data7_expedicao/domain/services/cart_validation_service.dart';
 import 'package:data7_expedicao/domain/services/separate_item_unit_conversions_service.dart';
 
 class CardPickingViewModel extends ChangeNotifier {
+  final IStockShortagePendingStore? _shortageStore;
+  final IAppConfigService? _shortageConfig;
+  Future<bool> _hasShortagePending([String? item]) async {
+    final store = _shortageStore;
+    final config = _shortageConfig;
+    final cart = _cart;
+    if (store == null || config == null || cart == null) return false;
+    final user = (await _userSessionService.loadUserSession())?.userSystemModel;
+    if (user == null) throw const StockShortageFailure('Operador não identificado.');
+    final scope = '${config.getApiConfig().fullUrl}|${user.codUsuario}';
+    return item == null
+        ? store.hasPending(scope, cart.codEmpresa, cart.codOrigem)
+        : await store.read(scope, StockShortageLine(cart.codEmpresa, cart.codOrigem, item)) != null;
+  }
+
+  bool _isShortageScreenOpen = false;
+  bool get isShortageScreenOpen => _isShortageScreenOpen;
+  void setShortageScreenOpen(bool value) {
+    _isShortageScreenOpen = value;
+    if (!_disposed) notifyListeners();
+  }
+
   static const String _cartInSeparationCode = 'EM SEPARACAO';
   static const String _cartSeparatingCode = 'SEPARANDO';
 
@@ -115,9 +140,9 @@ class CardPickingViewModel extends ChangeNotifier {
   PickingState get pickingState => _stateManager.pickingState;
 
   int get totalItems => _stateManager.totalItems;
-  int get completedItems => _stateManager.completedItems;
-  double get progress => _stateManager.progress;
-  bool get isPickingComplete => _stateManager.isComplete;
+  int get completedItems => _items.where((item) => isItemCompleted(item.item)).length;
+  double get progress => totalItems == 0 ? 0 : completedItems / totalItems;
+  bool get isPickingComplete => totalItems > 0 && completedItems == totalItems;
 
   bool get isCartInSeparationStatus {
     return _cart?.situacao.code == _cartInSeparationCode || _cart?.situacao.code == _cartSeparatingCode;
@@ -206,6 +231,9 @@ class CardPickingViewModel extends ChangeNotifier {
         );
       }
 
+      if (_isShortageScreenOpen || await _hasShortagePending()) {
+        return Failure(BusinessFailure(message: 'Resolva a operação de falta pendente antes de salvar o carrinho.'));
+      }
       final validationResult = _cartValidationService.validateCartAccess(
         currentUserCode: _userModel!.codUsuario,
         cart: _cart!,
@@ -290,7 +318,11 @@ class CardPickingViewModel extends ChangeNotifier {
     required CartValidationService cartValidationService,
     required SeparateItemUnitConversionsService unitConversions,
     MetricsCollector? metricsCollector,
-  }) : _socket = socket,
+    IStockShortagePendingStore? shortageStore,
+    IAppConfigService? shortageConfig,
+  }) : _shortageStore = shortageStore,
+       _shortageConfig = shortageConfig,
+       _socket = socket,
        _repository = repository,
        _sectorStockRepository = sectorStockRepository,
        _filtersStorage = filtersStorage,
@@ -446,6 +478,9 @@ class CardPickingViewModel extends ChangeNotifier {
     if (_isSavingCart) return AddItemSeparationResult.error('Salvamento em andamento. Aguarde a conclusão.');
 
     try {
+      if (_isShortageScreenOpen || await _hasShortagePending(itemId)) {
+        return AddItemSeparationResult.error('Resolva a operação de falta antes de coletar esta linha.');
+      }
       final item = _findItemByItemId(itemId);
       if (item == null) return AddItemSeparationResult.error('Produto não encontrado neste carrinho');
 
@@ -530,6 +565,9 @@ class CardPickingViewModel extends ChangeNotifier {
 
     final delta = newQuantity - currentQuantity;
     try {
+      if (_isShortageScreenOpen || await _hasShortagePending(itemId)) {
+        return AddItemSeparationResult.error('Resolva a operação de falta antes de alterar esta linha.');
+      }
       final futures = <Future<dynamic>>[
         _userSessionService.loadUserSession(),
         Future<SocketValidationResult>(_validateSocketStateFn),
@@ -596,7 +634,11 @@ class CardPickingViewModel extends ChangeNotifier {
 
   int getPickedQuantity(String itemId) => _stateManager.getPickedQuantity(itemId);
 
-  bool isItemCompleted(String itemId) => _stateManager.isItemCompleted(itemId);
+  bool isItemCompleted(String itemId) {
+    final item = _findItemByItemId(itemId);
+    if (item == null || (item.quantidadeFaltaEstoque ?? 0) <= 0) return _stateManager.isItemCompleted(itemId);
+    return item.shortageCoverage?.isCovered ?? false;
+  }
 
   int get maxQuantityForNextItem => _nextItemCacheManager.maxQuantity(getPickedQuantity);
 

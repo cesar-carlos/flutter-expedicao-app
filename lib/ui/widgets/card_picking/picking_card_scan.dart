@@ -105,6 +105,7 @@ class _PickingCardScanState extends State<PickingCardScan> with AutomaticKeepAli
   /// Item 2/6: último valor conhecido de isCartInSeparationStatus, para
   /// reagir apenas quando a situação do carrinho muda (e não a cada build).
   bool? _lastCartInSeparationStatus;
+  bool _shortageWasOpen = false;
 
   /// Item 5: enquanto o carrinho está sendo salvo/finalizado, scans
   /// concorrentes (foco e broadcast) são ignorados.
@@ -223,6 +224,7 @@ class _PickingCardScanState extends State<PickingCardScan> with AutomaticKeepAli
   }
 
   bool _shouldActivateScanner() {
+    if (widget.viewModel.isShortageScreenOpen) return false;
     return shouldActivatePickingScanner(
       isCartInSeparation: _isCartInSeparationStatus(),
       hasNextItem: widget.viewModel.nextItem != null,
@@ -246,7 +248,7 @@ class _PickingCardScanState extends State<PickingCardScan> with AutomaticKeepAli
   }
 
   void _reactivateScanner() {
-    if (!_shouldActivateScanner()) {
+    if (widget.viewModel.isShortageScreenOpen || !_shouldActivateScanner()) {
       _syncScannerEnabled();
       return;
     }
@@ -274,7 +276,7 @@ class _PickingCardScanState extends State<PickingCardScan> with AutomaticKeepAli
       _statusCache.forceCheckCartStatus();
       _syncScannerEnabled();
 
-      if (!_shouldActivateScanner()) {
+      if (widget.viewModel.isShortageScreenOpen || !_shouldActivateScanner()) {
         return;
       }
 
@@ -406,6 +408,11 @@ class _PickingCardScanState extends State<PickingCardScan> with AutomaticKeepAli
   void _onViewModelChanged() {
     if (!mounted) return;
 
+    final shortageOpen = widget.viewModel.isShortageScreenOpen;
+    if (_shortageWasOpen && !shortageOpen && _shouldActivateScanner()) {
+      _keyboardController.restoreInputFocus(keyboardEnabled: _scanState.keyboardEnabled);
+    }
+    _shortageWasOpen = shortageOpen;
     final isCartInSeparation = widget.viewModel.isCartInSeparationStatus;
     if (_lastCartInSeparationStatus != isCartInSeparation) {
       _lastCartInSeparationStatus = isCartInSeparation;
@@ -486,7 +493,7 @@ class _PickingCardScanState extends State<PickingCardScan> with AutomaticKeepAli
     );
     if (barcode.trim().isEmpty) return;
 
-    if (!_shouldActivateScanner()) {
+    if (widget.viewModel.isShortageScreenOpen || !_shouldActivateScanner()) {
       AppLogger.debug('Scan ignorado: scanner inativo neste estado do carrinho', tag: 'PickingCardScan');
       return;
     }

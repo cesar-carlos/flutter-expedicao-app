@@ -10,13 +10,16 @@ import 'package:data7_expedicao/domain/usecases/cancel_cart_item_separation/canc
 import 'package:data7_expedicao/domain/models/pagination/query_builder.dart';
 import 'package:data7_expedicao/domain/repositories/basic_repository.dart';
 import 'package:data7_expedicao/domain/services/i_user_session_service.dart';
+import 'package:data7_expedicao/domain/services/stock_shortage_pending_guard.dart';
 
 class CancelCardItemSeparationUseCase {
+  final StockShortagePendingGuard? shortageGuard;
   final BasicRepository<SeparateItemModel> _separateItemRepository;
   final BasicRepository<SeparationItemModel> _separationItemRepository;
   final IUserSessionService _userSessionService;
 
   CancelCardItemSeparationUseCase({
+    this.shortageGuard,
     required BasicRepository<SeparateItemModel> separateItemRepository,
     required BasicRepository<SeparationItemModel> separationItemRepository,
     required IUserSessionService userSessionService,
@@ -36,9 +39,18 @@ class CancelCardItemSeparationUseCase {
         return failure(CancelCardItemSeparationFailure.userNotFound());
       }
 
+      await shortageGuard?.ensureResolved(params.codEmpresa, params.codSepararEstoque);
       final separationItems = await _findSeparationItems(params);
       if (separationItems.isEmpty) {
         return failure(CancelCardItemSeparationFailure.itemsNotFound());
+      }
+      if (separationItems.any((item) => item.situacao == ExpeditionItemSituation.quebraEstoque)) {
+        return failure(
+          BusinessFailure(
+            message:
+                'O carrinho possui falta de estoque. Cancele cada falta pela lixeira, com o autor e o estágio aberto, antes de cancelar o carrinho.',
+          ),
+        );
       }
       final originalSeparationItems = List<SeparationItemModel>.from(separationItems);
 
@@ -109,6 +121,7 @@ class CancelCardItemSeparationUseCase {
     final Map<int, double> quantitiesByProduct = {};
 
     for (final item in separationItems) {
+      if (item.situacao == ExpeditionItemSituation.quebraEstoque) continue;
       final codProduto = item.codProduto;
       final quantidade = item.quantidade;
 

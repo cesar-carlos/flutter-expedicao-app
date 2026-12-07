@@ -27,6 +27,28 @@ void main() {
   );
 
   group('CancelCardItemSeparationUseCase', () {
+    test(
+      'should preserve physical quantities and QE when bulk cancellation requires individual shortage cancellation',
+      () async {
+        final original = _separateRow();
+        final separateRepo = InMemorySeparateItemRepository([original]);
+        final marks = InMemorySeparationItemRepository([
+          _separationRow(),
+          _separationRow().copyWith(item: '00009', situacao: ExpeditionItemSituation.quebraEstoque),
+        ]);
+        final uc = CancelCardItemSeparationUseCase(
+          separateItemRepository: separateRepo,
+          separationItemRepository: marks,
+          userSessionService: FakeUserSessionService(),
+        );
+        final result = await uc(params);
+        expect(result.isError(), isTrue);
+        expect(result.exceptionOrNull().toString(), contains('Cancele cada falta pela lixeira'));
+        expect(separateRepo.rows.single.quantidadeSeparacao, original.quantidadeSeparacao);
+        expect(marks.rows.last.situacao, ExpeditionItemSituation.quebraEstoque);
+        expect(marks.rows.first.situacao, _separationRow().situacao);
+      },
+    );
     test('retorna invalidParams quando parametros invalidos', () async {
       final uc = CancelCardItemSeparationUseCase(
         separateItemRepository: InMemorySeparateItemRepository([]),

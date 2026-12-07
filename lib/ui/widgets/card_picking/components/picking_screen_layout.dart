@@ -1,3 +1,4 @@
+import 'package:data7_expedicao/ui/widgets/card_picking/stock_shortage_button.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:provider/provider.dart';
 
@@ -82,14 +83,19 @@ class PickingScreenLayout extends StatelessWidget {
       selector: (_, vm) => _NextItemViewData.fromViewModel(vm),
       builder: (context, data, _) {
         return RepaintBoundary(
-          child: NextItemCard(
-            nextItem: data.nextItem,
-            completedCount: data.completedCount,
-            totalCount: data.totalCount,
-            userSectorCode: data.userSectorCode,
-            pickedQuantity: data.pickedQuantity,
-            itemState: data.itemState,
-            hasItemsForUserSector: data.hasItemsForUserSector,
+          child: Column(
+            children: [
+              NextItemCard(
+                nextItem: data.nextItem,
+                completedCount: data.completedCount,
+                totalCount: data.totalCount,
+                userSectorCode: data.userSectorCode,
+                pickedQuantity: data.pickedQuantity,
+                itemState: data.itemState,
+                hasItemsForUserSector: data.hasItemsForUserSector,
+              ),
+              if (data.nextItem != null) StockShortageButton(item: data.nextItem!, viewModel: viewModel),
+            ],
           ),
         );
       },

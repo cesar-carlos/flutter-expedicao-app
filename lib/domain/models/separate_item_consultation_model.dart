@@ -1,3 +1,4 @@
+import 'package:data7_expedicao/domain/models/stock_shortage_coverage.dart';
 import 'package:data7_expedicao/core/utils/app_helper.dart';
 import 'package:data7_expedicao/core/utils/app_logger.dart';
 import 'package:data7_expedicao/core/utils/json_parse_helpers.dart';
@@ -42,6 +43,8 @@ class SeparateItemConsultationModel {
   final double quantidadeInterna;
   final double quantidadeExterna;
   final double quantidadeSeparacao;
+  final double? quantidadeFaltaEstoque;
+  final StockShortageCoverage? shortageCoverage;
 
   final List<SeparateItemUnidadeMedidaConsultationModel> unidadeMedidas;
 
@@ -79,6 +82,8 @@ class SeparateItemConsultationModel {
     required this.quantidadeInterna,
     required this.quantidadeExterna,
     required this.quantidadeSeparacao,
+    this.quantidadeFaltaEstoque,
+    this.shortageCoverage,
     required this.unidadeMedidas,
   });
 
@@ -116,6 +121,7 @@ class SeparateItemConsultationModel {
     double? quantidadeInterna,
     double? quantidadeExterna,
     double? quantidadeSeparacao,
+    double? quantidadeFaltaEstoque,
     List<SeparateItemUnidadeMedidaConsultationModel>? unidadeMedidas,
   }) {
     return SeparateItemConsultationModel(
@@ -152,6 +158,14 @@ class SeparateItemConsultationModel {
       quantidadeInterna: quantidadeInterna ?? this.quantidadeInterna,
       quantidadeExterna: quantidadeExterna ?? this.quantidadeExterna,
       quantidadeSeparacao: quantidadeSeparacao ?? this.quantidadeSeparacao,
+      quantidadeFaltaEstoque: quantidadeFaltaEstoque ?? this.quantidadeFaltaEstoque,
+      shortageCoverage: shortageCoverage == null
+          ? null
+          : StockShortageCoverage.fromValues(
+              quantidade ?? shortageCoverage!.demand.wireValue,
+              quantidadeSeparacao ?? shortageCoverage!.physical.wireValue,
+              quantidadeFaltaEstoque ?? shortageCoverage!.shortage.wireValue,
+            ),
       unidadeMedidas: unidadeMedidas ?? this.unidadeMedidas,
     );
   }
@@ -187,6 +201,16 @@ class SeparateItemConsultationModel {
     }
 
     return SeparateItemConsultationModel(
+      shortageCoverage: json['QuantidadeFaltaEstoque'] == null
+          ? null
+          : StockShortageCoverage.fromValues(
+              json['Quantidade'],
+              json['QuantidadeSeparacao'],
+              json['QuantidadeFaltaEstoque'],
+            ),
+      quantidadeFaltaEstoque: json['QuantidadeFaltaEstoque'] == null
+          ? null
+          : double.parse(json['QuantidadeFaltaEstoque'].toString()),
       codEmpresa: JsonParse.parseIntOr(json['CodEmpresa'], 0),
       codSepararEstoque: JsonParse.parseIntOr(json['CodSepararEstoque'], 0),
       item: JsonParse.parseStringOr(json['Item'], ''),
@@ -264,6 +288,7 @@ class SeparateItemConsultationModel {
       'Quantidade': quantidade.toStringAsFixed(4),
       'QuantidadeInterna': quantidadeInterna.toStringAsFixed(4),
       'QuantidadeExterna': quantidadeExterna.toStringAsFixed(4),
+      if (quantidadeFaltaEstoque != null) 'QuantidadeFaltaEstoque': quantidadeFaltaEstoque!.toStringAsFixed(4),
       'QuantidadeSeparacao': quantidadeSeparacao.toStringAsFixed(4),
       'UnidadeMedidas': unidadeMedidas.map((unidade) => unidade.toJson()).toList(),
     };

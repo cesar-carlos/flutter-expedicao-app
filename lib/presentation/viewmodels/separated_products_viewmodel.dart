@@ -1,3 +1,4 @@
+import 'package:data7_expedicao/domain/models/situation/expedition_item_situation_model.dart';
 import 'dart:async';
 
 import 'package:flutter/foundation.dart';
@@ -45,7 +46,13 @@ class SeparatedProductsViewModel extends ChangeNotifier {
   bool get hasItems => _items.isNotEmpty;
 
   int get totalItems => _items.length;
-  double get totalQuantity => _items.fold(0.0, (sum, item) => sum + item.quantidade);
+  double get totalQuantity => _items
+      .where(
+        (item) =>
+            item.situacao != ExpeditionItemSituation.quebraEstoque &&
+            item.situacao != ExpeditionItemSituation.cancelado,
+      )
+      .fold(0.0, (sum, item) => sum + item.quantidade);
 
   bool get isCartInSeparationStatus =>
       _cartRouteInternshipConsultation?.situacao.code == _cartInSeparationCode ||

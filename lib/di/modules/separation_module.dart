@@ -1,3 +1,4 @@
+import 'package:data7_expedicao/domain/services/stock_shortage_pending_guard.dart';
 import 'package:get_it/get_it.dart';
 
 import 'package:data7_expedicao/core/utils/i_logger.dart';
@@ -173,6 +174,7 @@ void registerSeparationModule(GetIt locator) {
 
   locator.registerLazySingleton<SaveSeparationCartUseCase>(
     () => SaveSeparationCartUseCase(
+      shortageGuard: locator<StockShortagePendingGuard>(),
       cartRouteInternshipRepository: locator<BasicRepository<ExpeditionCartRouteInternshipModel>>(),
       separationItemConsultationRepository: locator<BasicConsultationRepository<SeparationItemConsultationModel>>(),
       separateItemRepository: locator<BasicConsultationRepository<SeparateItemConsultationModel>>(),

@@ -63,14 +63,14 @@ class PickingActionsBottomBar extends StatelessWidget {
               mainAxisSize: MainAxisSize.min,
               children: [
                 Text(
-                  isComplete ? 'Picking Concluído!' : 'Progresso do Picking',
+                  isComplete ? 'Itens tratados' : 'Progresso do picking',
                   style: theme.textTheme.bodySmall?.copyWith(
                     fontWeight: FontWeight.bold,
                     color: isComplete ? AppColors.success : colorScheme.primary,
                   ),
                 ),
                 Text(
-                  '$completedItems de $totalItems itens separados',
+                  '$completedItems de $totalItems itens tratados',
                   style: theme.textTheme.bodySmall?.copyWith(color: colorScheme.onSurfaceVariant, fontSize: 11),
                 ),
               ],

@@ -1,4 +1,6 @@
 enum ExpeditionCartRouterSituation {
+  separadoParcial('SEPARADO PARCIAL', 'Separado parcial'),
+  pendenciaEstoque('PENDENCIA ESTOQUE', 'Pendência de estoque'),
   cancelada('CANCELADA', 'Cancelada'),
   conferido('CONFERIDO', 'Conferido'),
   emConferencia('EM CONFERENCIA', 'Em Conferência'),

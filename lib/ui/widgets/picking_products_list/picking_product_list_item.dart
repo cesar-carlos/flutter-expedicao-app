@@ -1,3 +1,4 @@
+import 'package:data7_expedicao/ui/widgets/card_picking/stock_shortage_button.dart';
 import 'dart:async';
 
 import 'package:material_ui/material_ui.dart';
@@ -21,16 +22,13 @@ Future<void> _applyPickingQuantityEdit({
       if (!dialogContext.mounted) return;
       Navigator.of(dialogContext).pop();
       ScaffoldMessenger.of(dialogContext).showSnackBar(
-        SnackBar(
-          content: Text(result.message),
-          backgroundColor: result.isSuccess ? Colors.green : AppColors.error,
-        ),
+        SnackBar(content: Text(result.message), backgroundColor: result.isSuccess ? Colors.green : AppColors.error),
       );
     } else {
       if (!dialogContext.mounted) return;
-      ScaffoldMessenger.of(dialogContext).showSnackBar(
-        const SnackBar(content: Text('Quantidade inválida'), backgroundColor: AppColors.error),
-      );
+      ScaffoldMessenger.of(
+        dialogContext,
+      ).showSnackBar(const SnackBar(content: Text('Quantidade inválida'), backgroundColor: AppColors.error));
     }
   } catch (e, stackTrace) {
     AppLogger.warning(
@@ -52,10 +50,7 @@ Future<void> _applyPickingQuantityRemoval({
     if (!dialogContext.mounted) return;
     Navigator.of(dialogContext).pop();
     ScaffoldMessenger.of(dialogContext).showSnackBar(
-      SnackBar(
-        content: Text(result.message),
-        backgroundColor: result.isSuccess ? AppColors.warning : AppColors.error,
-      ),
+      SnackBar(content: Text(result.message), backgroundColor: result.isSuccess ? AppColors.warning : AppColors.error),
     );
   } catch (e, stackTrace) {
     AppLogger.warning(
@@ -72,6 +67,7 @@ class PickingProductListItem extends StatelessWidget {
   final CardPickingViewModel viewModel;
   final bool isCompleted;
   final bool allowEdit;
+  final bool allowShortage;
 
   const PickingProductListItem({
     super.key,
@@ -79,6 +75,7 @@ class PickingProductListItem extends StatelessWidget {
     required this.viewModel,
     required this.isCompleted,
     this.allowEdit = false,
+    this.allowShortage = true,
   });
 
   @override
@@ -111,6 +108,7 @@ class PickingProductListItem extends StatelessWidget {
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
+            if (allowShortage) StockShortageButton(item: item, viewModel: viewModel),
             _buildHeader(context, theme, colorScheme, statusColor),
 
             const SizedBox(height: 12),
