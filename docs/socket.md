@@ -222,6 +222,11 @@ kick por lock, o aviso sai em `servidor.emergencia.listen` antes do
 
 ## Falta de estoque no exp — 2026-12-07
 
+Para validar a UI e as regras com o servidor, seguir o
+[roteiro de teste manual](separacao/falta-estoque-teste-manual.md).
+Os resultados esperados do roteiro ainda exigem execução e evidências de
+homologação; não constituem confirmação de testes no dispositivo.
+
 Fluxo habilitado por pedido do responsável para testes em ambiente controlado.
 A tela dedicada abre por **Informar falta** / **Alterar falta** no próximo item
 ou na lista do picking. A identificação é empresa + separação + item solicitado;
@@ -271,8 +276,7 @@ recusa 50090 específica de ocorrência existente leva à consulta de correção
 sem emitir novo registro. Outras recusas 50090 permanecem visíveis e não
 acionam esse fluxo. Antes de fechar, saldos consultados com falta ativa devem
 respeitar físico + falta <= solicitado; a decisão transacional final continua
-no servidor. O coletor mantém a persistência de tentativas incertas mesmo após
-reinício, preservando a chave e o conteúdo originais.
+no servidor.
 
 Cancelamento do carrinho inteiro exige cancelar previamente cada QE pela
 lixeira. O lote recusa antes de alterar o físico quando encontra uma QE;

@@ -47,4 +47,5 @@ usa `python create-release.py`.
 
 - [Integracao HTTP e Socket.IO neste coletor](socket.md)
 - [Separacao por setor](separacao/README.md)
+- [Teste manual de falta de estoque](separacao/falta-estoque-teste-manual.md)
 - [Proxima separacao](proxima_separacao/regras_negocio_e_implementacao.md)

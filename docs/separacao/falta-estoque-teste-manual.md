@@ -1,0 +1,156 @@
+# Falta de estoque — roteiro de teste manual
+
+Revisado em 2026-12-07. Este roteiro define resultados esperados; não registra
+homologação executada. A integração e suas limitações estão em
+[Integração com o servidor](../socket.md#falta-de-estoque-no-exp--2026-12-07).
+O contrato de negócio permanece nos documentos do servidor
+`docs/socket/falta-estoque-cliente.md` e
+`docs/socket/falta-estoque-correcao-implementacao.md`.
+
+## Preparação
+
+- Usar uma base/cópia autorizada para testes, sem pedidos reais.
+- Registrar versão do coletor, servidor, base e migração verificada. Registro
+  e correção exigem os eventos habilitados e V15/V16 da linhagem correspondente.
+- Usar debug ou build com `--dart-define=FALTA_ESTOQUE_TESTE=true`.
+  Release normal deve manter a ação indisponível.
+- Preparar usuário A com setor permitido e usuário B para testar autoria.
+- Abrir documento SEPARANDO, percurso EM SEPARACAO e estágio SEPARANDO.
+- Preparar uma linha de 10 unidades solicitadas e coletar 7 físicas.
+  Manter o carrinho aberto até concluir registro, correção e cancelamento.
+- Reservar documentos independentes para fechamento parcial, falta total e
+  recusas por estágio/conferência. Tratar todas as linhas antes de fechar.
+
+## 1. Registro e persistência
+
+1. Selecionar a linha no picking e abrir **Informar falta**.
+2. Conferir separação, item, produto, unidade, carrinho e saldos.
+3. Informar quantidade 3 e motivo `Teste manual — falta parcial`.
+4. Tocar em **Registrar falta**, aguardar confirmação e **Voltar ao picking**.
+5. Atualizar e sair/entrar novamente na separação.
+
+Esperado: solicitado 10, físico 7 e falta 3, com marca QE persistida. O item
+está totalmente tratado, mas o físico continua 7. A nova abertura deve permitir
+alteração da falta existente, sem duplicá-la. Duplo toque não deve criar duas
+ocorrências. Confirmar o estado também na consulta do servidor/desktop.
+
+## 2. Correção do total
+
+| Ação, com motivo preenchido | Resultado esperado |
+| --- | --- |
+| Abrir **Alterar falta**, trocar 3 por 2 e **Salvar alteração** | Físico 7, falta 2, saldo restante 1 |
+| Atualizar e reabrir | Falta continua 2 |
+| Trocar 2 por 3 | Falta final 3, não 5 |
+| Tentar total 4 | Recusa por ultrapassar solicitado; valor anterior preservado |
+| Informar zero | Validação; nenhuma exclusão automática |
+
+Verificar nas evidências que ocorrência, marca e carrinho/estágio originais
+permanecem. Se houver outro carrinho aberto, a correção não pode transferir a
+falta para ele. Uma recusa de negócio que não seja ocorrência existente não
+deve provocar tentativa automática de correção.
+
+## 3. Validação de entrada
+
+Executar em registro e correção, conferindo que entradas inválidas não gravam:
+
+| Entrada | Resultado esperado |
+| --- | --- |
+| Quantidade vazia, zero, negativa ou texto | Validação clara |
+| `1,12345` | Recusa, sem arredondamento silencioso |
+| Motivo vazio ou apenas espaços | Recusa |
+| Motivo acima de 1.000 caracteres | Limite de entrada ou validação explícita |
+| Físico + falta maior que solicitado | Recusa, preservando saldos anteriores |
+| `2,5000` em linha que admita fração e tenha saldo | Quantidade exata 2,5 após reler |
+
+## 4. Cancelamento individual e do carrinho
+
+1. Com falta 3 ativa e estágio aberto, tocar na lixeira da marca QE.
+2. Desistir na confirmação: nada deve mudar.
+3. Repetir e confirmar; atualizar os dados.
+4. Registrar novamente falta 3 após consultar o contexto atualizado.
+5. Tentar cancelar o carrinho inteiro enquanto a QE estiver ativa.
+
+Esperado: o cancelamento individual remove a marca da lista ativa, zera a
+falta e devolve saldo restante 3; o físico permanece 7. O novo registro deve
+respeitar a unicidade da linha, sem duplicar ocorrência ativa. O cancelamento
+do carrinho inteiro deve recusar antes de alterar qualquer item e orientar a
+cancelar cada QE individualmente. Depois dessas exclusões, o cancelamento
+normal do carrinho pode seguir suas validações existentes.
+
+## 5. Autoria, setor e estado do documento
+
+Usar casos independentes e conferir que recusas preservam os dados.
+
+| Cenário | Resultado esperado |
+| --- | --- |
+| B tenta corrigir ou cancelar falta criada por A | Recusa de autoria |
+| Setor do usuário e da linha positivos e diferentes | Registro recusado por setor |
+| Setores positivos iguais | Setor permite; demais validações permanecem |
+| Um dos setores zero/nulo | Não recusa apenas por diferença de setor |
+| Estágio original fechado | Correção/cancelamento recusados; registro em estágio fechado também recusado |
+| Conferência existente/ativa ou retirada da venda, conforme operação | Recusa prevista pelo servidor, sem contorno local |
+| Funcionalidade desligada | Indisponibilidade/recusa explícita; sem fallback para CRUD |
+
+Reabertura do estágio não dispensa autoria, conferência ou outras condições.
+Se uma condição não puder ser montada pela UI, registrar o caso como não
+executado e solicitar uma massa de teste válida ao responsável pelo servidor.
+
+## 6. Fechamento e conferência
+
+| Documento independente | Resultado esperado após salvar e reler |
+| --- | --- |
+| Solicitado 10, físico 7, falta 3 | Fechamento parcial conforme servidor; conferência somente do físico 7 |
+| Solicitado 10, físico 0, falta 10 | Carrinho somente com QE pode ser salvo; pendência de estoque, sem conferência vazia |
+| Documento sem falta | Fluxo normal preservado |
+
+A situação exibida deve corresponder à persistida pelo servidor. QE não pode
+virar FN, quantidade física ou item de conferência. Sucesso de registro não
+comprova devolução comercial nem entrega de aviso ao lançador.
+
+## 7. Resposta perdida, reinício e concorrência
+
+Para simular resposta perdida, interromper a conexão após o envio e antes da
+confirmação, com apoio dos logs/proxy de teste. Desligar a rede antes do envio
+testa indisponibilidade, mas não comprova recuperação de uma gravação incerta.
+
+1. Enviar registro ou correção e interromper a resposta.
+2. Aguardar o fim da espera: deve surgir erro/pendência, sem loading infinito.
+3. Reiniciar o app sem limpar seus dados; reconectar ao mesmo servidor/usuário.
+4. Abrir a linha e usar **Verificar / reenviar operação**.
+5. Conferir saldos, ocorrência e logs do pedido.
+
+Esperado: pendência durável, mesmo UUID, conteúdo e SessionId originais, sem
+reenvio automático ou duplicação. Enquanto inconclusiva, bloqueia coleta da
+linha, fechamento e exclusões protegidas no documento. Trocar usuário/servidor
+não envia a pendência anterior. Após confirmação, reler os saldos.
+
+Também testar:
+
+- Alteração concorrente após abrir o formulário: revisão desatualizada deve
+  gerar recusa clara e exigir contexto atualizado, sem sobrescrever em silêncio.
+- Resposta perdida no cancelamento: conferir a ausência/presença da marca pela
+  chave persistida antes de nova decisão; não reinserir QE como compensação.
+- Falha ao atualizar após sucesso: informar a falha da consulta, sem apresentar
+  a gravação confirmada como desfeita nem incentivar registro duplicado.
+
+## 8. Foco, teclado e scanner
+
+Repetir ao salvar, sair sem salvar e retornar após erro, preferencialmente no
+coletor físico além do emulador:
+
+- Modo scan: foco retorna ao campo quando permitido; teclado virtual fechado.
+- Modo manual: campo disponível para digitação e preferência de teclado mantida.
+- Formulário de falta aberto: leitura não coleta na tela de picking atrás dele.
+- Modal aberto: picking não rouba foco nem recebe leitura.
+
+## Evidências e aprovação
+
+Para cada caso, registrar aprovado, reprovado ou não executado, com usuário,
+empresa, separação, item, carrinho, horário, saldos antes/depois e mensagem.
+Guardar versão/base e, nos casos de duplicidade ou rede, ocorrência, ItemMarca,
+UUID e RequestId quando disponíveis, sem incluir credenciais nos registros.
+
+Pendências e falhas devem ter descrição e evidência para reprodução. Testes
+automatizados locais não substituem estes testes com servidor e dispositivo.
+Este roteiro não libera distribuição ao cliente nem comprova homologação da
+cadeia comercial; essa liberação continua dependente do responsável.
