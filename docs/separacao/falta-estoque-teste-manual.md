@@ -1,7 +1,8 @@
 # Falta de estoque — roteiro de teste manual
 
-Revisado em 2026-12-07. Este roteiro define resultados esperados; não registra
-homologação executada. A integração e suas limitações estão em
+Revisado em 2026-12-07. Este roteiro define resultados esperados e registra
+abaixo a validação executada da reabertura da observação no emulador. Os demais
+cenários não estão homologados por esse registro. A integração está em
 [Integração com o servidor](../socket.md#falta-de-estoque-no-exp--2026-12-07).
 O contrato de negócio permanece nos documentos do servidor
 `docs/socket/falta-estoque-cliente.md` e
@@ -170,6 +171,42 @@ coletor físico além do emulador:
 - Modo manual: campo disponível para digitação e preferência de teclado mantida.
 - Formulário de falta aberto: leitura não coleta na tela de picking atrás dele.
 - Modal aberto: picking não rouba foco nem recebe leitura.
+
+## Validação executada — reabertura da observação (2026-12-07)
+
+**Resultado: aprovado no caso observado**, com o app debug em execução no
+emulador Android Medium Phone API 36. Código local do coletor: commit
+`8f3ce0668eb0678bf94895ff8795f95267c3afa0`.
+
+| Evidência | Valor observado |
+| --- | --- |
+| Separação / item solicitado | `295865` / `00011` |
+| Produto | `12831` — RET VALV CG125/XL/CB400/450 AZUL MOLA DUPLA PAR -VEDAMOTOR |
+| Carrinho | Título do picking `CARRINHO 1003`; contexto do formulário `Carrinho 3` |
+| Saldos no formulário | Solicitado `3,0000`, separado `1,0000`, falta atual `2,0000` |
+| Resposta real da consulta de correção | Campo `Motivo` presente, valor exato `teste de sstema` |
+| Campo Motivo / observação | Mesmo texto preenchido, contador `15/1000` |
+
+Procedimento executado:
+
+1. Abrir a separação e o picking do carrinho existente.
+2. No menu de opções, abrir **Produtos Pendentes** e **Alterar falta** da linha.
+3. Inspecionar a resposta recebida pelo repositório do app, antes do mapeamento,
+   confirmando separação, item, presença de `Motivo` e seu valor.
+4. Confirmar visualmente o mesmo texto no formulário.
+5. Voltar sem salvar e abrir **Alterar falta** novamente: texto mantido.
+
+A inspeção usou um breakpoint temporário, removido em seguida; a execução foi
+retomada. Nenhuma alteração foi salva no formulário e o servidor não foi
+alterado durante a verificação. O texto acima reproduz a observação existente,
+inclusive sua grafia.
+
+Limites: não houve novo registro, correção gravada ou cancelamento nesse teste.
+A versão do servidor em execução, a base, a empresa, a migração e o horário
+local exato não foram confirmados nesta coleta de evidências. A tela mostrava
+09:39 no emulador, sem confirmação do seu fuso. Este resultado confirma a leitura
+e a reabertura dessa linha; não comprova os demais casos do roteiro, execução
+em coletor físico ou homologação completa das regras de negócio.
 
 ## Evidências e aprovação
 

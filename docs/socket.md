@@ -224,8 +224,11 @@ kick por lock, o aviso sai em `servidor.emergencia.listen` antes do
 
 Para validar a UI e as regras com o servidor, seguir o
 [roteiro de teste manual](separacao/falta-estoque-teste-manual.md).
-Os resultados esperados do roteiro ainda exigem execução e evidências de
-homologação; não constituem confirmação de testes no dispositivo.
+Em 2026-12-07, a reabertura da observação foi validada no app em execução no
+emulador: a API retornou `Motivo` e o formulário exibiu o mesmo texto ao sair
+sem salvar e reabrir. Identificação da linha, procedimento e limites estão no
+[registro da validação](separacao/falta-estoque-teste-manual.md#validação-executada--reabertura-da-observação-2026-12-07).
+Os demais cenários do roteiro continuam exigindo execução e evidências.
 
 Fluxo habilitado por pedido do responsável para testes em ambiente controlado.
 A tela dedicada abre por **Informar falta** / **Alterar falta** no menu de
