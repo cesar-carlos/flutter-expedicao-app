@@ -7,9 +7,9 @@ Aplicativo Flutter para gestão de expedição e separação de pedidos, desenvo
 - [Sobre o Projeto](#sobre-o-projeto)
 - [Tecnologias](#tecnologias)
 - [Arquitetura](#arquitetura)
-- [Pré-requisitos](#pré-requisitos)
+- [Pré-requisitos](#pre-requisitos)
 - [Instalação](#instalação)
-- [Configuração](#configuração)
+- [Configuração](#configuracao)
 - [Executando o Projeto](#executando-o-projeto)
 - [Estrutura do Projeto](#estrutura-do-projeto)
 - [Funcionalidades](#funcionalidades)
@@ -35,9 +35,10 @@ Documentação do coletor: [`docs/README.md`](./docs/README.md). Contrato Socket
 
 ### Principais Dependências
 
-Versões atuais ficam no `pubspec.yaml`. Principais:
+Restrições de dependências ficam no `pubspec.yaml`; as versões resolvidas
+ficam no `pubspec.lock`. Principais:
 
-- **Flutter SDK**: ^3.9.0
+- **Flutter SDK**: consulte [Pré-requisitos](#pre-requisitos)
 - **get_it**: injeção de dependências
 - **provider**: gerenciamento de estado
 - **go_router**: navegação e rotas
@@ -82,15 +83,27 @@ Detalhe das pastas e da direção das dependências:
 - **Separation of Concerns**: Cada camada tem responsabilidade única
 - **Testability**: Lógica de negócio testável sem dependências externas
 
+<a id="pre-requisitos"></a>
+
 ## 📦 Pré-requisitos
 
 Antes de começar, certifique-se de ter instalado:
 
-- **Flutter SDK** (versão 3.9.0 ou superior)
-- **Dart SDK** (incluído no Flutter)
+- **Flutter SDK 3.50.2 stable**, a mesma versão dos dois jobs do
+  [CI](./.github/workflows/ci.yml)
+- **Dart SDK 3.14.2**, incluído nesse Flutter; não instalar separadamente
 - **Android Studio** ou **VS Code** com extensões Flutter
 - **Git**
 - **Android SDK** (para desenvolvimento Android)
+
+Confira `flutter --version` e `flutter doctor -v` antes de validar o projeto.
+O CI Android usa Java 17. Use o Gradle Wrapper versionado em `android/`,
+sem depender de uma instalação global do Gradle.
+
+O campo `environment.sdk: ^3.9.0` em `pubspec.yaml` é a restrição de Dart e
+define o limite de linguagem do pacote; não significa Flutter 3.9 nem garante
+que todas as dependências atuais funcionem com Dart 3.9. A política de sintaxe
+continua em [coding_style.mdc](./.cursor/rules/coding_style.mdc).
 
 ## 🚀 Instalação
 
@@ -104,20 +117,28 @@ cd exp
 2. **Instale as dependências**
 
 ```bash
-flutter pub get
+flutter pub get --enforce-lockfile
 ```
+
+Na instalação normal, preserve o lockfile. Para uma atualização intencional
+de dependências ou do SDK, execute `flutter pub get` com o Flutter adotado,
+revise o diff de `pubspec.lock` e execute a [validação](#validação-local-e-ci).
+Atualize os dois jobs do CI quando mudar a versão do Flutter; não remova
+`--enforce-lockfile` para esconder divergências entre SDKs.
 
 3. **Gere os adapters do Hive** (se necessário)
 
 ```bash
-flutter pub run build_runner build --delete-conflicting-outputs
+dart run build_runner build --delete-conflicting-outputs
 ```
 
 4. **Gere os ícones do aplicativo** (se necessário)
 
 ```bash
-flutter pub run flutter_launcher_icons
+dart run flutter_launcher_icons
 ```
+
+<a id="configuracao"></a>
 
 ## ⚙️ Configuração
 
@@ -168,16 +189,6 @@ flutter devices
 
 # Executar em dispositivo específico
 flutter run -d <device-id>
-```
-
-### Executar testes
-
-```bash
-# Todos os testes
-flutter test
-
-# Teste específico
-flutter test test/domain/usecases/user/register_via_qrcode_usecase_test.dart
 ```
 
 ## 📁 Estrutura do Projeto
@@ -283,12 +294,41 @@ test/
 └── mocks/                   # Mocks para testes
 ```
 
-### Executando Testes
+### Validação local e CI
+
+Na raiz do repositório, com os arquivos `.env` preparados conforme
+[Configuração](#configuracao), execute:
+
+```text
+flutter --version
+flutter pub get --enforce-lockfile
+dart run tool/verify_no_utf8_mojibake.dart
+flutter analyze --fatal-infos --fatal-warnings
+flutter test
+```
+
+Essa sequência cobre as validações do job `analyze`. O job `android` instala
+as mesmas dependências e executa os testes nativos. No PowerShell, a partir
+da raiz:
+
+```powershell
+Push-Location android
+.\gradlew.bat :app:testDebugUnitTest
+Pop-Location
+```
+
+No Linux/macOS, execute `./gradlew :app:testDebugUnitTest` dentro de `android/`.
+O arquivo local `android/local.properties` deve apontar `flutter.sdk` para a
+instalação atual. Não use caminhos de SDKs temporários/removidos. O CI configura
+esse caminho com `FLUTTER_ROOT` antes de chamar o Gradle.
+
+`flutter test` executa a suíte de `test/`, sem backend real. Os testes de
+`integration_test/` exigem dispositivo e ambiente de teste configurados e são
+executados separadamente com `flutter test integration_test`.
+
+### Validações adicionais
 
 ```bash
-# Todos os testes
-flutter test
-
 # Testes com cobertura
 flutter test --coverage
 
@@ -304,12 +344,6 @@ flutter test test/domain/usecases/user/register_via_qrcode_usecase_test.dart
 flutter build apk --release
 ```
 
-Para gerar o pacote versionado com validacoes:
-
-```text
-python create-release.py
-```
-
 ### Build Android (App Bundle)
 
 ```bash
@@ -323,6 +357,10 @@ O projeto possui um script Python para facilitar o processo de release:
 ```text
 python create-release.py
 ```
+
+Antes de executá-lo, siga a [validação local](#validação-local-e-ci).
+Etapas de publicação e assinatura estão no
+[processo de release](./docs/release/RELEASE_PROCESS.md).
 
 Para publicar no GitHub com APK anexado:
 
@@ -375,6 +413,6 @@ Desenvolvido pela equipe Data7.
 
 ---
 
-**Versão**: 2.1.7+8
+**Versão do aplicativo**: consulte `version` em [pubspec.yaml](./pubspec.yaml).
 
 Para mais informações, consulte a documentação técnica nos arquivos `.md` na pasta `docs/`.

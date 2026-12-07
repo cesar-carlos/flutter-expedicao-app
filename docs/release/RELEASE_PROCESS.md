@@ -14,6 +14,12 @@ The app auto-update expects:
 
 ## Standard Flow
 
+Use the Flutter version defined in the [project prerequisites](../../README.md#pre-requisitos)
+and both [CI jobs](../../.github/workflows/ci.yml). Run the
+[local validation commands](../../README.md#validação-local-e-ci), including
+`flutter pub get --enforce-lockfile`, before the release script. The script
+uses the Flutter executable on PATH; it does not select or install the SDK.
+
 1. Update `pubspec.yaml`.
 2. Add release notes at `docs/release/RELEASE_NOTES_vX.Y.Z+B.md`.
 3. Commit the version bump and release notes.
@@ -63,9 +69,9 @@ Use this checklist before publishing:
 - `pubspec.yaml` has a new semantic version and higher build number.
 - Release notes describe user-facing changes, scanner/camera changes, and
   validation scope.
-- `flutter analyze --fatal-infos --fatal-warnings` passes.
-- `flutter test` passes.
-- `.\gradlew.bat :app:testDebugUnitTest` passes in `android/`.
+- All [local validation checks](../../README.md#validação-local-e-ci) pass
+  with the same Flutter version and lockfile as CI.
+- Both CI jobs pass for the commit being released.
 - `flutter build apk --release` passes.
 - For production: `python create-release.py --require-release-signing` passes.
 - APK asset is attached to the GitHub Release.

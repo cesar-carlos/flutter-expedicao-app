@@ -30,6 +30,8 @@ docs/
 
 ## Operacao
 
+- [SDK e pre-requisitos](../README.md#pre-requisitos)
+- [Validacao local e CI](../README.md#validação-local-e-ci)
 - [Processo de release](release/RELEASE_PROCESS.md)
 - [Atualizacao automatica](app-update.md)
 - [Scanner por broadcast no Android](scanner-broadcast-android.md)
