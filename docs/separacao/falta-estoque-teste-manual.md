@@ -14,6 +14,8 @@ O contrato de negócio permanece nos documentos do servidor
 - Usar uma base/cópia autorizada para testes, sem pedidos reais.
 - Registrar versão do coletor, servidor, base e migração verificada. Registro
   e correção exigem os eventos habilitados e V15/V16 da linhagem correspondente.
+  Para cancelamento, conferir servidor compatível com 1.1.40 e migrações
+  até V000019, inclusive no ensaio com carrinho sem faltas.
 - Usar debug ou build com `--dart-define=FALTA_ESTOQUE_TESTE=true`.
   Release normal deve manter a ação indisponível.
 - Preparar usuário A com setor permitido e usuário B para testar autoria.
@@ -94,17 +96,27 @@ Executar em registro e correção, conferindo que entradas inválidas não grava
 
 ## 4. Cancelamento individual e do carrinho
 
-1. Com falta 3 ativa e estágio aberto, tocar na lixeira da marca QE.
-2. Desistir na confirmação: nada deve mudar.
-3. Repetir e confirmar; atualizar os dados.
-4. Registrar novamente falta 3 após consultar o contexto atualizado.
-5. Abrir a lixeira novamente. Conferir produto e total 3,0000. Corrigir
-   em outra sessão antes de confirmar e verificar [50092], releitura e
-   necessidade de nova confirmação. Não reenviar com a nova versão.
+### Uma falta em Produtos Separados
 
-Esperado: o cancelamento individual remove a marca da lista ativa, zera a
-falta e devolve saldo restante 3; o físico permanece 7. O novo registro deve
-respeitar a unicidade da linha, sem duplicar ocorrência ativa.
+Usar uma linha com 10 solicitadas, 7 físicas e falta 3 no estágio aberto.
+
+1. Abrir **Produtos Separados** e tocar em **Cancelar falta** na marca QE.
+   Conferir o produto e o total `3,0000`. Desistir e verificar que não houve gravação.
+2. Reabrir a confirmação e aceitar. Conferir um único `separacao.item.delete`
+   com a marca e a versão consultadas. Atualizar a tela.
+3. Verificar que a marca saiu da lista ativa. O físico permanece 7, a falta
+   passa a zero e o saldo disponível para coleta volta a 3.
+4. Registrar falta 3 novamente com contexto atualizado. Deve existir uma
+   única ocorrência ativa para a linha.
+
+### Conflito na lixeira
+
+1. Com os mesmos saldos iniciais, abrir a confirmação de cancelamento da falta 3.
+2. Em outra sessão do mesmo autor, corrigir a falta para 2 e salvar.
+3. Confirmar na primeira sessão. Conferir a recusa `[50092]` e a releitura
+   com físico 7, falta 2 e saldo 1. A marca deve continuar ativa.
+4. Verificar que o alerta permanece se a releitura falhar. Após atualizar,
+   uma nova exclusão exige outra confirmação, agora do total `2,0000`.
 
 ### Carrinho inteiro com servidor 1.1.40
 
@@ -117,9 +129,11 @@ uma segunda sessão. A homologação do servidor não substitui este ensaio.
    duas versões originais, físicos CA, faltas zeradas, estágio CANCELADA,
    uma auditoria CP e liberação do carrinho. Conferir itens, progresso e
    documento atualizados nas duas sessões sem duplicar o evento.
-2. Alterar a segunda QE entre diálogo e confirmação. Esperar [50092] sem
+2. Em outra sessão do mesmo autor, alterar a segunda QE enquanto o diálogo
+   estiver aberto. Confirmar na primeira e esperar `[50092]` sem
    cancelamento parcial. Repetir abrindo com lista vazia e registrando
-   uma falta depois. O pedido ainda deve enviar `Quebras: []`.
+   uma falta depois. O pedido ainda deve enviar `Quebras: []`. Conferir
+   a recusa, o estágio aberto e a nova QE preservada, sem reenvio automático.
 3. Com falta desativada e sem QE, confirmar a lista vazia normalmente.
    Com QE, recusar. Recusar também QE de outro autor mesmo para supervisor,
    estágio fechado por F12, versão inválida e destino divergente.
@@ -142,7 +156,7 @@ Usar casos independentes e conferir que recusas preservam os dados.
 | Um dos setores zero/nulo | Não recusa apenas por diferença de setor |
 | Estágio original fechado | Correção/cancelamento recusados; registro em estágio fechado também recusado |
 | Conferência existente/ativa ou retirada da venda, conforme operação | Recusa prevista pelo servidor, sem contorno local |
-| Funcionalidade desligada | Indisponibilidade/recusa explícita; sem fallback para CRUD |
+| Falta desativada no coletor | Registro e correção indisponíveis. Cancelamento integral permitido apenas sem QE, pelo evento transacional |
 
 Reabertura do estágio não dispensa autoria, conferência ou outras condições.
 Se uma condição não puder ser montada pela UI, registrar o caso como não

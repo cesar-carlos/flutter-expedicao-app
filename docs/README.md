@@ -1,53 +1,26 @@
-# Documentacao
+# Documentação do coletor
 
-Esta pasta guarda o que o codigo do coletor nao deixa obvio: operacao
-de release, atualizacao do app e regras de negocio da separacao.
+## Preparar e validar
 
-Arquitetura, estilo e padroes ficam em `.cursor/rules/`. O `README.md`
-da raiz cobre instalacao e execucao.
+- [Ambiente de desenvolvimento](../README.md#pre-requisitos) e [validação local e CI](../README.md#validação-local-e-ci)
+- [Arquitetura](../.cursor/rules/architecture.mdc), [injeção de dependências](../lib/di/README.md) e [testes dos modelos](../test/domain/models/README.md)
+- [Integração HTTP e Socket.IO](socket.md) com referências ao contrato do servidor
 
-Contrato com o servidor (HTTP + Socket.IO) nao mora aqui. Fonte:
+## Operar e homologar
 
-`D:\Developer\Node\data7-api-pix Campo\docs`
+| Tarefa | Guia |
+| --- | --- |
+| Retomar trabalho ou atribuir uma separação | [Próxima Separação](proxima_separacao/regras_negocio_e_implementacao.md) |
+| Conferir setor, permissões, leitura e fechamento | [Separação e picking](separacao/README.md) |
+| Configurar o leitor físico | [Scanner por broadcast no Android](scanner-broadcast-android.md) |
+| Registrar, corrigir ou cancelar faltas | [Roteiro manual e evidências](separacao/falta-estoque-teste-manual.md) |
+| Verificar versões, autoria e resposta perdida | [Cancelamento transacional](socket.md#cancelamento-no-servidor-1140) |
 
-Comece por `docs/comunicacao.md` e `docs/socket/protecoes-cliente.md`.
-Plano futuro (kick, RCSI, breaking): `docs/feature/protecao-base-e-emergencia.md`.
-Estado local, divergencias e melhorias pendentes de HTTP e Socket.IO:
-[integracao com o servidor](socket.md).
+## Distribuir
 
-## Pastas
-
-```text
-docs/
-|- README.md                 este indice
-|- socket.md                 integracao HTTP/Socket.IO e pendencias locais
-|- app-update.md             atualizacao automatica via GitHub
-|- scanner-broadcast-android.md
-|- separacao/                regras de picking no coletor
-|- proxima_separacao/        oferta da proxima separacao
-`- release/                  processo e notas de versao
-```
-
-## Operacao
-
-- [SDK e pre-requisitos](../README.md#pre-requisitos)
-- [Validacao local e CI](../README.md#validação-local-e-ci)
-- [Processo de release](release/RELEASE_PROCESS.md)
-- [Atualizacao automatica](app-update.md)
-- [Scanner por broadcast no Android](scanner-broadcast-android.md)
-
-As notas de cada versao ficam em `release/RELEASE_NOTES_vX.Y.Z+B.md`.
-O `create-release.py` exige o arquivo da versao que esta no
-`pubspec.yaml`.
-
-## Scripts
-
-Script documentado neste repositorio e escrito em Python. O release
-usa `python create-release.py`.
-
-## Separacao
-
-- [Integracao HTTP e Socket.IO neste coletor](socket.md)
-- [Separacao por setor](separacao/README.md)
-- [Teste manual de falta de estoque](separacao/falta-estoque-teste-manual.md)
-- [Proxima separacao](proxima_separacao/regras_negocio_e_implementacao.md)
+Consulte o [processo de release](release/RELEASE_PROCESS.md), a
+[assinatura Android](../android/RELEASE_SIGNING_GUIDE.md) e a
+[atualização pelo GitHub](app-update.md). As notas em `release/` registram
+versões publicadas ou preparadas. Para a próxima publicação, o script
+confere se existe `RELEASE_NOTES_vX.Y.Z+B.md` para a versão de
+[pubspec.yaml](../pubspec.yaml).

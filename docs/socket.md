@@ -1,330 +1,215 @@
-# Integracao HTTP e Socket.IO neste coletor
+# Integração HTTP e Socket.IO do coletor
 
-A fonte do contrato e o servidor:
+- [Login e usuários](#login-e-usuários)
+- [Consultas e atualizações parciais](#consultas-e-atualizações-parciais)
+- [Erros e emergência](#erros-e-emergência)
+- [Falta de estoque](#falta-de-estoque-no-exp) e [cancelamento](#cancelamento-no-servidor-1140)
 
-`D:\Developer\Node\data7-api-pix Campo\docs`
-
-Leia nesta ordem:
-
-1. `docs/comunicacao.md`
-2. `docs/socket/protecoes-cliente.md`
-3. `docs/expedicao/regras.md` (26 e 27)
-4. `docs/socket/listen.md` e `docs/socket/escuta.md`
-5. `docs/feature/protecao-base-e-emergencia.md` — o que o Node ja fez
-   (Fase 0) e o que ainda e trabalho nos coletores (Fase 1)
-
-Esta pagina registra a aplicacao do contrato no `exp` e as melhorias
-pendentes. Revisao documental e de codigo em 2026-11-13; nao comprova o
-estado do APK instalado nem do servidor em execucao.
-
-Para HTTP, consulte tambem `docs/contratos/consulta-http.md` e
-`docs/http/usuario-consulta.md` no servidor. Para consultas Socket.IO,
-consulte `docs/contratos/consulta-socket.md`, `where.md` e `paginacao.md`.
-Nao duplique aqui o catalogo completo de eventos ou as regras do banco.
+O contrato de referência fica em `D:\Developer\Node\data7-api-pix Campo\docs`.
+Consulte `comunicacao.md`, `socket/protecoes-cliente.md` e `expedicao/regras.md`
+para as regras gerais. Confira separadamente a versão implantada e as
+migrações de cada base antes de distribuir o coletor.
 
 ## Canais e envelopes
 
-HTTP e Socket.IO usam o mesmo host/porta do Node. HTTP atende login e
-usuarios; carrinho, separacao e conferencia usam Socket.IO. As rotas
-HTTP `/expedicao/separacao` e `/expedicao/conferir`, sem `/notify`,
-respondem 501: nao sao fallback para falha do socket.
+HTTP e Socket.IO compartilham o host e a porta do Node. Login e usuários
+usam HTTP. Carrinho, separação e conferência usam Socket.IO. As rotas HTTP
+`/expedicao/separacao` e `/expedicao/conferir` sem `/notify` retornam 501.
+Uma resposta de `GET /health` confirma acesso HTTP. A consulta ao banco
+ainda pode falhar.
 
-`DioConfig` compartilha o cliente HTTP (10 s para conectar, 30 s para
-enviar/receber). `SocketRequestHelper` aguarda 30 s por pedido, alem da
-espera de prontidao da conexao. Sao limites diferentes; nao aumentar
-timeouts para esconder consulta lenta ou carregamento sem fim.
-
-- pedido Socket.IO: JSON string em `${socket.id} <evento>`, com
-  `Session` e `ResponseIn` UUID; resposta no UUID
-- consulta responde `Data`; mutacao responde `Mutation`; erro usa
-  `Error`, com `Code` e `RequestId` opcionais
-- `SocketRequestHelper` aceita string ou Map e remove o listener do
-  UUID no encerramento da espera, inclusive por erro/timeout
-- broadcasts usam o nome literal `*.listen`, sem prefixo de sessao;
-  o cliente apenas escuta, nao emite esses canais
-- `GET /health` comprova resposta HTTP, nao saude do SQL Server;
-  socket conectado tambem nao comprova sucesso de uma consulta
-
-## HTTP: limites relevantes para o app
-
-Login e consulta de login usam `/expedicao/login-app`; cadastro usa
-`/expedicao/create-login-app`. Nao existe `/expedicao/consult-login-app`.
-Lista retorna `data: []`; consulta por chave retorna `data: {}` e pode
-omitir metadados de pagina. Ausencia por chave retorna 404.
-
-Senha nao diferencia maiusculas de minusculas: esta e uma regra de
-negocio confirmada para o exp. Preserve o envio em minusculas no login,
-cadastro e atualizacao de senha, sem migrar hashes ou tentar uma segunda
-autenticacao com outra capitalizacao. O maximo e 20 caracteres, conforme
-o servidor; o minimo de 4 ja adotado no app permanece. Nao truncar a
-senha para atender ao limite. O cadastro preserva a mensagem e os
-detalhes de validacao HTTP sem mostrar o payload bruto.
-
-Em `/usuarios`, a busca por nome usa `NomeUsuario`. O servidor aplica
-somente o primeiro filtro nesta prioridade: `CodUsuario`, `NomeUsuario`,
-`CodEmpresa`, `Ativo=S`. Nao assumir que nome, empresa e situacao sao
-combinados. `Ativo=N` sozinho retorna a lista geral no contrato atual.
-
-`Offset` HTTP e ajustado ao inicio da pagina que o contem; envie
-multiplos de `Limit`. `total` pode ficar limitado a 1500, mesmo com mais
-registros: nao representa necessariamente a contagem integral da base.
-Essas limitacoes sao do servidor documentado, nao regras novas de
-selecao de usuario no app. Pendencias locais estao no fim desta pagina.
-
-## Ja alinhado
-
-| Pedido do servidor | Neste coletor |
+| Etapa | Comportamento |
 | --- | --- |
-| `CodSetorEstoque =` na lista de separar | `SeparationFiltersController` |
-| `DataEmissao` por intervalo, nao `LIKE` | `>=` dia e `<` dia seguinte |
-| `Where` como lista `{ key, value }` | `QueryBuilder.buildWhereParams()` via `SocketRequestHelper` |
-| Nao disparar outra `separar.consulta` no tick do listen | `SeparationEventCoordinator` aplica o `Data` |
-| Listen de negocio com nome literal e `allEvent: true` | insert/update/delete, `separar.consulta.listen`, `separar.update.listen` |
-| `[SQL-CONN]` sem retry em loop | `isRetriableSocketError` recusa; UI reescreve a mensagem |
-| Handshake sem token | `SocketConfig` so usa `websocket` |
-| Esperar socket frio em vez de falhar no primeiro clique | `SocketReadyGate` (ate 8 s: conectado + `sessionId`) |
-| Timeout de connect sem vazar na Zone | `waitForSocketConnect` (15 s) em `SocketConfig.connect` |
-| Canal `servidor.emergencia.listen` | `ServidorEmergenciaService` na conexao, `allEvent: true` |
+| HTTP | `DioConfig` usa 10 s para conectar e 30 s para enviar ou receber. |
+| Conexão Socket.IO | `SocketConfig` usa WebSocket sem token no handshake. `waitForSocketConnect` limita a espera a 15 s. |
+| Prontidão | `SocketReadyGate` aguarda até 8 s por conexão com identificador de sessão. |
+| Pedido | JSON serializado no evento `${socket.id} <evento>`. `Session` identifica a conexão. `ResponseIn` é o UUID do canal de resposta desse pedido. |
+| Resposta | O [helper](../lib/core/network/socket_request_helper.dart) aceita texto JSON ou mapa, espera por padrão 30 s e remove o listener mesmo em falha. |
+| Notificação | O coletor escuta o nome literal `*.listen`, sem prefixo de sessão. O servidor emite os eventos. |
 
-Nao voltar `LIKE` em `CodSetoresEstoque` nem em `DataEmissao`. O servidor
-ainda reescreve build antigo; o cliente novo nao deve mandar isso.
+O pedido de gravação usa `Mutation` com um objeto por padrão. Os dois
+cancelamentos abaixo usam `singleElementList: true` para enviar uma lista
+com um comando. Nas respostas de sucesso, o helper exige uma lista em
+`Data` para consultas ou `Mutation` para gravações. Lista vazia é válida
+no transporte. Campo ausente ou nulo causa erro. Cada operação ainda
+valida seu recibo. Os broadcasts seguem os próprios contratos.
 
-Picking com setor do usuario: duas consultas (`CodSetorEstoque =` e
-`CodSetorEstoque IS NULL`) mescladas em `PickingItemLoader`. Nao usar
-`rawWhere` com `OR`.
+## Login e usuários
 
-Pagina de lista em `allRows()` usa `Pagination.fetchPageSize` (200). O
-servidor, sem `LIMIT` do cliente, pagina 1500. Nao usar
-`Pagination.unbounded()` em lista de producao.
+Veja `contratos/consulta-http.md` e `http/usuario-consulta.md` no servidor.
 
-Dedup de `*.consulta` iguais no mesmo socket e trabalho do servidor.
-O coletor nao precisa (nem deve) cancelar o segundo pedido.
-Isso nao cobre mutacoes nem garante idempotencia de gravacao.
+- Login e consulta usam `/expedicao/login-app`. O cadastro usa
+  `/expedicao/create-login-app`.
+- A senha aceita de 4 a 20 caracteres e ignora diferenças entre maiúsculas
+  e minúsculas. Login, cadastro e alteração enviam minúsculas. Preserve
+  senhas existentes sem truncar ou tentar uma segunda autenticação.
+- Em `/usuarios`, o servidor aplica o primeiro filtro disponível na ordem
+  `CodUsuario`, `NomeUsuario`, `CodEmpresa`, `Ativo=S`. Enviar apenas
+  `Ativo=N` retorna a lista geral.
+- A lista usa `data: []`. Envie `Offset` em múltiplos de `Limit`, pois o
+  servidor ajusta o início da página. O `total` pode ficar limitado a 1500.
+  A seleção conta linhas recebidas e avisa sobre itens inválidos. Uma
+  página com todas as linhas inválidas gera erro.
+- A consulta por chave retorna um objeto em `data` e pode omitir paginação.
+  Só HTTP 404 resulta em `null`. Objeto ausente, identidade inválida ou
+  código divergente geram `UserApiException` com `INVALID_RESPONSE`.
+- Para remover a foto, `copyWith(clearFotoUsuario: true)` envia
+  `FotoUsuario: null`. Omitir o campo mantém a foto. A sessão só muda
+  após a confirmação do servidor.
 
-## Paginas e atualizacoes parciais
+## Consultas e atualizações parciais
 
-`allRows()` faz varias consultas; nao cria um snapshot transacional.
-Use ordem deterministica com desempate por chave ao paginar. Sem
-`OrderBy` valido, o servidor usa `ORDER BY (SELECT NULL)`, que nao
-garante continuidade entre paginas. Mudancas concorrentes ainda podem
-deslocar registros entre paginas.
+Consulte `contratos/consulta-socket.md`, `contratos/where.md`,
+`contratos/paginacao.md`, `socket/listen.md` e `socket/escuta.md` no servidor.
 
-`separar.consulta.listen` entrega uma pagina global, nao a lista inteira
-filtrada do usuario: padrao 20 registros e intervalo de 8 s apos cada
-ciclo. O servidor suprime payload repetido e aplica backoff em falhas.
-Ausencia de evento nao comprova desconexao, nem exclusao de registros.
-A entrada de um cliente nao garante novo broadcast: manter a consulta
-inicial e aplicar as linhas recebidas sem apagar registros ausentes
-daquela pagina nem consultar novamente a cada tick.
-
-O exp mescla essas linhas por `(CodEmpresa, CodSepararEstoque)`, atualiza
-os dados recebidos e remove da lista filtrada somente as linhas recebidas
-que deixaram de atender aos filtros. Registros ausentes sao preservados.
-O broadcast nao altera `currentPage` nem `hasMoreData`; esses valores
-continuam definidos pelas consultas paginadas da tela. A mesma mesclagem
-se aplica ao envelope `Data` de `separar.update.listen`.
-
-`separar.update.listen` pode chegar com `Mutation` (com ou sem `Session`)
-ou `Data`, conforme a origem. Preserve os caminhos CRUD e snapshot do
-`SeparationEventCoordinator`; nao unifique envelopes sem migracao.
-
-A trigger que gera conferencia ao finalizar a separacao nao emite
-`conferir.insert.listen` nem `conferir.item.insert.listen`. Tambem nao
-existe `conferir.consulta.listen` periodico. Nao inventar esses eventos
-nem repetir `conferir.insert` para compensar a ausencia de notificacao;
-uma atualizacao dessa lista exige consulta explicita no fluxo apropriado.
-
-## Canal de emergencia
-
-Canal `servidor.emergencia.listen` — so servidor para o cliente,
-familia `{ Data }`, sem `Session`.
-
-O `exp` escuta na conexao (`ServidorEmergenciaService` +
-`ServidorEmergenciaViewModel`), com nome literal e `allEvent: true`.
-A UI mostra `Mensagem` sem embrulhar em `Erro ao X:`.
-
-Se `Acao == desconectar`:
-
-- `SocketService.pauseForServerDisconnect()` para consultas/mutacao e
-  o auto-reconnect (1 s … 30 s, ate 10 tentativas)
-- depois do corte, dialogo de sessao encerrada; reconectar so com
-  acao do usuario (`reconnectAfterServerEnd`)
-
-`Acao == nenhuma` so avisa; o socket permanece.
-
-O coletor nao chama `POST /internal/sockets/emergencia`.
-
-Os documentos `comunicacao.md`, `socket/listen.md` e
-`socket/protecoes-cliente.md` do servidor ainda descrevem o listener do
-`exp` como ausente. Isso esta desatualizado em relacao ao codigo local.
-O bloqueio de trafego e a pausa de reconexao ja existem; o cancelamento
-do debounce e da fila de resync do picking tambem foi implementado.
-
-Kick automatico de quem trava a base **ainda nao** esta ligado no
-servidor. Quando existir, o aviso sai neste canal antes do
-`disconnect`. Plano: `docs/feature/protecao-base-e-emergencia.md`.
-
-## Erros
-
-Prefixo `[identificador] mensagem` chega em `DataError.message`.
-Nao embrulhar com `Exception('Erro ao X: $e')`.
-
-| Prefixo | Neste coletor |
+| Escopo | Critério |
 | --- | --- |
-| `[SQL-CONN]` | Sem retry; mensagem de banco indisponivel |
-| `[SQL-1222]` | Parseia `SQL-*`; tratar como "registro em uso, tente de novo" (nao e payload invalido) |
+| Filtros | `QueryBuilder.buildWhereParams()` gera `Where` como lista de pares `{key, value}`. |
+| Separações | `SeparationFiltersController` usa igualdade em `CodSetorEstoque`. Para `DataEmissao`, usa início do dia inclusivo e início do próximo dia exclusivo. Evite `LIKE` nesses filtros. |
+| Picking com setor | `PickingItemLoader` mescla as consultas por setor e por `CodSetorEstoque IS NULL`, sem `rawWhere` com `OR`. |
+| Itens de conferência | O helper exige igualdade com `CodCarrinho` numérico positivo em `conferir.item.consulta` e `conferencia.item.consulta`. |
+
+`allRows()` percorre páginas de 200 registros por padrão. O limite local é
+de 200 páginas. Sem limite explícito, o servidor pode devolver apenas 1500
+registros. Use ordenação determinística com desempate por chave. O padrão
+`ORDER BY (SELECT NULL)` não garante continuidade. Mesmo com ordenação,
+alterações concorrentes podem deslocar linhas entre consultas.
+
+`separar.consulta.listen` entrega uma página global de até 20 registros
+por padrão. O servidor espera 8 s após cada ciclo, suprime conteúdo repetido
+e aumenta a espera em caso de falhas. Mantenha a consulta inicial. A ausência
+de uma linha nessa página não indica exclusão.
+
+`SeparationEventCoordinator` mescla o `Data` por `(CodEmpresa, CodSepararEstoque)`.
+Remove apenas linhas recebidas que deixaram de atender aos filtros,
+preserva `currentPage` e `hasMoreData` e evita nova consulta por evento.
+`separar.update.listen` admite esse mesmo formato ou `Mutation` com ou
+sem `Session`. Os listeners gerais de CRUD e da lista usam `allEvent: true`.
+O cancelamento integral tem tratamento próprio.
+
+A geração de conferência pelo banco ao finalizar uma separação não emite
+`conferir.insert.listen` ou `conferir.item.insert.listen`. Também não há
+`conferir.consulta.listen` periódico. Atualize a lista com uma consulta
+explícita, sem repetir a inclusão.
+
+## Erros e emergência
+
+`BaseApiService` preserva status, código, mensagem e detalhes de validação
+HTTP sem expor o corpo bruto. Em Socket.IO, o envelope de erro traz
+`Error` e pode incluir `Code` e `RequestId`. `SocketErrorInfo` e `DataError`
+preservam os dados de diagnóstico e o prefixo da mensagem.
+
+| Prefixo | Tratamento |
+| --- | --- |
+| `[SQL-CONN]` | Informar indisponibilidade do banco sem repetir em ciclo. |
+| `[SQL-1222]` | Tratar como bloqueio de registro e orientar nova tentativa após liberação. |
 | `[INVALID_PAYLOAD]` | `ValidationFailure` |
-| `[50014]` … | `BusinessFailure` |
+| Códigos de negócio como `[50014]` | `BusinessFailure` |
 
-Timeout ou perda de conexao depois de enviar uma mutacao nao comprova
-rollback. O servidor documenta autocommit; dedup de consulta e UUID de
-resposta nao tornam um INSERT idempotente. Antes de reenviar, reconciliar
-o estado persistido pela chave de negocio e preservar as validacoes do
-fluxo. Nao aplicar retry generico de rede a gravacoes indiscriminadamente.
+Em falha de leitura, encerre o carregamento, registre a causa e a pilha e
+mostre uma ação de recuperação. Preserve a diferença entre falha de
+transporte, erro de interpretação e consulta válida sem registros.
 
-Erro de carga deve encerrar o estado de loading e oferecer uma acao
-clara. Registrar erro e stack trace; nao transformar falha de parse ou
-de transporte em lista vazia de sucesso. Resposta `Data: []` valida,
-por outro lado, e sucesso sem registros.
+Após uma gravação sem resposta, consulte o estado persistido antes de
+decidir o próximo passo. O UUID de resposta e a deduplicação de consultas
+iguais no servidor não garantem uma única gravação. A operação transacional
+do carrinho tem evento específico. Não acrescente `transacao: true` ao CRUD.
 
-Nos pedidos Socket.IO, `Data` (consulta) e `Mutation` (gravacao) devem
-estar presentes e ser listas, inclusive quando vazias. Campo ausente ou
-`null` falha explicitamente no helper; essa validacao nao altera as
-familias de broadcast `*.listen`.
-
-## Correcoes de integracao no coletor
-
-Correcoes aplicadas apos a revisao do contrato, com testes locais sem
-servidor real:
-
-| Ponto | Estado local |
-| --- | --- |
-| Busca de usuarios | Envia `NomeUsuario`, mantendo empresa, situacao e pagina. A prioridade de filtros do servidor permanece inalterada. |
-| Usuario por codigo | Somente HTTP 404 retorna `null`. Resposta sem objeto `data`, sem identidade valida ou com codigo diferente do solicitado gera `UserApiException` com `INVALID_RESPONSE`; falhas de parse preservam a causa e o stack. |
-| Remocao de foto | Perfil usa `copyWith(clearFotoUsuario: true)` para enviar `FotoUsuario: null` e atualizar a sessao apos sucesso. Omissao continua preservando a foto; falha no servidor nao remove a foto da sessao. Senhas e permissoes mantem as regras existentes. |
-| Erros HTTP | `BaseApiService` preserva mensagem, codigo, status e mensagens de validacao; corpo ausente/invalido usa fallback. |
-| Diagnostico Socket.IO | `SocketErrorInfo` e `DataError` preservam `RequestId` e linhas adicionais separadas da mensagem apresentada. |
-| Emergencia no picking | `CardPickingViewModel` recebe a porta de socket, cancela debounce e fila de resync na pausa, impede novo resync e remove o listener no dispose. Nao cancela nem reenvia mutacoes em andamento. |
-| Lista parcial de usuarios | Servico e repositorio propagam a contagem de itens invalidos; a selecao avisa sobre resultado parcial e considera as linhas recebidas na pagina. Se nenhum item recebido for valido, retorna erro claro; lista realmente vazia continua sucesso. |
-
-Validar futuras correcoes com testes de contrato (string/Map,
-Data/Mutation/Error, timeout, disconnect, paginas e filtros), usando
-fakes ou ambiente controlado. Nao confirmar, cancelar ou reenviar
-mutacoes de documentos reais para validar a documentacao.
-
-## Ainda nao no servidor
-
-Nao inventar no cliente: token obrigatorio no handshake, teto de `LIMIT`
-explicito, recusa de `LIKE`, `transacao: true`. Quando o servidor ligar
-kick por lock, o aviso sai em `servidor.emergencia.listen` antes do
-`disconnect`.
-
+`ServidorEmergenciaService` escuta `servidor.emergencia.listen` com
+`allEvent: true`. O evento traz `Data` sem `Session`. A tela exibe
+`Mensagem` diretamente. Com `Acao=nenhuma`, a conexão permanece ativa.
+Com `Acao=desconectar`, o coletor bloqueia consultas, gravações e reconexão
+automática. O picking cancela a espera e a fila de ressincronização,
+sem reenviar operações em andamento. O usuário pode reconectar pelo diálogo
+de sessão encerrada. O coletor não chama o endpoint interno de emergência.
 
 ## Falta de estoque no exp
 
-Para validar a UI e as regras com o servidor, seguir o
-[roteiro de teste manual](separacao/falta-estoque-teste-manual.md).
-Em 2026-12-07, a reabertura da observação foi validada no app em execução no
-emulador: a API retornou `Motivo` e o formulário exibiu o mesmo texto ao sair
-sem salvar e reabrir. Identificação da linha, procedimento e limites estão no
-[registro da validação](separacao/falta-estoque-teste-manual.md#validação-executada--reabertura-da-observação-2026-12-07).
-Os demais cenários do roteiro continuam exigindo execução e evidências.
+Consulte `socket/falta-estoque-cliente.md` no servidor e o
+[roteiro manual](separacao/falta-estoque-teste-manual.md). A
+[validação no emulador](separacao/falta-estoque-teste-manual.md#validação-executada--reabertura-da-observação-2026-12-07)
+cobre a reabertura da observação em 07/12/2026.
 
-Fluxo habilitado por pedido do responsável para testes em ambiente controlado.
-A tela dedicada abre por **Informar falta** / **Alterar falta** no menu de
-opções do picking (para o próximo item) ou na lista de produtos. A identificação é empresa + separação + item solicitado;
-a marca QE possui outra chave. O formulário mostra saldos do contexto, exige
-total positivo e motivo e não soma o novo total à falta anterior.
+### Registro e correção
 
-No novo registro, **Total não encontrado** vem preenchido com o saldo do
-contexto (solicitado − físico − falta); o operador pode editá-lo e deve informar
-o motivo e confirmar. Na correção, o campo recebe a falta atual, não o saldo. A observação é
-preenchida com `Motivo` retornado pelo contexto de correção (último registro
-ou correção da ocorrência). Servidores anteriores que não retornem esse
-campo continuam compatíveis, mas não permitem recuperar o texto salvo.
-O texto em edição não é sobrescrito por notificações de gravação.
-A interface usa vírgula decimal; o protocolo mantém ponto e escala quatro.
+Confira os eventos habilitados e V15/V16 da linhagem da base. O acesso à
+tela e à rota exige debug ou `--dart-define=FALTA_ESTOQUE_TESTE=true`.
+Use o menu de opções para o próximo item ou a lista para selecionar a linha.
+Empresa, separação e item solicitado identificam a linha. A marca de falta
+(QE) tem chave própria.
 
-Durante a coleta, o saldo considera as leituras físicas atuais, inclusive as
-pendentes de sincronização, e desconta a falta da mesma linha solicitada.
-Com demanda 10, falta 3 e físico 5, **Separado / previsto** mostra `5/7,0000`
-e o restante mostra `2,0000`. O campo de leitura indica a quantidade da próxima
-coleta, não o saldo total. O coletor recusa leitura/edição excedente antes do
-envio e avança ao próximo item quando físico + falta = demanda. Se a coleta
-falhar na sincronização, restaura o físico e recalcula o próximo item, exibindo
-o erro. A validação transacional do servidor permanece soberana.
+| Ação | Consulta e comando | Valores iniciais |
+| --- | --- | --- |
+| Informar falta | `separacao.falta.contexto` → `separacao.falta.registro` | Saldo disponível, com seleção de carrinho, percurso e estágio. |
+| Alterar falta | `separacao.falta.correcao.contexto` → `separacao.falta.correcao` | Total da falta atual e último `Motivo`. Preserva ocorrência, marca e destino. |
 
-- Registro: `separacao.falta.contexto` → `separacao.falta.registro`, com seleção
-  explícita dos três identificadores do carrinho/estágio.
-- Correção: `separacao.falta.correcao.contexto` → `separacao.falta.correcao`;
-  ocorrência, marca e destino permanecem os retornados pelo contexto.
-- A lixeira preserva a quantidade física. Nunca reinserir a QE como
-  compensação. Ao voltar da tela, o picking relê os dados. O cancelamento
-  integral tem evento próprio, descrito abaixo.
+O contexto com falta ativa ou a recusa `50090` específica de ocorrência
+existente abre a consulta de correção. Outras recusas permanecem visíveis.
+O motivo é obrigatório e aceita até 1.000 caracteres. Sem `Motivo` na
+resposta de servidores antigos, a observação abre vazia. Notificações
+não sobrescrevem a edição em andamento.
 
-Quantidades de contexto/comando e cobertura confirmada são decimais exatos em
-escala quatro. QE não conta como físico, não entra no lote FN nem no rollback
-físico. Carrinho somente com QE pode ser salvo; o servidor decide fechamento
-parcial ou pendência total e gera conferência somente quando aplicável.
+O total positivo substitui a falta anterior. Para zerar, use a lixeira.
+A tela usa vírgula e o protocolo usa ponto com quatro casas decimais.
+Confira o [cálculo do saldo e avanço](separacao/picking-implementation-analysis.md#saldo-e-avanço)
+e o [fechamento do carrinho](separacao/auto-save-implementation.md).
+A decisão final sobre fechamento e conferência cabe ao servidor.
 
-Registro/correção persistem o comando original em Hive antes de emitir, por
-URL configurada + operador + empresa/separação/item. Timeout ou resposta
-inconclusiva conserva UUID, conteúdo e SessionId. O botão de verificação reenvia
-esse mesmo comando, sem retry automático. Troca de operador/servidor não envia
-pendências do destino anterior. Mudança da base por trás da mesma URL não é
-identificável pelo protocolo: resolver pendências antes dessa alteração.
-Pendência impede coleta da linha e fechamento; exclusão fica bloqueada no
-documento enquanto houver comando de falta sem confirmação, pois a marca não
-fornece vínculo local inequívoco com a linha solicitada.
+### Gravação sem resposta
 
-A tela suspende leitura do picking. Ao retornar, restaura foco somente quando
-permitido, preservando a preferência scan/manual. A emergência do servidor
-continua bloqueando tráfego pelo helper Socket compartilhado.
+O [caso de uso](../lib/domain/usecases/stock_shortage/stock_shortage_use_case.dart)
+envia a revisão do contexto em `RevisaoEsperada`. Antes do envio, grava
+o comando no Hive por URL, operador, empresa, separação e item.
+O UUID de `Operacao` identifica a gravação mesmo após reconexão.
 
-Pré-requisito: eventos disponíveis e V15/V16 conforme a linhagem homologada.
-Servidor sem suporte pode não responder; isso não autoriza fallback para CRUD
-ou exclusão. Não altera estoque, venda, devolução, permissões ou correio pelo
-coletor. Testes locais não comprovam implantação SQL, fechamento comercial ou
-liberação para clientes; validar o fluxo no ambiente controlado antes de uso.
-
-Alinhamento com o desktop `app_expedicao` (2026-12-07): o acesso fica habilitado
-em debug ou com `--dart-define=FALTA_ESTOQUE_TESTE=true`, inclusive na rota.
-Build release normal não exibe a ação. O total da correção substitui a falta;
-zero continua sendo cancelamento pela lixeira. Contexto com falta ativa ou
-recusa 50090 específica de ocorrência existente leva à consulta de correção,
-sem emitir novo registro. Outras recusas 50090 permanecem visíveis e não
-acionam esse fluxo. Antes de fechar, saldos consultados com falta ativa devem
-respeitar físico + falta <= solicitado; a decisão transacional final continua
-no servidor.
+- Sucesso ou recusa definitiva `50090`, `50091`, `50092` ou `NOT_FOUND` remove a pendência.
+- Resposta inconclusiva mantém conteúdo, UUID e `SessionId`. Somente
+  **Verificar / reenviar operação** reenvia o comando original.
+- A pendência bloqueia coleta da linha, fechamento e exclusões protegidas
+  do documento. Trocar operador ou URL mantém as pendências isoladas.
+  Resolva-as antes de trocar a base por trás da mesma URL.
 
 ### Cancelamento no servidor 1.1.40
 
-Implantar o servidor compatível antes do coletor e verificar as migrações
-do cliente até V000019. A homologação em cópia da Copecal não comprova
-implantação nas demais bases. Manter a ativação móvel por debug ou
-`FALTA_ESTOQUE_TESTE`. Uma falta com comando pendente bloqueia o cancelamento.
+Confira `socket/cancelamento-carrinho.md` e as migrações até V000019.
+A homologação em cópia da Copecal não comprova implantação em outras bases.
+O cancelamento integral exige o evento transacional mesmo sem faltas.
 
-Antes de confirmar, consultar o estágio SE aberto e todas as páginas de
-itens. Para cada QE, identificar a linha solicitada inequívoca por empresa,
-separação, produto e unidade. Consultar `separacao.falta.correcao.contexto`
-pelo item solicitado e validar marca, produto, unidade, total, carrinho,
-percurso e estágio. Somente o autor cancela sua falta, mesmo com permissão
-para excluir carrinhos de terceiros. Preservar `VersaoQuebra` como texto
-hexadecimal original de 18 caracteres. A correção continua com
-`RevisaoEsperada` e UUID.
+Antes da confirmação, valide o estágio SE aberto e consulte todas as páginas
+dos itens do carrinho. Para cada QE, identifique uma única linha solicitada
+por empresa, separação, produto e unidade. Consulte o contexto de correção
+pelo item solicitado e confira `ItemMarca`, total, autoria, carrinho, percurso
+e estágio. Só o autor pode cancelar a QE, inclusive quando o operador é
+supervisor. Preserve a `VersaoQuebra` original com prefixo `0x` e 16 dígitos
+hexadecimais.
 
-- Lixeira em Produtos Separados — confirmar o total e enviar uma única
-  marca persistida com `VersaoQuebra` em `separacao.item.delete`.
-- Carrinho inteiro — mostrar produtos, marcas e totais. Enviar uma única
-  mutação `separacao.carrinho.cancelar` com empresa, separação, carrinho,
-  percurso, item do estágio, operador e `Quebras` (ItemMarca, CodProduto e
-  VersaoQuebra). Usar exatamente o conjunto confirmado, inclusive
-  `Quebras: []` com falta desativada. Nunca executar gravações avulsas.
-- Exigir recibo único com a mesma chave e situação CANCELADA para o carrinho.
-  Reler estágio, carrinho, itens, documento e auditoria CP por empresa,
-  percurso e estágio. O carrinho físico pode já estar em outro uso.
-  Outra sessão recebe `separacao.carrinho.cancelar.listen` e relê os dados.
-- Em [50092], erro ou perda da resposta, preservar o aviso e reler o estado.
-  Não repetir automaticamente. Exigir nova confirmação se ainda aberto
-  e sem auditoria. Havendo divergência, solicitar revisão. Esses dois
-  cancelamentos não usam o UUID de registro e correção para repetição.
+| Ação | Gravação e conferência |
+| --- | --- |
+| **Produtos Separados → Cancelar falta** | Confirmar o total. Enviar uma marca persistida com sua versão em `separacao.item.delete`. Conferir o recibo e preservar o físico. |
+| **Cancelar carrinho** | Mostrar produtos, marcas e totais. Enviar uma vez `separacao.carrinho.cancelar` com `CodEmpresa`, `CodSepararEstoque`, `CodCarrinho`, `CodCarrinhoPercurso`, `ItemCarrinhoPercurso`, `CodUsuario` e `Quebras`. |
+
+Cada entrada de `Quebras` contém `ItemMarca`, `CodProduto` e `VersaoQuebra`.
+Envie exatamente o conjunto apresentado ao operador. Se a lista estava
+vazia ao abrir o diálogo, envie `Quebras: []` mesmo que outra sessão tenha
+criado uma QE antes do aceite. O servidor deve recusar o conjunto desatualizado.
+Com a função de falta
+desativada, só é possível cancelar carrinho sem QE. Nenhuma falha autoriza
+substituir a operação por gravações avulsas.
+
+Exija recibo único do carrinho com a mesma chave e situação `CANCELADA`.
+Releia estágio, carrinho, itens, documento e auditoria CP do percurso
+e estágio originais. O carrinho físico pode já estar em outro uso.
+Na outra sessão, [CartCancellationEvents](../lib/data/services/cart_cancellation_events.dart)
+deduplica `separacao.carrinho.cancelar.listen` por sessão, resposta, empresa,
+documento, percurso e estágio. A atualização das telas usa os dados relidos.
+
+Em `[50092]`, erro ou perda de resposta, releia o estado e mantenha o aviso
+original mesmo se a consulta falhar. Se o estágio continuar aberto sem
+auditoria, exija nova confirmação. Em divergência, solicite revisão.
+Nenhum dos dois cancelamentos usa o reenvio por UUID do registro de falta.
+Nunca reinsira uma QE como compensação.
+
+Confira os [testes do caso de uso](../test/domain/usecases/cancel_cart/cancel_cart_usecase_test.dart),
+[confirmação](../test/ui/widgets/cart_cancel_confirmation_dialog_test.dart),
+[atualização da tela](../test/domain/viewmodels/separation_items_viewmodel_test.dart)
+e [evento remoto](../test/data/services/cart_cancellation_events_test.dart).

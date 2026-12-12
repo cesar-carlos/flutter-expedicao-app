@@ -1,158 +1,35 @@
-# Logica de ordenacao de produtos para separacao
+# Ordenação e próximo item
 
-## Objetivo
+## Filtro por setor
 
-O picking prioriza produtos sem setor e produtos do setor do usuario
-logado, mantendo a navegacao por endereco de forma previsivel.
+O [PickingItemLoader](../../lib/presentation/viewmodels/controllers/picking_item_loader.dart)
+consulta os itens da empresa e da separação. Sem setor definido
+(`null`), carrega todos. Com setor, combina duas consultas paginadas.
 
-## Regra de filtragem
-
-- Produto sem `codSetorEstoque`: aparece para todos os usuarios.
-- Usuario sem `codSetorEstoque`: recebe todos os produtos.
-- Usuario com `codSetorEstoque`: recebe apenas produtos sem setor ou do
-  proprio setor.
-
-Essa filtragem comeca na carga dos itens, em
-`lib/presentation/viewmodels/controllers/picking_item_loader.dart`
-(o `CardPickingViewModel` so delega).
-
-O servidor AND-a as clausulas de `Where` e nao aceita SQL bruto com
-`OR`. Quando o usuario tem setor, o loader faz duas consultas e mescla:
-
-- `CodSetorEstoque =` setor do usuario
+- `CodSetorEstoque =` setor do operador
 - `CodSetorEstoque IS NULL`
 
-Nao voltar `rawWhere` nem `LIKE` em `CodSetoresEstoque`.
+O servidor combina filtros com `AND`. A união ocorre no coletor, sem SQL
+bruto. Cada consulta ordena por `EnderecoDescricao` e `Item`. O coletor
+remove duplicatas por item e produto, incorpora as conversões de unidade
+quando solicitadas e aplica os filtros locais.
 
-Depois da busca, filtros locais ainda podem ser aplicados pelo
-`PickingFiltersController`.
+## Ordem de coleta
 
-## Regra de ordenacao
+[PickingUtils.sortItemsByAddress](../../lib/core/utils/picking_utils.dart)
+prioriza itens sem setor e depois itens do setor do operador. Dentro do
+grupo, endereços com prefixo numérico vêm primeiro. O número inicial é
+comparado como número e o texto desempata sem distinguir maiúsculas.
 
-A ordenacao final fica centralizada em
-`lib/core/utils/picking_utils.dart`, no metodo:
+Por exemplo, para o operador do setor 3, um item sem setor em `10-A`
+vem antes de um item do setor 3 em `02-A`. Entre dois itens do setor 3,
+`02-A` vem antes de `10-A`. Um produto exclusivo do setor 5 fica fora.
 
-```dart
-PickingUtils.sortItemsByAddress(...)
-```
+O [NextItemCacheManager](../../lib/presentation/viewmodels/controllers/next_item_cache_manager.dart)
+guarda o primeiro item incompleto da lista ordenada. Quando o próximo item
+não está disponível, o resolvedor pode recalculá-lo com
+`PickingUtils.findNextItemToPick`. A conclusão considera o
+[saldo após as faltas](picking-implementation-analysis.md#saldo-e-avanço).
 
-A prioridade usada hoje e:
-
-1. Itens sem setor.
-2. Itens do setor do usuario, quando houver setor definido.
-3. Dentro de cada grupo, ordenacao natural por endereco.
-
-O ViewModel apenas delega a ordenacao:
-
-```dart
-_items = PickingUtils.sortItemsByAddress(
-  items,
-  userSectorCode: _userModel?.codSetorEstoque,
-);
-```
-
-## Calculo do proximo item
-
-Existem dois caminhos para descobrir o proximo item esperado.
-
-O cache do proximo item nao usa `PickingUtils.findNextItemToPick(...)`
-diretamente. Ele mora em
-`lib/presentation/viewmodels/controllers/next_item_cache_manager.dart`.
-O `CardPickingViewModel` so delega. `NextItemCacheManager.update`
-percorre a lista ja ordenada por `sortItemsByAddress` e guarda o
-primeiro item ainda incompleto.
-
-O helper centralizado continua existindo em
-`lib/core/utils/picking_utils.dart`:
-
-```dart
-PickingUtils.findNextItemToPick(...)
-```
-
-Ele recebe:
-
-- a lista atual de itens
-- um callback `isItemCompleted`
-- o `userSectorCode` opcional
-
-Hoje esse helper e usado apenas como fallback no
-`picking_scan_resolver.dart` e no `BarcodeValidationService`, quando o
-`nextItem` recebido e `null`
-(`nextItem ?? PickingUtils.findNextItemToPick(...)`).
-
-## Validacao do barcode
-
-A validacao do scan nao depende mais de logica espalhada pela UI. O
-fluxo atual passa por:
-
-1. `PickingCardScan` captura a leitura.
-2. `CardPickingViewModel.processScan(...)` delega para o resolver.
-3. `PickingScanResolver` usa o `nextItem` do cache (ou
-   `PickingUtils.findNextItemToPick` se o cache estiver vazio) e
-   `BarcodeValidationService.validateScannedBarcode(...)`.
-
-O resultado classifica cenarios como:
-
-- produto correto
-- produto de outro setor
-- produto errado
-- prateleira errada
-- quantidade excedida
-- ausencia de itens pendentes para o setor
-
-## Feedback sonoro atual
-
-O comportamento de audio mudou e precisa ser lido assim:
-
-- scan correto parcial: `AudioService.playBarcodeScan()`
-- scan correto que completa a quantidade do item:
-  `AudioService.playItemCompleted()`
-- conclusao de todos os itens do setor:
-  `AudioService.playAlertComplete()`
-
-O primeiro e o segundo feedback sao disparados por
-`lib/ui/widgets/card_picking/components/scan_input_processor.dart`.
-O terceiro e disparado por
-`lib/ui/widgets/card_picking/components/picking_flow_controller.dart`.
-
-## Conclusao do setor
-
-Depois de um scan bem-sucedido, o fluxo atual faz uma checagem
-assincrona para descobrir se todos os itens do setor foram concluidos.
-Essa regra fica em:
-
-```dart
-PickingFlowController.checkAndShowSaveCartModal()
-```
-
-Hoje a verificacao:
-
-- retorna imediatamente quando `userSectorCode == null`, ou seja,
-  usuarios sem `codSetorEstoque` nao recebem o dialogo de salvamento por
-  conclusao de setor
-- so abre o dialogo uma vez por ciclo de conclusao
-  (`_hasShownSaveCartAfterSectorCompletion`)
-- pega itens sem setor ou do setor do usuario
-- interrompe se esse subconjunto estiver vazio
-- testa se todos estao completos
-- toca `playAlertComplete()`
-- abre o dialogo de salvamento
-
-Isso substitui a documentacao antiga que atribuia essa responsabilidade
-ao `picking_card_scan.dart`.
-
-## Exemplo pratico
-
-Usuario do setor 3, com estes itens:
-
-- item A: setor null, endereco `01-A-01`
-- item B: setor 3, endereco `02-A-01`
-- item C: setor 5, endereco `03-A-01`
-
-Resultado esperado:
-
-1. O usuario ve e separa A.
-2. Depois ve e separa B.
-3. O item C nao entra na lista desse usuario.
-4. Quando A e B estiverem completos, o sistema oferece salvar o
-   carrinho.
+Consulte os [testes de carregamento](../../test/presentation/viewmodels/controllers/picking_item_loader_test.dart)
+e os [testes do picking](../../test/presentation/viewmodels/card_picking_viewmodel_test.dart).

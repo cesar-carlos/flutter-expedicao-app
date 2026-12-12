@@ -1,12 +1,25 @@
-# Separacao por setor
+# Separação e picking
 
-Cada arquivo abaixo descreve o comportamento atual. O codigo citado
-neles e a referencia quando os dois divergirem.
+Comece por [Próxima Separação](../proxima_separacao/regras_negocio_e_implementacao.md)
+para entender a atribuição do documento e a inclusão de carrinhos.
 
-- [Ordenacao e proximo item](product-ordering-logic.md)
-- [Validacao de acesso ao carrinho](cart-validation-service.md)
-- [Oferta de salvamento ao concluir o setor](auto-save-implementation.md)
-- [Fluxo do scan ate a gravacao](picking-implementation-analysis.md)
-- [Teste manual de falta de estoque](falta-estoque-teste-manual.md)
+| Etapa | Referência |
+| --- | --- |
+| Abrir o carrinho e conferir permissões | [Acesso, setor e autoria](cart-validation-service.md) |
+| Identificar o próximo produto | [Filtros e ordenação](product-ordering-logic.md) |
+| Ler códigos e acompanhar o saldo | [Fluxo de picking](picking-implementation-analysis.md) |
+| Concluir o setor ou salvar o carrinho | [Confirmação de salvamento](auto-save-implementation.md) |
+| Informar ou alterar uma falta | [Contrato da falta de estoque](../socket.md#falta-de-estoque-no-exp) |
+| Excluir uma marca ou cancelar o carrinho | [Cancelamento e reconciliação](../socket.md#cancelamento-no-servidor-1140) |
 
-Contrato Socket.IO (lista, listen, emergencia): [../socket.md](../socket.md).
+## Validação
+
+O [roteiro manual](falta-estoque-teste-manual.md) separa os casos a executar
+das evidências já coletadas. Para verificar o código sem backend, execute na
+raiz do projeto os grupos relevantes da [suíte local](../../README.md#validação-local-e-ci).
+
+```text
+flutter test test/domain/usecases/stock_shortage test/data/repositories/stock_shortage_repository_test.dart test/ui/screens/stock_shortage_screen_test.dart
+flutter test test/domain/usecases/cancel_cart test/domain/viewmodels/separation_items_viewmodel_test.dart test/data/services/cart_cancellation_events_test.dart test/ui/widgets/cart_cancel_confirmation_dialog_test.dart
+flutter test test/presentation/viewmodels/card_picking_viewmodel_test.dart test/domain/usecases/save_separation_cart_rollback_test.dart
+```
