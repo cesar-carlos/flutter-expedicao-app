@@ -1,12 +1,13 @@
 # Falta de estoque — roteiro de teste manual
 
-Revisado em 2026-12-07. Este roteiro define resultados esperados e registra
+Revisado em 2026-12-12. Este roteiro define resultados esperados e registra
 abaixo a validação executada da reabertura da observação no emulador. Os demais
 cenários não estão homologados por esse registro. A integração está em
-[Integração com o servidor](../socket.md#falta-de-estoque-no-exp--2026-12-07).
+[Integração com o servidor](../socket.md#falta-de-estoque-no-exp).
 O contrato de negócio permanece nos documentos do servidor
-`docs/socket/falta-estoque-cliente.md` e
-`docs/socket/falta-estoque-correcao-implementacao.md`.
+`docs/socket/falta-estoque-cliente.md`,
+`docs/socket/falta-estoque-correcao-implementacao.md` e
+`docs/socket/cancelamento-carrinho.md`.
 
 ## Preparação
 
@@ -97,14 +98,37 @@ Executar em registro e correção, conferindo que entradas inválidas não grava
 2. Desistir na confirmação: nada deve mudar.
 3. Repetir e confirmar; atualizar os dados.
 4. Registrar novamente falta 3 após consultar o contexto atualizado.
-5. Tentar cancelar o carrinho inteiro enquanto a QE estiver ativa.
+5. Abrir a lixeira novamente. Conferir produto e total 3,0000. Corrigir
+   em outra sessão antes de confirmar e verificar [50092], releitura e
+   necessidade de nova confirmação. Não reenviar com a nova versão.
 
 Esperado: o cancelamento individual remove a marca da lista ativa, zera a
 falta e devolve saldo restante 3; o físico permanece 7. O novo registro deve
-respeitar a unicidade da linha, sem duplicar ocorrência ativa. O cancelamento
-do carrinho inteiro deve recusar antes de alterar qualquer item e orientar a
-cancelar cada QE individualmente. Depois dessas exclusões, o cancelamento
-normal do carrinho pode seguir suas validações existentes.
+respeitar a unicidade da linha, sem duplicar ocorrência ativa.
+
+### Carrinho inteiro com servidor 1.1.40
+
+Em cópia isolada, repetir cada caso com um estágio SE aberto e observar
+uma segunda sessão. A homologação do servidor não substitui este ensaio.
+
+1. Usar duas QEs próprias, uma após a primeira página, e físicos. Conferir
+   produtos, marcas e totais antes de confirmar. Desistir e verificar zero
+   gravações. Confirmar e verificar um único `separacao.carrinho.cancelar`,
+   duas versões originais, físicos CA, faltas zeradas, estágio CANCELADA,
+   uma auditoria CP e liberação do carrinho. Conferir itens, progresso e
+   documento atualizados nas duas sessões sem duplicar o evento.
+2. Alterar a segunda QE entre diálogo e confirmação. Esperar [50092] sem
+   cancelamento parcial. Repetir abrindo com lista vazia e registrando
+   uma falta depois. O pedido ainda deve enviar `Quebras: []`.
+3. Com falta desativada e sem QE, confirmar a lista vazia normalmente.
+   Com QE, recusar. Recusar também QE de outro autor mesmo para supervisor,
+   estágio fechado por F12, versão inválida e destino divergente.
+4. Simular perda da resposta após commit. Conferir o estágio original,
+   autor, físicos, QEs e auditoria CP mesmo se o carrinho já estiver em
+   novo uso. Não repetir. Sem auditoria e ainda aberto, revisar e confirmar
+   novamente. Em divergência, pedir revisão. Forçar falha de releitura e
+   conferir que o aviso original permanece tanto na lixeira quanto no
+   carrinho. Nenhum erro deve iniciar a sequência antiga de gravações.
 
 ## 5. Autoria, setor e estado do documento
 

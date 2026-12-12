@@ -1,3 +1,5 @@
+import 'package:data7_expedicao/data/services/cart_cancellation_events.dart';
+import 'package:data7_expedicao/domain/repositories/basic_consultation_repository.dart';
 import 'package:get_it/get_it.dart';
 
 import 'package:data7_expedicao/data/repositories/event_repository/event_generic_repository_impl.dart';
@@ -35,8 +37,19 @@ void registerSocketModule(GetIt locator) {
     ),
   );
 
+  locator.registerLazySingleton(
+    () => CartCancellationEvents(
+      locator<EventService>(),
+      locator<BasicConsultationRepository<ExpeditionCartRouteInternshipConsultationModel>>(),
+      locator<BasicConsultationRepository<SeparateConsultationModel>>(),
+    ),
+  );
   locator.registerLazySingleton<EventGenericRepositoryImpl<SeparateConsultationModel>>(
-    () => EventGenericRepositoryImpl(locator<EventService>(), 'separar'),
+    () => EventGenericRepositoryImpl(
+      locator<EventService>(),
+      'separar',
+      cancellations: locator<CartCancellationEvents>(),
+    ),
   );
 
   locator.registerLazySingleton<SeparateEventRepository>(
@@ -47,7 +60,11 @@ void registerSocketModule(GetIt locator) {
   );
 
   locator.registerLazySingleton<EventGenericRepositoryImpl<ExpeditionCartRouteInternshipConsultationModel>>(
-    () => EventGenericRepositoryImpl(locator<EventService>(), 'carrinho.percurso.estagio'),
+    () => EventGenericRepositoryImpl(
+      locator<EventService>(),
+      'carrinho.percurso.estagio',
+      cancellations: locator<CartCancellationEvents>(),
+    ),
   );
 
   locator.registerLazySingleton<SeparateCartInternshipEventRepository>(

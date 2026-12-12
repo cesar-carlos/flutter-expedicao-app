@@ -18,6 +18,7 @@ class StockShortageLine {
 
 class StockShortageContext {
   final String? reason;
+  final String? markVersion;
   final StockShortageLine line;
   final String revision;
   final String description;
@@ -31,6 +32,7 @@ class StockShortageContext {
 
   StockShortageContext({
     this.reason,
+    this.markVersion,
     required this.line,
     required this.revision,
     required this.description,

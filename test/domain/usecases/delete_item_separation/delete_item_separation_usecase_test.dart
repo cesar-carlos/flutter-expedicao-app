@@ -22,7 +22,7 @@ void main() {
   const validParams = DeleteItemSeparationParams(codEmpresa: 1, codSepararEstoque: 100, item: '00001');
 
   group('DeleteItemSeparationUseCase', () {
-    test('should cancel QE without updating or reinserting physical quantities', () async {
+    test('recusa QE na lixeira física sem contexto versionado', () async {
       final row = _separationRow().copyWith(situacao: ExpeditionItemSituation.quebraEstoque);
       final marks = InMemorySeparationItemRepository([row]);
       final useCase = DeleteItemSeparationUseCase(
@@ -32,10 +32,8 @@ void main() {
         userSessionService: FakeUserSessionService(),
       );
       final result = await useCase(validParams);
-      expect(result.isSuccess(), isTrue);
-      expect(result.getOrThrow().deletedQuantity, 0);
-      expect(result.getOrThrow().updatedSeparateItem, isNull);
-      expect(await marks.select(QueryBuilder()), isEmpty);
+      expect(result.isError(), isTrue);
+      expect(await marks.select(QueryBuilder()), [row]);
     });
 
     test('DataError na busca do item vira DataFailure', () async {

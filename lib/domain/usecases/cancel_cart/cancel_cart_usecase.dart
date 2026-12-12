@@ -1,233 +1,220 @@
 import 'package:data7_expedicao/core/results/index.dart';
-import 'package:data7_expedicao/core/utils/app_helper.dart';
-import 'package:data7_expedicao/domain/models/expedition_cart_model.dart';
-import 'package:data7_expedicao/domain/repositories/basic_repository.dart';
+import 'package:data7_expedicao/domain/models/cart_cancellation.dart';
+import 'package:data7_expedicao/domain/models/expedition_cart_route_internship_consultation_model.dart';
 import 'package:data7_expedicao/domain/models/expedition_origem_model.dart';
-import 'package:data7_expedicao/domain/usecases/cancel_cart/cancel_cart_failure.dart';
-import 'package:data7_expedicao/domain/models/expedition_cart_route_internship_model.dart';
-import 'package:data7_expedicao/domain/usecases/cancel_cart/cancel_cart_success.dart';
-import 'package:data7_expedicao/domain/usecases/cancel_cart/cancel_cart_params.dart';
-import 'package:data7_expedicao/domain/models/situation/expedition_cart_situation_model.dart';
-import 'package:data7_expedicao/domain/models/expedition_cancellation_model.dart';
-import 'package:data7_expedicao/domain/models/situation/expedition_situation_model.dart';
 import 'package:data7_expedicao/domain/models/pagination/query_builder.dart';
-import 'package:data7_expedicao/domain/services/i_user_session_service.dart';
+import 'package:data7_expedicao/domain/models/separate_item_model.dart';
+import 'package:data7_expedicao/domain/models/separation_item_model.dart';
+import 'package:data7_expedicao/domain/models/separation_item_consultation_model.dart';
+import 'package:data7_expedicao/domain/models/situation/expedition_item_situation_model.dart';
+import 'package:data7_expedicao/domain/models/situation/expedition_situation_model.dart';
+import 'package:data7_expedicao/domain/models/situation/situation_model.dart';
+import 'package:data7_expedicao/domain/models/stock_shortage.dart';
+import 'package:data7_expedicao/domain/models/stock_shortage_quantity.dart';
 import 'package:data7_expedicao/domain/models/user_system_models.dart';
-import 'package:data7_expedicao/core/errors/app_error.dart';
-import 'package:data7_expedicao/core/utils/app_logger.dart';
+import 'package:data7_expedicao/domain/repositories/basic_consultation_repository.dart';
+import 'package:data7_expedicao/domain/repositories/basic_repository.dart';
+import 'package:data7_expedicao/domain/repositories/i_cart_cancellation_repository.dart';
+import 'package:data7_expedicao/domain/repositories/i_stock_shortage_repository.dart';
+import 'package:data7_expedicao/domain/services/i_user_session_service.dart';
+import 'package:data7_expedicao/domain/services/stock_shortage_pending_guard.dart';
+
+typedef CartStage = ExpeditionCartRouteInternshipConsultationModel;
 
 class CancelCartUseCase {
-  final BasicRepository<ExpeditionCartModel> _cartRepository;
-  final BasicRepository<ExpeditionCancellationModel> _cancellationRepository;
-  final BasicRepository<ExpeditionCartRouteInternshipModel> _cartInternshipRouteRepository;
-  final IUserSessionService _userSessionService;
+  final BasicConsultationRepository<CartStage> stages;
+  final BasicRepository<SeparationItemModel> scans;
+  final BasicRepository<SeparateItemModel> lines;
+  final IUserSessionService users;
+  final IStockShortageRepository shortages;
+  final ICartCancellationRepository repository;
+  final StockShortagePendingGuard guard;
+  final bool shortageEnabled;
+  final _pending = Expando<bool>();
 
   CancelCartUseCase({
-    required BasicRepository<ExpeditionCartModel> cartRepository,
-    required BasicRepository<ExpeditionCancellationModel> cancellationRepository,
-    required BasicRepository<ExpeditionCartRouteInternshipModel> cartInternshipRouteRepository,
-    required IUserSessionService userSessionService,
-  }) : _cartRepository = cartRepository,
-       _cancellationRepository = cancellationRepository,
-       _cartInternshipRouteRepository = cartInternshipRouteRepository,
-       _userSessionService = userSessionService;
+    required this.stages,
+    required this.scans,
+    required this.lines,
+    required this.users,
+    required this.shortages,
+    required this.repository,
+    required this.guard,
+    required this.shortageEnabled,
+  });
 
-  /// Confirma que o estágio existe, está `SEPARANDO` e o carrinho físico
-  /// ainda pode ser localizado — sem gravar nada.
-  Future<Result<ExpeditionCartRouteInternshipModel>> ensureCanCancel(CancelCartParams params) async {
-    try {
-      final prepared = await _prepare(params);
-      if (prepared.isError()) {
-        return Failure(prepared.exceptionOrNull()!);
-      }
-      return success(prepared.getOrNull()!.route);
-    } on DataError catch (e) {
-      return failure(AppFailure.fromCaught(e));
-    } on Exception catch (e) {
-      return failure(CancelCartFailure.unknown(e.toString(), e));
-    } catch (e) {
-      return failure(CancelCartFailure.unknown('Erro inesperado: $e', Exception(e.toString())));
-    }
+  Future<UserSystemModel> _operator(CartStage stage) async {
+    final user = (await users.loadUserSession())?.userSystemModel;
+    if (user == null || user.codUsuario <= 0) throw AuthFailure.unauthenticated();
+    await guard.ensureResolved(stage.codEmpresa, stage.codOrigem);
+    return user;
   }
 
-  Future<Result<CancelCartSuccess>> call(CancelCartParams params) async {
-    _CancelCartPrepared? prepared;
-    ExpeditionCancellationModel? cancellation;
-    try {
-      final preparedResult = await _prepare(params);
-      if (preparedResult.isError()) {
-        return Failure(preparedResult.exceptionOrNull()!);
-      }
-      prepared = preparedResult.getOrNull()!;
-
-      cancellation = await _createCancellation(cartInternshipRoute: prepared.route, userSystem: prepared.user);
-      if (cancellation == null) {
-        return failure(CancelCartFailure.cancellationFailed('Falha ao criar cancelamento'));
-      }
-
-      final updatedRoute = await _updateCartInternshipRouteStatus(prepared.route);
-      if (updatedRoute == null) {
-        await _rollback(originalRoute: prepared.route, originalCart: prepared.cart, cancellation: cancellation);
-        return failure(CancelCartFailure.updateFailed('Falha ao atualizar status do carrinho percurso'));
-      }
-
-      final updatedCart = await _updateCartStatus(prepared.cart);
-      if (updatedCart == null) {
-        await _rollback(originalRoute: prepared.route, originalCart: prepared.cart, cancellation: cancellation);
-        return failure(CancelCartFailure.updateFailed('Falha ao atualizar status do carrinho'));
-      }
-
-      return success(CancelCartSuccess.create(cancellation: cancellation, updatedCartInternshipRoute: updatedRoute));
-    } on DataError catch (e) {
-      await _rollbackAfterFailure(prepared: prepared, cancellation: cancellation);
-      return failure(AppFailure.fromCaught(e));
-    } on Exception catch (e) {
-      await _rollbackAfterFailure(prepared: prepared, cancellation: cancellation);
-      return failure(CancelCartFailure.unknown(e.toString(), e));
-    } catch (e) {
-      await _rollbackAfterFailure(prepared: prepared, cancellation: cancellation);
-      return failure(CancelCartFailure.unknown('Erro inesperado: $e', Exception(e.toString())));
-    }
-  }
-
-  Future<Result<_CancelCartPrepared>> _prepare(CancelCartParams params) async {
-    if (!params.isValid) {
-      final errors = params.validationErrors;
-      return failure(CancelCartFailure.invalidParams('Parâmetros inválidos: ${errors.join(', ')}'));
-    }
-
-    final (route, user) = await (_findCartInternshipRoute(params), _userSessionService.loadUserSession()).wait;
-
-    if (route == null) {
-      return failure(CancelCartFailure.cartNotFound());
-    }
-
-    if (route.situacao != ExpeditionSituation.separando) {
-      return failure(
-        CancelCartFailure.cartNotInSeparatingStatus(
-          'Carrinho não pode ser cancelado. Status atual: ${route.situacao.description}',
-        ),
-      );
-    }
-
-    if (user?.userSystemModel == null) {
-      return failure(CancelCartFailure.userNotFound());
-    }
-
-    final cart = await _findCart(codEmpresa: route.codEmpresa, codCarrinho: route.codCarrinho);
-    if (cart == null) {
-      return failure(CancelCartFailure.cartNotFound());
-    }
-
-    return success(_CancelCartPrepared(route: route, cart: cart, user: user!.userSystemModel!));
-  }
-
-  Future<void> _rollbackAfterFailure({
-    required _CancelCartPrepared? prepared,
-    required ExpeditionCancellationModel? cancellation,
-  }) async {
-    if (prepared == null) {
-      if (cancellation != null) {
-        await _deleteCancellation(cancellation);
-      }
-      return;
-    }
-    await _rollback(originalRoute: prepared.route, originalCart: prepared.cart, cancellation: cancellation);
-  }
-
-  Future<void> _rollback({
-    required ExpeditionCartRouteInternshipModel originalRoute,
-    required ExpeditionCartModel originalCart,
-    required ExpeditionCancellationModel? cancellation,
-  }) async {
-    await _restore('carrinho físico', () async {
-      await _cartRepository.update(originalCart);
-    });
-    await _restore('rota do carrinho', () async {
-      await _cartInternshipRouteRepository.update(originalRoute);
-    });
-    if (cancellation != null) {
-      await _deleteCancellation(cancellation);
-    }
-  }
-
-  Future<void> _deleteCancellation(ExpeditionCancellationModel cancellation) async {
-    await _restore('cancelamento', () async {
-      await _cancellationRepository.delete(cancellation);
-    });
-  }
-
-  Future<void> _restore(String label, Future<void> Function() action) async {
-    try {
-      await action();
-    } catch (e, stackTrace) {
-      AppLogger.warning(
-        'Falha no rollback de $label durante cancelamento — estado pode estar inconsistente',
-        tag: 'CancelCartUseCase',
-        error: e,
-        stackTrace: stackTrace,
-      );
-    }
-  }
-
-  Future<ExpeditionCartRouteInternshipModel?> _findCartInternshipRoute(CancelCartParams params) async {
-    final cartRouteInternship = await _cartInternshipRouteRepository.select(
+  Future<CartStage> readStage(CartStage cart) async {
+    final rows = await stages.selectConsultation(
       QueryBuilder()
-          .equals('CodEmpresa', params.codEmpresa)
-          .equals('CodCarrinhoPercurso', params.codCarrinhoPercurso)
-          .equals('Item', params.item),
+        ..equals('CodEmpresa', cart.codEmpresa)
+        ..equals('CodCarrinhoPercurso', cart.codCarrinhoPercurso)
+        ..equals('Item', cart.item),
     );
-    return cartRouteInternship.isNotEmpty ? cartRouteInternship.first : null;
+    if (rows.length != 1 ||
+        rows.single.codEmpresa != cart.codEmpresa ||
+        rows.single.codOrigem != cart.codOrigem ||
+        rows.single.origem != ExpeditionOrigem.separacaoEstoque ||
+        rows.single.item != cart.item ||
+        rows.single.codCarrinho != cart.codCarrinho ||
+        rows.single.codCarrinhoPercurso != cart.codCarrinhoPercurso) {
+      throw const StockShortageFailure('Estágio não encontrado ou destino alterado. Atualize o carrinho.');
+    }
+    return rows.single;
   }
 
-  Future<ExpeditionCartModel?> _findCart({required int codEmpresa, required int codCarrinho}) async {
-    final cart = await _cartRepository.select(
-      QueryBuilder().equals('CodEmpresa', codEmpresa).equals('CodCarrinho', codCarrinho),
-    );
-    return cart.isNotEmpty ? cart.first : null;
-  }
+  Future<List<SeparationItemModel>> readScans(CartStage stage) => scans.select(
+    QueryBuilder()
+      ..equals('CodEmpresa', stage.codEmpresa)
+      ..equals('CodSepararEstoque', stage.codOrigem)
+      ..equals('CodCarrinhoPercurso', stage.codCarrinhoPercurso)
+      ..equals('ItemCarrinhoPercurso', stage.item)
+      ..allRows(thenBy: ['CodProduto']),
+  );
 
-  Future<ExpeditionCancellationModel?> _createCancellation({
-    required ExpeditionCartRouteInternshipModel cartInternshipRoute,
-    required UserSystemModel userSystem,
-  }) async {
-    final now = DateTime.now();
-    final cancellation = ExpeditionCancellationModel(
-      codEmpresa: cartInternshipRoute.codEmpresa,
-      codCancelamento: 0,
-      origem: ExpeditionOrigem.carrinhoPercursoEstagio,
-      codOrigem: cartInternshipRoute.codCarrinhoPercurso,
-      itemOrigem: cartInternshipRoute.item,
-      dataCancelamento: now,
-      horaCancelamento: AppHelper.formatTime(now),
-      codUsuarioCancelamento: userSystem.codUsuario,
-      nomeUsuarioCancelamento: userSystem.nomeUsuario,
-      observacaoCancelamento: 'Cancelamento via app',
-    );
+  Future<Result<CartCancellation>> prepare(CartStage cart, {SeparationItemConsultationModel? selected}) =>
+      safeCall(() async {
+        if (cart.codEmpresa <= 0 ||
+            cart.codOrigem <= 0 ||
+            cart.codCarrinho <= 0 ||
+            cart.codCarrinhoPercurso <= 0 ||
+            !RegExp(r'^\d{5}$').hasMatch(cart.item) ||
+            cart.origem != ExpeditionOrigem.separacaoEstoque ||
+            cart.situacao != ExpeditionSituation.separando) {
+          throw const StockShortageFailure('Selecione um estágio de separação aberto.');
+        }
+        final user = await _operator(cart);
+        final stage = await readStage(cart);
+        if (stage.situacao != ExpeditionSituation.separando) throw const StockShortageFailure('Estágio já encerrado.');
+        final rows = await readScans(stage);
+        if (rows.any(
+          (r) =>
+              r.codEmpresa != stage.codEmpresa ||
+              r.codSepararEstoque != stage.codOrigem ||
+              r.codCarrinhoPercurso != stage.codCarrinhoPercurso ||
+              r.itemCarrinhoPercurso != stage.item,
+        )) {
+          throw const StockShortageFailure('Itens de outro estágio. Atualize o carrinho.');
+        }
+        if (selected == null &&
+            user.excluiCarrinhoOutroUsuario != Situation.ativo &&
+            (stage.codUsuarioInicio != user.codUsuario ||
+                rows.any(
+                  (r) =>
+                      (r.situacao == ExpeditionItemSituation.separado ||
+                          r.situacao == ExpeditionItemSituation.finalizado) &&
+                      r.codSeparador != user.codUsuario,
+                ))) {
+          throw const StockShortageFailure('Carrinho ou leitura de outro operador.');
+        }
+        final marks = rows
+            .where(
+              (r) =>
+                  r.situacao == ExpeditionItemSituation.quebraEstoque && (selected == null || selected.item == r.item),
+            )
+            .toList();
+        if (selected != null &&
+            (marks.length != 1 ||
+                selected.situacao != ExpeditionItemSituation.quebraEstoque ||
+                selected.codEmpresa != stage.codEmpresa ||
+                selected.codSepararEstoque != stage.codOrigem ||
+                selected.codCarrinho != stage.codCarrinho ||
+                selected.codCarrinhoPercurso != stage.codCarrinhoPercurso ||
+                selected.itemCarrinhoPercurso != stage.item ||
+                selected.codProduto != marks.single.codProduto ||
+                selected.codUnidadeMedida != marks.single.codUnidadeMedida ||
+                selected.codSeparador != marks.single.codSeparador ||
+                selected.quantidade != marks.single.quantidade)) {
+          throw const StockShortageFailure('A falta selecionada mudou. Confira o item novamente.');
+        }
+        final verified = <VerifiedShortage>[];
+        if (marks.isNotEmpty) {
+          if (!shortageEnabled) throw const StockShortageFailure('Cancelamento com falta desativado neste coletor.');
+          if (marks.any((r) => r.codSeparador != user.codUsuario)) {
+            throw const StockShortageFailure('Somente o autor pode cancelar cada falta.');
+          }
+          if (marks.map((r) => r.item).toSet().length != marks.length) {
+            throw const StockShortageFailure('Marca de falta duplicada.');
+          }
+          final requested = await lines.select(
+            QueryBuilder()
+              ..equals('CodEmpresa', stage.codEmpresa)
+              ..equals('CodSepararEstoque', stage.codOrigem)
+              ..allRows(thenBy: ['CodProduto']),
+          );
+          for (final mark in marks) {
+            verified.add(await _verify(mark, stage, requested, user));
+          }
+        }
+        final request = CartCancellation(stage, user.codUsuario, verified, individual: selected != null);
+        _pending[request] = true;
+        return request;
+      });
 
-    final results = await _cancellationRepository.insert(cancellation);
-    return results.isNotEmpty ? results.first : null;
-  }
-
-  Future<ExpeditionCartRouteInternshipModel?> _updateCartInternshipRouteStatus(
-    ExpeditionCartRouteInternshipModel cartInternshipRoute,
+  Future<VerifiedShortage> _verify(
+    SeparationItemModel mark,
+    CartStage stage,
+    List<SeparateItemModel> requested,
+    UserSystemModel user,
   ) async {
-    final updatedCartInternshipRoute = cartInternshipRoute.copyWith(situacao: ExpeditionSituation.cancelada);
-    final results = await _cartInternshipRouteRepository.update(updatedCartInternshipRoute);
-    return results.isNotEmpty ? results.first : null;
+    final matches = requested
+        .where(
+          (r) =>
+              r.codEmpresa == stage.codEmpresa &&
+              r.codSepararEstoque == stage.codOrigem &&
+              r.codProduto == mark.codProduto &&
+              r.codUnidadeMedida == mark.codUnidadeMedida,
+        )
+        .toList();
+    if (matches.length != 1 ||
+        mark.codProduto <= 0 ||
+        mark.codUnidadeMedida.trim().isEmpty ||
+        !RegExp(r'^\d{5}$').hasMatch(mark.item)) {
+      throw const StockShortageFailure('Não foi possível identificar uma única linha solicitada para a falta.');
+    }
+    final line = StockShortageLine(stage.codEmpresa, stage.codOrigem, matches.single.item);
+    final context = (await shortages.context(
+      line,
+      user: user.codUsuario,
+      sector: user.codSetorEstoque ?? 0,
+      correction: true,
+    )).getOrThrow();
+    final fields = context.correctionFields;
+    final version = context.markVersion;
+    if (version == null || !RegExp(r'^0x[0-9A-Fa-f]{16}$').hasMatch(version)) {
+      throw const StockShortageFailure('Versão da falta ausente ou inválida. Verifique a versão do servidor.');
+    }
+    if (context.line.key != line.key ||
+        context.product != mark.codProduto ||
+        context.unit != mark.codUnidadeMedida ||
+        !context.shortage.isPositive ||
+        context.shortage != StockShortageQuantity.parse(mark.quantidade.toStringAsFixed(4)) ||
+        fields['ItemMarca'] != mark.item ||
+        fields['CodCarrinho'] != stage.codCarrinho ||
+        fields['CodCarrinhoPercurso'] != stage.codCarrinhoPercurso ||
+        fields['ItemCarrinhoPercurso'] != stage.item) {
+      throw const StockShortageFailure('A marca, o total ou o destino da falta mudou. Confira novamente.');
+    }
+    return (row: mark, version: version, total: context.shortage);
   }
 
-  Future<ExpeditionCartModel?> _updateCartStatus(ExpeditionCartModel cart) async {
-    final updatedCart = cart.copyWith(situacao: ExpeditionCartSituation.liberado);
-    final results = await _cartRepository.update(updatedCart);
-    return results.isNotEmpty ? results.first : null;
-  }
-}
-
-class _CancelCartPrepared {
-  final ExpeditionCartRouteInternshipModel route;
-  final ExpeditionCartModel cart;
-  final UserSystemModel user;
-
-  const _CancelCartPrepared({required this.route, required this.cart, required this.user});
+  Future<Result<Unit>> call(CartCancellation request) => safeCall(() async {
+    if (_pending[request] != true) throw const StockShortageFailure('Confirme novamente o cancelamento.');
+    _pending[request] = null;
+    if ((await _operator(request.stage)).codUsuario != request.operatorId) {
+      throw const StockShortageFailure('Operador alterado. Confirme novamente.');
+    }
+    if (request.individual) {
+      await repository.deleteMark(request.marks.single);
+    } else {
+      await repository.cancelCart(request);
+    }
+    return Unit.instance;
+  });
 }

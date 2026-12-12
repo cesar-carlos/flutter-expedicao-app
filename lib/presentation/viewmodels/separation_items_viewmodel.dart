@@ -1,3 +1,6 @@
+import 'package:data7_expedicao/domain/models/cart_cancellation.dart';
+import 'package:data7_expedicao/domain/services/cart_cancellation_review.dart';
+import 'package:data7_expedicao/domain/usecases/cancel_cart/cancel_cart_usecase.dart';
 import 'dart:async';
 
 import 'package:flutter/foundation.dart';
@@ -14,10 +17,7 @@ import 'package:data7_expedicao/domain/models/separate_item_consultation_model.d
 import 'package:data7_expedicao/domain/services/separate_item_unit_conversions_service.dart';
 import 'package:data7_expedicao/domain/models/filter/separate_items_filters_model.dart';
 import 'package:data7_expedicao/domain/repositories/basic_consultation_repository.dart';
-import 'package:data7_expedicao/domain/usecases/cancel_cart_item_separation/cancel_cart_item_separation_params.dart';
 import 'package:data7_expedicao/domain/models/expedition_cart_route_internship_consultation_model.dart';
-import 'package:data7_expedicao/domain/usecases/cancel_cart/cancel_cart_params.dart';
-import 'package:data7_expedicao/domain/usecases/cancel_cart/cancel_cart_with_consistency_usecase.dart';
 import 'package:data7_expedicao/domain/models/expedition_sector_stock_model.dart';
 import 'package:data7_expedicao/domain/models/filter/carts_filters_model.dart';
 import 'package:data7_expedicao/domain/models/pagination/query_builder.dart';
@@ -422,6 +422,7 @@ class SeparationItemsViewModel extends ChangeNotifier {
 
   @override
   void dispose() {
+    stopCartEventMonitoring();
     _disposed = true;
     super.dispose();
   }
@@ -476,6 +477,7 @@ class SeparationItemsViewModel extends ChangeNotifier {
 
     try {
       final queryBuilder = QueryBuilder()
+        ..equals('CodEmpresa', _separation!.codEmpresa)
         ..equals('CodOrigem', _separation!.codSepararEstoque.toString())
         ..equals('Origem', ExpeditionOrigem.separacaoEstoque.code)
         ..orderByDesc('Item')
@@ -493,9 +495,7 @@ class SeparationItemsViewModel extends ChangeNotifier {
     } catch (e) {
       if (_disposed) return;
 
-      if (kDebugMode) {
-        AppLogger.error('Erro ao carregar carrinhos filtrados', tag: 'SeparationItemsVM', error: e);
-      }
+      rethrow;
     }
   }
 
@@ -514,68 +514,67 @@ class SeparationItemsViewModel extends ChangeNotifier {
     return PickingUtils.compareByAddress(a.enderecoDescricao, b.enderecoDescricao);
   }
 
-  Future<bool> cancelCart({required int codEmpresa, required int codCarrinhoPercurso, required String item}) async {
+  Future<void> _reloadCancellation(CartStage stage) async {
+    if (_disposed) return;
+    final documents = locator<BasicConsultationRepository<SeparateConsultationModel>>();
+    await Future.wait<void>([
+      documents
+          .selectConsultation(
+            QueryBuilder()
+              ..equals('CodEmpresa', stage.codEmpresa)
+              ..equals('CodSepararEstoque', stage.codOrigem),
+          )
+          .then((rows) {
+            if (rows.length != 1 ||
+                rows.single.codEmpresa != stage.codEmpresa ||
+                rows.single.codSepararEstoque != stage.codOrigem) {
+              throw StateError('Separação não encontrada ao atualizar.');
+            }
+            if (!_disposed &&
+                _separation?.codSepararEstoque == stage.codOrigem &&
+                _separation?.codEmpresa == stage.codEmpresa) {
+              _separation = rows.single;
+            }
+          }),
+      _loadFilteredItems(),
+      _loadFilteredCarts(),
+    ]);
+    _safeNotifyListeners();
+  }
+
+  Future<bool> cancelCart(CartStage cart, Future<bool> Function(CartCancellation) confirm) async {
     if (_disposed || _isCancelling) return false;
-
+    _isCancelling = true;
+    _cancellingCartId = cart.codCarrinho;
+    _lastCancelError = null;
+    _safeNotifyListeners();
     try {
-      final cartConsultation = getCartSnapshot(
-        codEmpresa: codEmpresa,
-        codCarrinhoPercurso: codCarrinhoPercurso,
-        item: item,
-      );
-      if (cartConsultation == null) {
-        _lastCancelError = 'Carrinho não encontrado para cancelamento.';
-        return false;
+      final cancel = locator<CancelCartUseCase>();
+      final request = (await cancel.prepare(cart)).getOrThrow();
+      if (_disposed || !await confirm(request) || _disposed) return false;
+      final result = await cancel(request);
+      final error = result.exceptionOrNull();
+      if (error != null) _lastCancelError = AppFailure.forUser(error);
+      try {
+        final review = await locator<CartCancellationReview>().check(request, confirmed: error == null);
+        if (error != null) _lastCancelError = '$_lastCancelError $review';
+      } catch (e) {
+        _lastCancelError =
+            '${_lastCancelError ?? "Cancelamento confirmado."} Falha na conferência: ${AppFailure.forUser(e)} Não repita sem verificar.';
       }
-
-      _isCancelling = true;
-      _cancellingCartId = cartConsultation.codCarrinho;
-      _lastCancelError = null;
-      _safeNotifyListeners();
-
-      final cancelWithConsistencyUseCase = locator<CancelCartWithConsistencyUseCase>();
-
-      final paramsCartUseCase = CancelCartParams(
-        codEmpresa: cartConsultation.codEmpresa,
-        codCarrinhoPercurso: cartConsultation.codCarrinhoPercurso,
-        item: cartConsultation.item,
-      );
-
-      final paramsItemSeparationUseCase = CancelCardItemSeparationParams(
-        codEmpresa: cartConsultation.codEmpresa,
-        codSepararEstoque: cartConsultation.codOrigem,
-        codCarrinhoPercurso: cartConsultation.codCarrinhoPercurso,
-        itemCarrinhoPercurso: cartConsultation.item,
-      );
-
-      final resultCancelCart = await cancelWithConsistencyUseCase.call(
-        cancelCartParams: paramsCartUseCase,
-        cancelItemParams: paramsItemSeparationUseCase,
-      );
-
-      return await resultCancelCart.fold(
-        (success) async {
-          _lastCancelError = null;
-
-          final sep = _separation;
-          if (sep != null) {
-            await Future.wait([loadSeparationItems(sep), loadSeparationCarts(sep)]);
-          }
-          return true;
-        },
-        (failure) {
-          _lastCancelError = AppFailure.forUser(failure, fallback: 'Não foi possível cancelar o carrinho.');
-          return false;
-        },
-      );
     } catch (e) {
-      _lastCancelError = AppFailure.forUser(e, fallback: 'Não foi possível cancelar o carrinho.');
-      return false;
+      _lastCancelError = AppFailure.forUser(e);
     } finally {
+      try {
+        await _reloadCancellation(cart);
+      } catch (e) {
+        _lastCancelError = '${_lastCancelError ?? "Confira o carrinho."} Falha ao atualizar: ${AppFailure.forUser(e)}';
+      }
       _isCancelling = false;
       _cancellingCartId = null;
       _safeNotifyListeners();
     }
+    return _lastCancelError == null;
   }
 
   void startCartEventMonitoring() {
@@ -645,6 +644,12 @@ class SeparationItemsViewModel extends ChangeNotifier {
       if (event.data is Map<String, dynamic>) {
         final dataMap = event.data as Map<String, dynamic>;
         if (_eventAffectsCurrentVisibleCarts(dataMap)) {
+          final document = dataMap['Separation'];
+          if (document is Map<String, dynamic> &&
+              document['CodEmpresa'] == _separation?.codEmpresa &&
+              document['CodSepararEstoque'] == _separation?.codSepararEstoque) {
+            updateSeparation(SeparateConsultationModel.fromJson(document));
+          }
           unawaited(resyncVisibleDataSilently());
         }
       }
@@ -674,7 +679,7 @@ class SeparationItemsViewModel extends ChangeNotifier {
 
   bool _affectsCurrentVisibleCarts(ExpeditionCartRouteInternshipConsultationModel cartData) {
     final separation = _separation;
-    if (separation == null) {
+    if (separation == null || separation.codEmpresa != cartData.codEmpresa) {
       return false;
     }
 

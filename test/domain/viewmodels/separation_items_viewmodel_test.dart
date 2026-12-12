@@ -1,4 +1,10 @@
 import 'package:flutter_test/flutter_test.dart';
+import 'package:data7_expedicao/core/results/index.dart';
+import 'package:data7_expedicao/di/locator.dart';
+import 'package:data7_expedicao/domain/models/cart_cancellation.dart';
+import 'package:data7_expedicao/domain/models/separation_item_consultation_model.dart';
+import 'package:data7_expedicao/domain/services/cart_cancellation_review.dart';
+import 'package:data7_expedicao/domain/usecases/cancel_cart/cancel_cart_usecase.dart';
 
 import 'package:data7_expedicao/domain/models/entity_type_model.dart';
 import 'package:data7_expedicao/domain/models/event_model/basic_event_model.dart';
@@ -22,6 +28,24 @@ import 'package:data7_expedicao/domain/repositories/basic_repository.dart';
 import 'package:data7_expedicao/domain/repositories/separate_cart_internship_event_repository.dart';
 import 'package:data7_expedicao/domain/services/i_filters_storage_service.dart';
 import 'package:data7_expedicao/presentation/viewmodels/separation_items_viewmodel.dart';
+
+class _Conflict extends Fake implements CancelCartUseCase {
+  int calls = 0;
+  @override
+  Future<Result<CartCancellation>> prepare(CartStage cart, {SeparationItemConsultationModel? selected}) async =>
+      Success(CartCancellation(cart, 1, [], individual: false));
+  @override
+  Future<Result<Unit>> call(CartCancellation request) async {
+    calls++;
+    return const Failure(DataFailure(message: '[50092] Conjunto alterado'));
+  }
+}
+
+class _FailedReview extends Fake implements CartCancellationReview {
+  @override
+  Future<String> check(CartCancellation request, {required bool confirmed}) async =>
+      throw const DataFailure(message: 'Auditoria indisponível');
+}
 
 class FakeConsultationRepository<T> implements BasicConsultationRepository<T> {
   FakeConsultationRepository({required this.onSelect});
@@ -285,6 +309,27 @@ void main() {
     tearDown(() {
       viewModel.dispose();
       eventRepository.dispose();
+    });
+
+    test('cancelamento mantém 50092 e os avisos se a auditoria e a releitura falharem', () async {
+      final conflict = _Conflict();
+      locator.pushNewScope();
+      addTearDown(() => locator.popScope());
+      locator.registerSingleton<CancelCartUseCase>(conflict);
+      locator.registerSingleton<CartCancellationReview>(_FailedReview());
+      locator.registerSingleton<BasicConsultationRepository<SeparateConsultationModel>>(
+        FakeConsultationRepository(onSelect: (_) async => [buildSeparation()]),
+      );
+      await viewModel.loadSeparationItems(buildSeparation());
+      cartRepository.onSelect = (_) async => throw const DataFailure(message: 'Erro de rede');
+      final ok = await viewModel.cancelCart(buildCart(), (request) async => true);
+      expect(ok, isFalse);
+      expect(conflict.calls, 1);
+      expect(viewModel.lastCancelError, contains('50092'));
+      expect(viewModel.lastCancelError, contains('Auditoria indisponível'));
+      expect(viewModel.lastCancelError, contains('Erro de rede'));
+      expect(itemRepository.selectCallCount, 2);
+      expect(viewModel.isCancelling, isFalse);
     });
 
     test('resyncVisibleDataSilently updates carts without entering loading state', () async {

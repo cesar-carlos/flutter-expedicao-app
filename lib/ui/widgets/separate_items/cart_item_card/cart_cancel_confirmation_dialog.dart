@@ -1,9 +1,11 @@
+import 'package:data7_expedicao/domain/models/cart_cancellation.dart';
 import 'package:material_ui/material_ui.dart';
 
 import 'package:data7_expedicao/core/constants/ui_constants.dart';
 import 'package:data7_expedicao/core/theme/app_colors.dart';
 
 class CartCancelConfirmationDialog extends StatelessWidget {
+  final List<VerifiedShortage> marks;
   final int codCarrinho;
   final String nomeCarrinho;
   final String situacaoDescription;
@@ -12,6 +14,7 @@ class CartCancelConfirmationDialog extends StatelessWidget {
 
   const CartCancelConfirmationDialog({
     super.key,
+    required this.marks,
     required this.codCarrinho,
     required this.nomeCarrinho,
     required this.situacaoDescription,
@@ -25,11 +28,12 @@ class CartCancelConfirmationDialog extends StatelessWidget {
     final colorScheme = theme.colorScheme;
 
     return AlertDialog(
+      scrollable: true,
       title: Row(
         children: [
           Icon(Icons.warning, color: colorScheme.error),
           const SizedBox(width: 8),
-          const Text('Cancelar Carrinho'),
+          const Expanded(child: Text('Cancelar Carrinho')),
         ],
       ),
       content: Column(
@@ -62,6 +66,15 @@ class CartCancelConfirmationDialog extends StatelessWidget {
               ],
             ),
           ),
+          const SizedBox(height: 12),
+          Text(
+            marks.isEmpty ? 'Nenhuma falta neste estágio.' : 'Faltas a cancelar (${marks.length})',
+            style: theme.textTheme.titleSmall,
+          ),
+          for (final mark in marks)
+            Text(
+              'Produto ${mark.row.codProduto} • Marca ${mark.row.item} • ${mark.total.wireValue.replaceAll(".", ",")} ${mark.row.codUnidadeMedida}',
+            ),
           const SizedBox(height: 12),
           Text(
             'O estágio será cancelado e o carrinho físico voltará para Liberado. Os itens deste carrinho retornam para pendente.',

@@ -76,6 +76,7 @@ class StockShortageRepository implements IStockShortageRepository {
       return Success(
         StockShortageContext(
           reason: reason as String?,
+          markVersion: correction && data['VersaoQuebra'] is String ? data['VersaoQuebra'] as String : null,
           line: line,
           revision: _string(data, 'Revisao', pattern: r'^[a-f0-9]{64}$'),
           description: data['DescricaoProduto'] is String ? data['DescricaoProduto'] as String : '',

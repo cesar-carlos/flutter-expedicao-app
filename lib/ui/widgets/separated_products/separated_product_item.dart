@@ -1,3 +1,4 @@
+import 'package:data7_expedicao/core/config/stock_shortage_feature.dart';
 import 'dart:async';
 
 import 'package:material_ui/material_ui.dart';
@@ -181,7 +182,10 @@ class SeparatedProductItem extends StatelessWidget {
             ),
           ),
 
-          if (item.situacao == ExpeditionItemSituation.separado && viewModel != null && viewModel!.canCancelItems)
+          if ((item.situacao == ExpeditionItemSituation.separado ||
+                  (StockShortageFeature.isEnabled && item.situacao == ExpeditionItemSituation.quebraEstoque)) &&
+              viewModel != null &&
+              viewModel!.canCancelItems)
             Container(
               width: double.infinity,
               padding: const EdgeInsets.all(12),
@@ -193,7 +197,7 @@ class SeparatedProductItem extends StatelessWidget {
                 ),
               ),
               child: CustomFlatButtonVariations.outlined(
-                text: 'Excluir Item',
+                text: item.situacao == ExpeditionItemSituation.quebraEstoque ? 'Cancelar falta' : 'Excluir Item',
                 onPressed: (viewModel!.isItemBeingCancelled(item.item) || !viewModel!.isCartInSeparationStatus)
                     ? null
                     : () => _showDeleteDialog(context),
@@ -291,7 +295,12 @@ class SeparatedProductItem extends StatelessWidget {
   }
 
   void _showDeleteDialog(BuildContext context) {
-    if (viewModel == null) return;
+    final vm = viewModel;
+    if (vm == null) return;
+    if (item.situacao == ExpeditionItemSituation.quebraEstoque) {
+      unawaited(_cancelShortage(context, vm));
+      return;
+    }
 
     unawaited(
       showDialog<void>(context: context, builder: (dialogContext) => _buildDeleteDialog(dialogContext)).catchError((
@@ -300,6 +309,39 @@ class SeparatedProductItem extends StatelessWidget {
       ) {
         AppLogger.warning('Falha ao exibir dialog de exclusão', tag: 'SeparatedProductItem', error: e, stackTrace: s);
       }),
+    );
+  }
+
+  Future<void> _cancelShortage(BuildContext context, SeparatedProductsViewModel vm) async {
+    final messenger = ScaffoldMessenger.of(context);
+    final errorColor = Theme.of(context).colorScheme.error;
+    final ok = await vm.deleteItem(
+      item,
+      confirmMark: (mark) async {
+        if (!context.mounted) return false;
+        return await showDialog<bool>(
+              context: context,
+              builder: (dialog) => AlertDialog(
+                scrollable: true,
+                title: const Text('Cancelar falta de estoque?'),
+                content: Text(
+                  '${item.nomeProduto}\nFalta: ${mark.total.wireValue.replaceAll(".", ",")} ${mark.row.codUnidadeMedida}\nA quantidade física será mantida.',
+                ),
+                actions: [
+                  TextButton(onPressed: () => Navigator.pop(dialog, false), child: const Text('Manter')),
+                  FilledButton(onPressed: () => Navigator.pop(dialog, true), child: const Text('Cancelar falta')),
+                ],
+              ),
+            ) ??
+            false;
+      },
+    );
+    if (!messenger.mounted || (!ok && vm.errorMessage == null)) return;
+    messenger.showSnackBar(
+      SnackBar(
+        content: Text(ok ? 'Falta cancelada.' : vm.errorMessage ?? 'Confira a falta.'),
+        backgroundColor: ok ? AppColors.success : errorColor,
+      ),
     );
   }
 
@@ -329,11 +371,7 @@ class SeparatedProductItem extends StatelessWidget {
       mainAxisSize: MainAxisSize.min,
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
-        Text(
-          item.situacao == ExpeditionItemSituation.quebraEstoque
-              ? 'Cancelar falta de estoque?'
-              : 'Deseja realmente excluir este item?',
-        ),
+        const Text('Deseja realmente excluir este item?'),
         Padding(
           padding: _dialogSpacing,
           child: Text(

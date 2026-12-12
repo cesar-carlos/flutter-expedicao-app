@@ -1,10 +1,12 @@
+import 'package:data7_expedicao/domain/models/cart_cancellation.dart';
+import 'package:data7_expedicao/domain/usecases/cancel_cart/cancel_cart_usecase.dart';
 import 'package:data7_expedicao/domain/models/situation/expedition_item_situation_model.dart';
 import 'dart:async';
 
 import 'package:flutter/foundation.dart';
 
 import 'package:data7_expedicao/di/locator.dart';
-import 'package:data7_expedicao/core/results/app_failure.dart';
+import 'package:data7_expedicao/core/results/index.dart';
 import 'package:data7_expedicao/core/utils/app_logger.dart';
 import 'package:data7_expedicao/domain/models/event_model/basic_event_model.dart';
 import 'package:data7_expedicao/domain/models/separation_item_consultation_model.dart';
@@ -76,16 +78,19 @@ class SeparatedProductsViewModel extends ChangeNotifier {
   bool _silentResyncInFlight = false;
   bool _silentResyncQueued = false;
 
+  final CancelCartUseCase? _cancel;
   SeparatedProductsViewModel()
-    : _repository = locator<BasicConsultationRepository<SeparationItemConsultationModel>>(),
+    : _cancel = locator<CancelCartUseCase>(),
+      _repository = locator<BasicConsultationRepository<SeparationItemConsultationModel>>(),
       _deleteItemSeparationUseCase = locator<DeleteItemSeparationUseCase>(),
       _cartEventRepository = locator<SeparateCartInternshipEventRepository>();
 
   SeparatedProductsViewModel.withDependencies(
     this._repository,
     this._deleteItemSeparationUseCase,
-    this._cartEventRepository,
-  );
+    this._cartEventRepository, [
+    this._cancel,
+  ]);
 
   @override
   void dispose() {
@@ -132,7 +137,7 @@ class SeparatedProductsViewModel extends ChangeNotifier {
 
   Future<void> refresh() async {
     if (_disposed || _cartRouteInternshipConsultation == null) return;
-    await loadSeparatedProducts(_cartRouteInternshipConsultation!);
+    await loadSeparatedProducts(_cartRouteInternshipConsultation!, isReadOnly: _isReadOnly);
   }
 
   Future<void> resyncVisibleDataSilently() async {
@@ -154,7 +159,6 @@ class SeparatedProductsViewModel extends ChangeNotifier {
       if (_disposed) return;
 
       _hasError = false;
-      _errorMessage = null;
       _safeNotifyListeners();
     } catch (e, s) {
       if (_disposed) return;
@@ -180,7 +184,7 @@ class SeparatedProductsViewModel extends ChangeNotifier {
 
     _hasError = false;
     _errorMessage = null;
-    await loadSeparatedProducts(_cartRouteInternshipConsultation!);
+    await loadSeparatedProducts(_cartRouteInternshipConsultation!, isReadOnly: _isReadOnly);
   }
 
   List<SeparationItemConsultationModel> getItemsBySeparador(int codSeparador) {
@@ -221,12 +225,52 @@ class SeparatedProductsViewModel extends ChangeNotifier {
   bool get canCancelItems =>
       !_isReadOnly && _cartRouteInternshipConsultation?.situacao == ExpeditionSituation.separando;
 
-  Future<bool> deleteItem(SeparationItemConsultationModel item) async {
+  Future<bool> deleteItem(
+    SeparationItemConsultationModel item, {
+    Future<bool> Function(VerifiedShortage)? confirmMark,
+  }) async {
     if (!_canPerformDeleteOperation()) return false;
 
     try {
+      _errorMessage = null;
       _setDeletingState(item.item);
 
+      if (item.situacao == ExpeditionItemSituation.quebraEstoque) {
+        final cancel = _cancel;
+        final cart = _cartRouteInternshipConsultation;
+        if (cancel == null || cart == null || confirmMark == null) {
+          _setError('Confirmação de falta indisponível.');
+          return false;
+        }
+        String? warning;
+        try {
+          final request = (await cancel.prepare(cart, selected: item)).getOrThrow();
+          if (_disposed || !await confirmMark(request.marks.single)) return false;
+          if (_disposed || !canCancelItems || _cartRouteInternshipConsultation != cart) {
+            throw DataFailure(message: 'Carrinho alterado. Confira novamente.');
+          }
+          (await cancel(request)).getOrThrow();
+        } catch (error) {
+          warning = '${AppFailure.forUser(error)} Confira a falta antes de confirmar novamente.';
+        }
+        try {
+          await Future.wait([
+            cancel.readStage(cart).then((stage) {
+              _cartStatusChanged = stage.situacao != cart.situacao;
+              _cartRouteInternshipConsultation = stage;
+            }),
+            _loadItemsForCart(cart).then((rows) {
+              _items = rows;
+            }),
+          ]);
+          _hasError = false;
+        } catch (error) {
+          warning = '${warning ?? "Exclusão confirmada."} Falha ao atualizar: ${AppFailure.forUser(error)}';
+          _hasError = true;
+        }
+        _errorMessage = warning;
+        return warning == null;
+      }
       final params = _createDeleteParams(item);
       final result = await _deleteItemSeparationUseCase.call(params);
 

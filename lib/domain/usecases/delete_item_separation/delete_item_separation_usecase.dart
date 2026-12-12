@@ -46,26 +46,7 @@ class DeleteItemSeparationUseCase {
       }
 
       if (separationItem.situacao == ExpeditionItemSituation.quebraEstoque) {
-        final user = (await _userSessionService.loadUserSession())?.userSystemModel;
-        if (user == null || user.codUsuario != separationItem.codSeparador) {
-          return Failure(BusinessFailure(message: 'Somente o autor pode cancelar esta falta.'));
-        }
-        try {
-          final deleted = await _separationItemRepository.delete(separationItem);
-          if (deleted.isEmpty) {
-            return Failure(
-              DataFailure(message: 'Cancelamento não confirmado. Recarregue o carrinho antes de tentar novamente.'),
-            );
-          }
-          return Success(DeleteItemSeparationSuccess(deletedSeparationItem: separationItem, deletedQuantity: 0));
-        } catch (error) {
-          // Consulta pela chave real: nunca reinserir QE ou repetir delete automaticamente.
-          final persisted = await _findSeparationItem(params);
-          if (persisted == null) {
-            return Success(DeleteItemSeparationSuccess(deletedSeparationItem: separationItem, deletedQuantity: 0));
-          }
-          rethrow;
-        }
+        return businessFailure('A falta exige confirmação com a versão atual da marca.');
       }
       final separateItem = await _findSeparateItem(separationItem);
       if (separateItem == null) {

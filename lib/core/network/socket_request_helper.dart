@@ -128,6 +128,7 @@ class SocketRequestHelper {
   static Future<List<T>> mutation<T>({
     required String baseEvent,
     required Map<String, dynamic> entityJson,
+    bool singleElementList = false,
     required T Function(Map<String, dynamic>) fromJson,
     Duration? timeout,
     dynamic socket,
@@ -136,7 +137,9 @@ class SocketRequestHelper {
       baseEvent: baseEvent,
       buildPayload: (sessionId, responseId) {
         final dto = SendMutationSocketDto(session: sessionId, responseIn: responseId, mutation: entityJson);
-        return jsonEncode(dto.toJson());
+        final envelope = dto.toJson();
+        if (singleElementList) envelope['Mutation'] = [entityJson];
+        return jsonEncode(envelope);
       },
       extractList: extractMutationList,
       fromJson: fromJson,

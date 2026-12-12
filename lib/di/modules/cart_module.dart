@@ -1,3 +1,9 @@
+import 'package:data7_expedicao/core/config/stock_shortage_feature.dart';
+import 'package:data7_expedicao/data/repositories/cart_cancellation_repository.dart';
+import 'package:data7_expedicao/domain/models/expedition_cart_route_internship_consultation_model.dart';
+import 'package:data7_expedicao/domain/repositories/i_stock_shortage_repository.dart';
+import 'package:data7_expedicao/domain/repositories/i_cart_cancellation_repository.dart';
+import 'package:data7_expedicao/domain/services/cart_cancellation_review.dart';
 import 'package:get_it/get_it.dart';
 
 import 'package:data7_expedicao/data/repositories/expedition_cancellation_repository_impl.dart';
@@ -16,8 +22,6 @@ import 'package:data7_expedicao/domain/services/i_user_session_service.dart';
 import 'package:data7_expedicao/domain/services/stock_shortage_pending_guard.dart';
 import 'package:data7_expedicao/domain/usecases/add_cart/add_cart_usecase.dart';
 import 'package:data7_expedicao/domain/usecases/cancel_cart/cancel_cart_usecase.dart';
-import 'package:data7_expedicao/domain/usecases/cancel_cart/cancel_cart_with_consistency_usecase.dart';
-import 'package:data7_expedicao/domain/usecases/cancel_cart_item_separation/cancel_cart_item_separation_usecase.dart';
 
 void registerCartModule(GetIt locator) {
   locator.registerLazySingleton<AddCartUseCase>(
@@ -37,28 +41,24 @@ void registerCartModule(GetIt locator) {
     () => ExpeditionCancellationRepositoryImpl(),
   );
 
+  locator.registerLazySingleton<ICartCancellationRepository>(() => CartCancellationRepository());
   locator.registerLazySingleton<CancelCartUseCase>(
     () => CancelCartUseCase(
-      cartRepository: locator<BasicRepository<ExpeditionCartModel>>(),
-      cancellationRepository: locator<BasicRepository<ExpeditionCancellationModel>>(),
-      cartInternshipRouteRepository: locator<BasicRepository<ExpeditionCartRouteInternshipModel>>(),
-      userSessionService: locator<IUserSessionService>(),
+      stages: locator<BasicConsultationRepository<ExpeditionCartRouteInternshipConsultationModel>>(),
+      scans: locator<BasicRepository<SeparationItemModel>>(),
+      lines: locator<BasicRepository<SeparateItemModel>>(),
+      users: locator<IUserSessionService>(),
+      shortages: locator<IStockShortageRepository>(),
+      guard: locator<StockShortagePendingGuard>(),
+      repository: locator<ICartCancellationRepository>(),
+      shortageEnabled: StockShortageFeature.isEnabled,
     ),
   );
-
-  locator.registerLazySingleton<CancelCardItemSeparationUseCase>(
-    () => CancelCardItemSeparationUseCase(
-      shortageGuard: locator<StockShortagePendingGuard>(),
-      separateItemRepository: locator<BasicRepository<SeparateItemModel>>(),
-      separationItemRepository: locator<BasicRepository<SeparationItemModel>>(),
-      userSessionService: locator<IUserSessionService>(),
-    ),
-  );
-
-  locator.registerLazySingleton<CancelCartWithConsistencyUseCase>(
-    () => CancelCartWithConsistencyUseCase(
-      cancelCartUseCase: locator<CancelCartUseCase>(),
-      cancelCardItemSeparationUseCase: locator<CancelCardItemSeparationUseCase>(),
+  locator.registerLazySingleton(
+    () => CartCancellationReview(
+      locator<CancelCartUseCase>(),
+      locator<BasicRepository<ExpeditionCancellationModel>>(),
+      locator<BasicRepository<ExpeditionCartModel>>(),
     ),
   );
 }

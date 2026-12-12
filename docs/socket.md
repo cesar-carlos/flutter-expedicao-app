@@ -220,7 +220,7 @@ kick por lock, o aviso sai em `servidor.emergencia.listen` antes do
 `disconnect`.
 
 
-## Falta de estoque no exp — 2026-12-07
+## Falta de estoque no exp
 
 Para validar a UI e as regras com o servidor, seguir o
 [roteiro de teste manual](separacao/falta-estoque-teste-manual.md).
@@ -258,11 +258,9 @@ o erro. A validação transacional do servidor permanece soberana.
   explícita dos três identificadores do carrinho/estágio.
 - Correção: `separacao.falta.correcao.contexto` → `separacao.falta.correcao`;
   ocorrência, marca e destino permanecem os retornados pelo contexto.
-- Cancelamento: lixeira da marca persistida, `separacao.item.delete`. Não altera
-  quantidade física nem reinserta QE como compensação. Resposta perdida exige
-  consulta pela chave da marca antes de nova decisão.
-- Não há novos listens: ao voltar da tela, o picking relê os dados; a lista do
-  carrinho usa sua consulta existente. Falha de refresh não desfaz o sucesso.
+- A lixeira preserva a quantidade física. Nunca reinserir a QE como
+  compensação. Ao voltar da tela, o picking relê os dados. O cancelamento
+  integral tem evento próprio, descrito abaixo.
 
 Quantidades de contexto/comando e cobertura confirmada são decimais exatos em
 escala quatro. QE não conta como físico, não entra no lote FN nem no rollback
@@ -299,9 +297,34 @@ acionam esse fluxo. Antes de fechar, saldos consultados com falta ativa devem
 respeitar físico + falta <= solicitado; a decisão transacional final continua
 no servidor.
 
-Cancelamento do carrinho inteiro exige cancelar previamente cada QE pela
-lixeira. O lote recusa antes de alterar o físico quando encontra uma QE;
-não a transforma em CA, não deduz sua quantidade e não a inclui em rollback.
-Essa sequência preserva a validação de autoria e estágio pelo servidor e
-evita apresentar exclusões de QE como reversíveis pelo cliente. Comando de
-falta ainda sem confirmação também bloqueia o cancelamento do carrinho.
+### Cancelamento no servidor 1.1.40
+
+Implantar o servidor compatível antes do coletor e verificar as migrações
+do cliente até V000019. A homologação em cópia da Copecal não comprova
+implantação nas demais bases. Manter a ativação móvel por debug ou
+`FALTA_ESTOQUE_TESTE`. Uma falta com comando pendente bloqueia o cancelamento.
+
+Antes de confirmar, consultar o estágio SE aberto e todas as páginas de
+itens. Para cada QE, identificar a linha solicitada inequívoca por empresa,
+separação, produto e unidade. Consultar `separacao.falta.correcao.contexto`
+pelo item solicitado e validar marca, produto, unidade, total, carrinho,
+percurso e estágio. Somente o autor cancela sua falta, mesmo com permissão
+para excluir carrinhos de terceiros. Preservar `VersaoQuebra` como texto
+hexadecimal original de 18 caracteres. A correção continua com
+`RevisaoEsperada` e UUID.
+
+- Lixeira em Produtos Separados — confirmar o total e enviar uma única
+  marca persistida com `VersaoQuebra` em `separacao.item.delete`.
+- Carrinho inteiro — mostrar produtos, marcas e totais. Enviar uma única
+  mutação `separacao.carrinho.cancelar` com empresa, separação, carrinho,
+  percurso, item do estágio, operador e `Quebras` (ItemMarca, CodProduto e
+  VersaoQuebra). Usar exatamente o conjunto confirmado, inclusive
+  `Quebras: []` com falta desativada. Nunca executar gravações avulsas.
+- Exigir recibo único com a mesma chave e situação CANCELADA para o carrinho.
+  Reler estágio, carrinho, itens, documento e auditoria CP por empresa,
+  percurso e estágio. O carrinho físico pode já estar em outro uso.
+  Outra sessão recebe `separacao.carrinho.cancelar.listen` e relê os dados.
+- Em [50092], erro ou perda da resposta, preservar o aviso e reler o estado.
+  Não repetir automaticamente. Exigir nova confirmação se ainda aberto
+  e sem auditoria. Havendo divergência, solicitar revisão. Esses dois
+  cancelamentos não usam o UUID de registro e correção para repetição.

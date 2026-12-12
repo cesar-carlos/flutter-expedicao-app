@@ -1,0 +1,71 @@
+import 'package:data7_expedicao/core/network/socket_request_helper.dart';
+import 'package:data7_expedicao/core/results/index.dart';
+import 'package:data7_expedicao/domain/models/cart_cancellation.dart';
+import 'package:data7_expedicao/domain/repositories/i_cart_cancellation_repository.dart';
+
+class CartCancellationRepository implements ICartCancellationRepository {
+  final dynamic socket;
+  CartCancellationRepository({this.socket});
+
+  @override
+  Future<void> cancelCart(CartCancellation request) async {
+    final stage = request.stage;
+    final key = {
+      'CodEmpresa': stage.codEmpresa,
+      'CodSepararEstoque': stage.codOrigem,
+      'CodCarrinho': stage.codCarrinho,
+      'CodCarrinhoPercurso': stage.codCarrinhoPercurso,
+      'ItemCarrinhoPercurso': stage.item,
+    };
+    await _send(
+      'separacao.carrinho.cancelar',
+      {
+        ...key,
+        'CodUsuario': request.operatorId,
+        'Quebras': [
+          for (final mark in request.marks)
+            {'ItemMarca': mark.row.item, 'CodProduto': mark.row.codProduto, 'VersaoQuebra': mark.version},
+        ],
+      },
+      {...key, 'Situacao': 'CANCELADA'},
+    );
+  }
+
+  @override
+  Future<void> deleteMark(VerifiedShortage mark) async {
+    final row = mark.row;
+    await _send(
+      'separacao.item.delete',
+      {...row.toJson(), 'VersaoQuebra': mark.version},
+      {
+        'CodEmpresa': row.codEmpresa,
+        'CodSepararEstoque': row.codSepararEstoque,
+        'Item': row.item,
+        'CodProduto': row.codProduto,
+        'Situacao': 'QE',
+        'CodCarrinhoPercurso': row.codCarrinhoPercurso,
+        'ItemCarrinhoPercurso': row.itemCarrinhoPercurso,
+        'CodSeparador': row.codSeparador,
+        'CodUnidadeMedida': row.codUnidadeMedida,
+        'Quantidade': mark.total.wireValue,
+      },
+    );
+  }
+
+  Future<void> _send(String event, Map<String, dynamic> payload, Map<String, dynamic> expected) async {
+    final rows = await SocketRequestHelper.mutation<Map<String, dynamic>>(
+      baseEvent: event,
+      singleElementList: true,
+      entityJson: payload,
+      fromJson: (row) => row,
+      socket: socket,
+    );
+    if (rows.length != 1 ||
+        expected.entries.any((e) {
+          final actual = rows.single[e.key];
+          return actual != e.value || (e.value is int && actual is! int);
+        })) {
+      throw DataFailure(message: 'Recibo de cancelamento inválido. Confira o estado antes de continuar.');
+    }
+  }
+}

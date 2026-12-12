@@ -27,7 +27,6 @@ import 'package:data7_expedicao/core/theme/app_colors.dart';
 import 'package:data7_expedicao/core/utils/app_logger.dart';
 import 'package:data7_expedicao/ui/widgets/separate_items/cart_item_card/cart_access_denied_dialog.dart';
 import 'package:data7_expedicao/ui/widgets/separate_items/cart_item_card/cart_cancel_confirmation_dialog.dart';
-import 'package:data7_expedicao/ui/widgets/separate_items/cart_item_card/cart_cancel_flow_coordinator.dart';
 import 'package:data7_expedicao/ui/widgets/separate_items/cart_item_card/cart_finalize_confirmation_dialog_content.dart';
 import 'package:data7_expedicao/ui/widgets/separate_items/cart_item_card/cart_finalize_result_dialogs.dart';
 import 'package:data7_expedicao/ui/widgets/separate_items/cart_item_card/cart_item_actions_bar.dart';
@@ -546,43 +545,33 @@ class _CartItemCardState extends State<CartItemCard> {
 
     if (!context.mounted) return;
 
-    unawaited(
-      showDialog<void>(
-        context: context,
-        builder: (dialogContext) => CartCancelConfirmationDialog(
-          codCarrinho: widget.cartRouteInternshipConsultation.codCarrinho,
-          nomeCarrinho: widget.cartRouteInternshipConsultation.nomeCarrinho,
-          situacaoDescription: widget.cartRouteInternshipConsultation.situacao.description,
-          onKeep: () => Navigator.of(dialogContext).pop(),
-          onConfirm: () {
-            final messenger = ScaffoldMessenger.of(dialogContext);
-            final vm = widget.viewModel ?? dialogContext.read<SeparationItemsViewModel>();
-            Navigator.of(dialogContext).pop();
-            unawaited(
-              CartCancelFlowCoordinator(
-                codEmpresa: currentCart.codEmpresa,
-                codCarrinhoPercurso: currentCart.codCarrinhoPercurso,
-                item: currentCart.item,
-                codCarrinho: currentCart.codCarrinho,
-              ).cancelCart(messenger, vm).catchError((Object e, StackTrace s) {
-                AppLogger.warning(
-                  'Falha não tratada ao cancelar carrinho',
-                  tag: 'CartItemCard',
-                  error: e,
-                  stackTrace: s,
-                );
-              }),
-            );
-          },
+    final messenger = ScaffoldMessenger.of(context);
+    final errorColor = Theme.of(context).colorScheme.error;
+    final vm = widget.viewModel ?? context.read<SeparationItemsViewModel>();
+    if (vm.isCancelling) return;
+    final success = await vm.cancelCart(currentCart, (request) async {
+      if (!context.mounted) return false;
+      return await showDialog<bool>(
+            context: context,
+            builder: (dialog) => CartCancelConfirmationDialog(
+              codCarrinho: request.stage.codCarrinho,
+              nomeCarrinho: request.stage.nomeCarrinho,
+              situacaoDescription: request.stage.situacao.description,
+              marks: request.marks,
+              onKeep: () => Navigator.pop(dialog, false),
+              onConfirm: () => Navigator.pop(dialog, true),
+            ),
+          ) ??
+          false;
+    });
+    if (!messenger.mounted || (!success && vm.lastCancelError == null)) return;
+    messenger.showSnackBar(
+      SnackBar(
+        content: Text(
+          success ? 'Carrinho #${currentCart.codCarrinho} cancelado.' : vm.lastCancelError ?? 'Confira o carrinho.',
         ),
-      ).catchError((Object e, StackTrace s) {
-        AppLogger.warning(
-          'Falha ao exibir dialog de cancelamento de carrinho',
-          tag: 'CartItemCard',
-          error: e,
-          stackTrace: s,
-        );
-      }),
+        backgroundColor: success ? AppColors.success : errorColor,
+      ),
     );
   }
 

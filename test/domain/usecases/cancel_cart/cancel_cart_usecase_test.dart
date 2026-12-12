@@ -1,272 +1,373 @@
-import 'package:flutter_test/flutter_test.dart';
-
-import 'package:data7_expedicao/core/errors/app_error.dart';
-import 'package:data7_expedicao/core/results/index.dart';
+import 'dart:convert';
+import 'package:data7_expedicao/core/network/socket_request_helper.dart';
 import 'package:data7_expedicao/domain/models/expedition_cancellation_model.dart';
 import 'package:data7_expedicao/domain/models/expedition_cart_model.dart';
-import 'package:data7_expedicao/domain/models/expedition_cart_route_internship_model.dart';
-import 'package:data7_expedicao/domain/models/expedition_origem_model.dart';
-import 'package:data7_expedicao/domain/models/situation/expedition_cart_situation_model.dart';
-import 'package:data7_expedicao/domain/models/situation/expedition_situation_model.dart';
-import 'package:data7_expedicao/domain/models/situation/situation_model.dart';
+import 'package:data7_expedicao/domain/services/cart_cancellation_review.dart';
+import 'package:flutter_test/flutter_test.dart';
+import 'package:data7_expedicao/core/results/index.dart';
+import 'package:data7_expedicao/data/repositories/cart_cancellation_repository.dart';
+import 'package:data7_expedicao/data/repositories/stock_shortage_repository.dart';
+import 'package:data7_expedicao/domain/models/expedition_cart_route_internship_consultation_model.dart';
 import 'package:data7_expedicao/domain/models/pagination/query_builder.dart';
+import 'package:data7_expedicao/domain/models/separate_item_model.dart';
+import 'package:data7_expedicao/domain/models/separation_item_model.dart';
+import 'package:data7_expedicao/domain/models/separation_item_consultation_model.dart';
+import 'package:data7_expedicao/domain/models/user_system_models.dart';
 import 'package:data7_expedicao/domain/repositories/basic_repository.dart';
-import 'package:data7_expedicao/domain/usecases/cancel_cart/cancel_cart_failure.dart';
-import 'package:data7_expedicao/domain/usecases/cancel_cart/cancel_cart_params.dart';
+import 'package:data7_expedicao/domain/repositories/basic_consultation_repository.dart';
+import 'package:data7_expedicao/domain/services/stock_shortage_pending_guard.dart';
 import 'package:data7_expedicao/domain/usecases/cancel_cart/cancel_cart_usecase.dart';
+import 'package:data7_expedicao/domain/usecases/delete_item_separation/delete_item_separation_usecase.dart';
+import 'package:data7_expedicao/domain/repositories/separate_cart_internship_event_repository.dart';
+import 'package:data7_expedicao/presentation/viewmodels/separated_products_viewmodel.dart';
 
 import '../../../support/fake_user_session_service.dart';
 
-void main() {
-  const params = CancelCartParams(codEmpresa: 1, codCarrinhoPercurso: 200, item: '0001');
-
-  group('CancelCartParams', () {
-    test('should report empty item as percurso item error', () {
-      const invalid = CancelCartParams(codEmpresa: 1, codCarrinhoPercurso: 200, item: '');
-
-      expect(invalid.isValid, isFalse);
-      expect(invalid.validationErrors.single, contains('Item do percurso'));
-    });
-  });
-
-  group('CancelCartUseCase', () {
-    test('DataError no insert de cancelamento vira NetworkFailure', () async {
-      final cartRouteRepository = _MemoryCartRouteRepository(_cartRoute());
-      final cancellationRepository = _ThrowingCancellationRepository();
-      final cartRepository = _MemoryCartRepository(_cart());
-      final userSessionService = FakeUserSessionService();
-
-      final useCase = CancelCartUseCase(
-        cartRepository: cartRepository,
-        cancellationRepository: cancellationRepository,
-        cartInternshipRouteRepository: cartRouteRepository,
-        userSessionService: userSessionService,
-      );
-
-      final result = await useCase.call(params);
-
-      expect(result.isError(), isTrue);
-      expect(result.exceptionOrNull(), isA<NetworkFailure>());
-      expect(cartRouteRepository.item.situacao, ExpeditionSituation.separando);
-      expect(cartRepository.item?.situacao, ExpeditionCartSituation.emSeparacao);
-    });
-
-    test('should reject when internship is not SEPARANDO without writing', () async {
-      final cartRouteRepository = _MemoryCartRouteRepository(
-        _cartRoute().copyWith(situacao: ExpeditionSituation.separado),
-      );
-      final cancellationRepository = _MemoryCancellationRepository();
-      final cartRepository = _MemoryCartRepository(_cart());
-
-      final useCase = CancelCartUseCase(
-        cartRepository: cartRepository,
-        cancellationRepository: cancellationRepository,
-        cartInternshipRouteRepository: cartRouteRepository,
-        userSessionService: FakeUserSessionService(),
-      );
-
-      final result = await useCase.call(params);
-
-      expect(result.isError(), isTrue);
-      expect((result.exceptionOrNull() as CancelCartFailure).type, CancelCartFailureType.cartNotInSeparatingStatus);
-      expect(cancellationRepository.items, isEmpty);
-      expect(cartRouteRepository.item.situacao, ExpeditionSituation.separado);
-      expect(cartRepository.item?.situacao, ExpeditionCartSituation.emSeparacao);
-    });
-
-    test('should not create cancellation when physical cart is missing', () async {
-      final cancellationRepository = _MemoryCancellationRepository();
-      final useCase = CancelCartUseCase(
-        cartRepository: _MemoryCartRepository(null),
-        cancellationRepository: cancellationRepository,
-        cartInternshipRouteRepository: _MemoryCartRouteRepository(_cartRoute()),
-        userSessionService: FakeUserSessionService(),
-      );
-
-      final result = await useCase.call(params);
-
-      expect(result.isError(), isTrue);
-      expect((result.exceptionOrNull() as CancelCartFailure).type, CancelCartFailureType.cartNotFound);
-      expect(cancellationRepository.items, isEmpty);
-    });
-
-    test('should rollback route and cancellation when cart update fails', () async {
-      final cartRouteRepository = _MemoryCartRouteRepository(_cartRoute());
-      final cancellationRepository = _MemoryCancellationRepository();
-      final cartRepository = _MemoryCartRepository(_cart(), failFirstUpdate: true);
-
-      final useCase = CancelCartUseCase(
-        cartRepository: cartRepository,
-        cancellationRepository: cancellationRepository,
-        cartInternshipRouteRepository: cartRouteRepository,
-        userSessionService: FakeUserSessionService(),
-      );
-
-      final result = await useCase.call(params);
-
-      expect(result.isError(), isTrue);
-      expect(cartRouteRepository.item.situacao, ExpeditionSituation.separando);
-      expect(cartRepository.item?.situacao, ExpeditionCartSituation.emSeparacao);
-      expect(cancellationRepository.items, isEmpty);
-    });
-
-    test('should rollback cancellation when route update returns empty', () async {
-      final cartRouteRepository = _MemoryCartRouteRepository(_cartRoute(), emptyUpdate: true);
-      final cancellationRepository = _MemoryCancellationRepository();
-      final cartRepository = _MemoryCartRepository(_cart());
-
-      final useCase = CancelCartUseCase(
-        cartRepository: cartRepository,
-        cancellationRepository: cancellationRepository,
-        cartInternshipRouteRepository: cartRouteRepository,
-        userSessionService: FakeUserSessionService(),
-      );
-
-      final result = await useCase.call(params);
-
-      expect(result.isError(), isTrue);
-      expect((result.exceptionOrNull() as CancelCartFailure).type, CancelCartFailureType.updateFailed);
-      expect(cartRepository.item?.situacao, ExpeditionCartSituation.emSeparacao);
-      expect(cancellationRepository.items, isEmpty);
-    });
-
-    test('should cancel internship and release physical cart', () async {
-      final cartRouteRepository = _MemoryCartRouteRepository(_cartRoute());
-      final cancellationRepository = _MemoryCancellationRepository();
-      final cartRepository = _MemoryCartRepository(_cart());
-
-      final useCase = CancelCartUseCase(
-        cartRepository: cartRepository,
-        cancellationRepository: cancellationRepository,
-        cartInternshipRouteRepository: cartRouteRepository,
-        userSessionService: FakeUserSessionService(),
-      );
-
-      final result = await useCase.call(params);
-
-      expect(result.isSuccess(), isTrue);
-      expect(cartRouteRepository.item.situacao, ExpeditionSituation.cancelada);
-      expect(cartRepository.item?.situacao, ExpeditionCartSituation.liberado);
-      expect(cancellationRepository.items, isNotEmpty);
-    });
-  });
-}
-
-class _MemoryCartRouteRepository implements BasicRepository<ExpeditionCartRouteInternshipModel> {
-  _MemoryCartRouteRepository(this.item, {this.emptyUpdate = false});
-
-  ExpeditionCartRouteInternshipModel item;
-  final bool emptyUpdate;
+class _Rows<T> extends Fake implements BasicRepository<T>, BasicConsultationRepository<T> {
+  final List<T> rows;
+  _Rows(this.rows);
+  bool fail = false;
+  @override
+  Future<List<T>> select(QueryBuilder queryBuilder) async {
+    if (T == SeparationItemModel || T == SeparateItemModel) expect(queryBuilder.shouldFetchAllPages, isTrue);
+    return List.of(rows);
+  }
 
   @override
-  Future<List<ExpeditionCartRouteInternshipModel>> delete(ExpeditionCartRouteInternshipModel entity) async => [entity];
-
-  @override
-  Future<List<ExpeditionCartRouteInternshipModel>> insert(ExpeditionCartRouteInternshipModel entity) async => [entity];
-
-  @override
-  Future<List<ExpeditionCartRouteInternshipModel>> select(QueryBuilder queryBuilder) async => [item];
-
-  @override
-  Future<List<ExpeditionCartRouteInternshipModel>> update(ExpeditionCartRouteInternshipModel entity) async {
-    if (emptyUpdate) return [];
-    item = entity;
-    return [entity];
+  Future<List<T>> selectConsultation(QueryBuilder queryBuilder) async {
+    if (fail) throw const DataFailure(message: 'Sem rede');
+    return List.of(rows);
   }
 }
 
-class _ThrowingCancellationRepository implements BasicRepository<ExpeditionCancellationModel> {
+class _Guard extends Fake implements StockShortagePendingGuard {
+  bool pending = false;
   @override
-  Future<List<ExpeditionCancellationModel>> delete(ExpeditionCancellationModel entity) async => [entity];
-
-  @override
-  Future<List<ExpeditionCancellationModel>> insert(ExpeditionCancellationModel entity) async {
-    throw DataError(message: 'timeout');
+  Future<void> ensureResolved(int company, int separation, {String? item}) async {
+    if (pending) throw const DataFailure(message: 'Operação pendente');
   }
-
-  @override
-  Future<List<ExpeditionCancellationModel>> select(QueryBuilder queryBuilder) async => [];
-
-  @override
-  Future<List<ExpeditionCancellationModel>> update(ExpeditionCancellationModel entity) async => [entity];
 }
 
-class _MemoryCancellationRepository implements BasicRepository<ExpeditionCancellationModel> {
-  final List<ExpeditionCancellationModel> items = [];
+const _key = {
+  'CodEmpresa': 1,
+  'CodSepararEstoque': 20,
+  'CodCarrinho': 5,
+  'CodCarrinhoPercurso': 6,
+  'ItemCarrinhoPercurso': '00001',
+};
+const _receipt = {..._key, 'Situacao': 'CANCELADA'};
+const _version = '0x0000000000000aAF';
+Map<String, dynamic> _row(int i) => {
+  ..._key,
+  'Item': '0000${i + 5}',
+  'CodProduto': 10 + i,
+  'CodUnidadeMedida': 'UN',
+  'Quantidade': '3.0000',
+  'CodSeparador': 1,
+  'Situacao': 'QE',
+  'DataSeparacao': '2026-12-12',
+};
+final _cart = ExpeditionCartRouteInternshipConsultationModel.fromJson({
+  ..._key,
+  'Item': '00001',
+  'Origem': 'SE',
+  'CodOrigem': 20,
+  'CodUsuarioInicio': 1,
+  'Situacao': 'SEPARANDO',
+  'DataInicio': '2026-12-12',
+});
+final _selected = SeparationItemConsultationModel.fromJson(_row(1));
 
+class _PagedScans extends Fake implements BasicRepository<SeparationItemModel> {
+  final _Socket socket;
+  _PagedScans(this.socket);
   @override
-  Future<List<ExpeditionCancellationModel>> delete(ExpeditionCancellationModel entity) async {
-    items.removeWhere((e) => e.codEmpresa == entity.codEmpresa && e.codCancelamento == entity.codCancelamento);
-    return [entity];
-  }
-
-  @override
-  Future<List<ExpeditionCancellationModel>> insert(ExpeditionCancellationModel entity) async {
-    final stored = entity.copyWith(codCancelamento: items.length + 1);
-    items.add(stored);
-    return [stored];
-  }
-
-  @override
-  Future<List<ExpeditionCancellationModel>> select(QueryBuilder queryBuilder) async {
-    return List<ExpeditionCancellationModel>.from(items);
-  }
-
-  @override
-  Future<List<ExpeditionCancellationModel>> update(ExpeditionCancellationModel entity) async => [entity];
+  Future<List<SeparationItemModel>> select(QueryBuilder queryBuilder) => SocketRequestHelper.select(
+    baseEvent: 'separacao.item.select',
+    queryBuilder: queryBuilder,
+    fromJson: SeparationItemModel.fromJson,
+    socket: socket,
+  );
 }
 
-class _MemoryCartRepository implements BasicRepository<ExpeditionCartModel> {
-  _MemoryCartRepository(this.item, {this.failFirstUpdate = false});
+class _Socket {
+  final pages = <String>[];
+  final id = 'socket-id';
+  final listeners = <String, Function>{};
+  final writes = <String>[];
+  final contexts = <String>[];
+  Map<String, dynamic> overrides = {};
+  Map<String, dynamic>? response;
+  List<dynamic>? sent;
+  void on(String name, Function fn) {
+    listeners[name] = fn;
+  }
 
-  ExpeditionCartModel? item;
-  final bool failFirstUpdate;
-  int _updates = 0;
+  void off(String name) {
+    listeners.remove(name);
+  }
 
-  @override
-  Future<List<ExpeditionCartModel>> delete(ExpeditionCartModel entity) async => [entity];
-
-  @override
-  Future<List<ExpeditionCartModel>> insert(ExpeditionCartModel entity) async => [entity];
-
-  @override
-  Future<List<ExpeditionCartModel>> select(QueryBuilder queryBuilder) async => [?item];
-
-  @override
-  Future<List<ExpeditionCartModel>> update(ExpeditionCartModel entity) async {
-    _updates++;
-    if (failFirstUpdate && _updates == 1) {
-      throw Exception('Falha simulada na atualização do carrinho');
+  void emit(String name, String raw) {
+    final data = jsonDecode(raw) as Map<String, dynamic>;
+    final reply = listeners[data['ResponseIn']]!;
+    if (name == 'socket-id separacao.item.select') {
+      pages.add(data['Pagination'] as String);
+      reply(
+        jsonEncode({
+          'Data': pages.length == 1
+              ? List.generate(200, (i) => {..._row(1), 'Item': (10000 + i).toString(), 'Situacao': 'SP'})
+              : [_row(1), _row(2)],
+        }),
+      );
+      return;
     }
-    item = entity;
-    return [entity];
+    if (name == 'socket-id separacao.falta.correcao.contexto') {
+      final where = jsonEncode(data['Where']);
+      final i = where.contains('00002') ? 2 : 1;
+      contexts.add(where);
+      reply(
+        jsonEncode({
+          'Data': [
+            {
+              ..._key,
+              'Item': '0000$i',
+              'Revisao': 'a' * 64,
+              'CodProduto': 10 + i,
+              'CodUnidadeMedida': 'UN',
+              'Local': 1,
+              'Demanda': '10.0000',
+              'Fisico': '7.0000',
+              'Falta': '3.0000',
+              'Ocorrencia': '10000000-0000-4000-8000-000000000001',
+              'ItemMarca': '0000${i + 5}',
+              'VersaoQuebra': i == 1 ? _version : '0x0000000000000002',
+              ...overrides,
+            },
+          ],
+        }),
+      );
+    } else {
+      writes.add(name);
+      sent = data['Mutation'] as List;
+      reply(
+        jsonEncode(
+          response ??
+              {
+                'Mutation': name.endsWith('.delete') ? sent : [_receipt],
+              },
+        ),
+      );
+    }
   }
 }
 
-ExpeditionCartRouteInternshipModel _cartRoute() {
-  return ExpeditionCartRouteInternshipModel(
-    codEmpresa: 1,
-    codCarrinhoPercurso: 200,
-    item: '0001',
-    origem: ExpeditionOrigem.separacaoEstoque,
-    codOrigem: 100,
-    codPercursoEstagio: 1,
-    codCarrinho: 300,
-    situacao: ExpeditionSituation.separando,
-    dataInicio: DateTime(2026, 1, 1),
-    horaInicio: '10:00:00',
-    codUsuarioInicio: 1,
-    nomeUsuarioInicio: 'User',
-  );
+class _Physical extends Fake implements DeleteItemSeparationUseCase {}
+
+class _Events extends Fake implements SeparateCartInternshipEventRepository {
+  @override
+  void addListener(dynamic listener) {}
+  @override
+  void removeListener(String listenerId) {}
 }
 
-ExpeditionCartModel _cart() {
-  return ExpeditionCartModel(
-    codEmpresa: 1,
-    codCarrinho: 300,
-    descricao: 'Carrinho Teste',
-    ativo: Situation.ativo,
-    codigoBarras: '123',
-    situacao: ExpeditionCartSituation.emSeparacao,
-  );
+void main() {
+  late _Socket socket;
+  late _Rows<CartStage> stages;
+  late _Rows<SeparationItemModel> scans;
+  late _Rows<SeparateItemModel> lines;
+  late _Guard guard;
+  late CancelCartUseCase cancel;
+  CancelCartUseCase build({bool enabled = true, bool supervisor = false, bool paged = false}) {
+    final session = FakeUserSessionService.defaultLoggedInAppUser();
+    final user = UserSystemModel.fromJson({
+      ...session.userSystemModel!.toMap(),
+      'ExcluiCarrinhoOutroUsuario': supervisor ? 'S' : 'N',
+    });
+    return CancelCartUseCase(
+      stages: stages,
+      scans: paged ? _PagedScans(socket) : scans,
+      lines: lines,
+      users: FakeUserSessionService(session: session.copyWith(userSystemModel: user)),
+      shortages: StockShortageRepository(socket: socket),
+      repository: CartCancellationRepository(socket: socket),
+      guard: guard,
+      shortageEnabled: enabled,
+    );
+  }
+
+  setUp(() {
+    socket = _Socket();
+    stages = _Rows([_cart]);
+    scans = _Rows([
+      for (final i in [1, 2]) SeparationItemModel.fromJson(_row(i)),
+    ]);
+    lines = _Rows([
+      for (final i in [1, 2]) SeparateItemModel.fromJson({..._row(i), 'Item': '0000$i'}),
+    ]);
+    guard = _Guard();
+    cancel = build();
+  });
+
+  test('busca segunda página do Socket antes da confirmação', () async {
+    final request = (await build(paged: true).prepare(_cart)).getOrThrow();
+    expect(socket.pages, ['LIMIT=200&OFFSET=0&PAGE=1', 'LIMIT=200&OFFSET=200&PAGE=2']);
+    expect(request.marks, hasLength(2));
+    expect(socket.writes, isEmpty);
+  });
+
+  test('duas QEs após físicos, um comando com as versões confirmadas', () async {
+    scans.rows.insertAll(
+      0,
+      List.generate(201, (i) => SeparationItemModel.fromJson({..._row(1), 'Item': '${i + 10000}', 'Situacao': 'SP'})),
+    );
+    final request = (await cancel.prepare(_cart)).getOrThrow();
+    expect(request.marks.map((e) => e.total.wireValue), ['3.0000', '3.0000']);
+    socket.overrides['VersaoQuebra'] = '0x1111111111111111';
+    expect((await cancel(request)).isSuccess(), isTrue);
+    expect(socket.contexts, hasLength(2));
+    expect(socket.writes, ['socket-id separacao.carrinho.cancelar']);
+    expect(socket.sent, [
+      {
+        ..._key,
+        'CodUsuario': 1,
+        'Quebras': [
+          {'ItemMarca': '00006', 'CodProduto': 11, 'VersaoQuebra': _version},
+          {'ItemMarca': '00007', 'CodProduto': 12, 'VersaoQuebra': '0x0000000000000002'},
+        ],
+      },
+    ]);
+  });
+  test('resposta perdida após commit confere auditoria do estágio sem repetir', () async {
+    final request = (await cancel.prepare(_cart)).getOrThrow();
+    socket.response = {'Error': 'Resposta perdida'};
+    expect((await cancel(request)).isError(), isTrue);
+    stages.rows[0] = CartStage.fromJson({..._cart.toJson(), 'Situacao': 'CANCELADA', 'CodUsuarioFinalizacao': 1});
+    scans.rows.clear();
+    final audit = _Rows([
+      ExpeditionCancellationModel.fromJson({
+        'CodEmpresa': 1,
+        'CodCancelamento': 1,
+        'Origem': 'CP',
+        'CodOrigem': 6,
+        'ItemOrigem': '00001',
+        'CodUsuarioCancelamento': 1,
+        'CodMotivoCancelamento': 1,
+      }),
+    ]);
+    final carts = _Rows([
+      ExpeditionCartModel.fromJson({..._key, 'Situacao': 'EM SEPARACAO'}),
+    ]);
+    final review = CartCancellationReview(cancel, audit, carts);
+    expect(await review.check(request, confirmed: false), contains('Não repita'));
+    audit.rows.clear();
+    await expectLater(review.check(request, confirmed: false), throwsA(isA<AppFailure>()));
+    expect((await cancel(request)).isError(), isTrue);
+    expect(socket.writes, hasLength(1));
+  });
+  test('lista vazia com falta desligada funciona sem consultar falta', () async {
+    scans.rows.clear();
+    cancel = build(enabled: false);
+    expect((await cancel((await cancel.prepare(_cart)).getOrThrow())).isSuccess(), isTrue);
+    expect(socket.contexts, isEmpty);
+    expect(socket.sent, [
+      {..._key, 'CodUsuario': 1, 'Quebras': []},
+    ]);
+  });
+  test('QE posterior à confirmação vazia gera conflito sem repetir', () async {
+    scans.rows.clear();
+    final request = (await cancel.prepare(_cart)).getOrThrow();
+    scans.rows.add(SeparationItemModel.fromJson(_row(1)));
+    socket.response = {'Error': '[50092] Conjunto alterado'};
+    expect(AppFailure.forUser((await cancel(request)).exceptionOrNull()), contains('50092'));
+    expect((await cancel(request)).isError(), isTrue);
+    expect(socket.sent!.single['Quebras'], isEmpty);
+    expect(socket.writes, hasLength(1));
+  });
+  test('lixeira consulta linha solicitada, apaga só a marca com versão original', () async {
+    final request = (await cancel.prepare(_cart, selected: _selected)).getOrThrow();
+    expect(socket.contexts.single, contains('00001'));
+    expect((await cancel(request)).isSuccess(), isTrue);
+    expect(socket.writes, ['socket-id separacao.item.delete']);
+    expect(socket.sent!.single['Item'], '00006');
+    expect(socket.sent!.single['VersaoQuebra'], _version);
+  });
+  for (final invalid in <Map<String, dynamic>>[
+    {'VersaoQuebra': null},
+    {'VersaoQuebra': '0x1234'},
+    {'VersaoQuebra': '0x000000000000000Z'},
+    {'CodEmpresa': 2},
+    {'CodSepararEstoque': 21},
+    {'ItemMarca': '00008'},
+    {'CodProduto': 15},
+    {'CodUnidadeMedida': 'CX'},
+    {'Falta': '2.0000'},
+    {'CodCarrinho': 9},
+    {'CodCarrinhoPercurso': 9},
+    {'ItemCarrinhoPercurso': '00009'},
+  ]) {
+    test('bloqueia divergência $invalid', () async {
+      socket.overrides = invalid;
+      expect((await cancel.prepare(_cart, selected: _selected)).isError(), isTrue);
+      expect(socket.writes, isEmpty);
+    });
+  }
+  test('supervisor não cancela falta alheia e recurso desligado bloqueia QE', () async {
+    expect((await build(enabled: false).prepare(_cart)).isError(), isTrue);
+    scans.rows[1] = scans.rows[1].copyWith(codSeparador: 2);
+    expect((await build(supervisor: true).prepare(_cart)).isError(), isTrue);
+    expect(socket.writes, isEmpty);
+  });
+  test('bloqueia estágio fechado, vínculo ambíguo e pendência', () async {
+    stages.rows.clear();
+    stages.rows.add(CartStage.fromJson({..._cart.toJson(), 'Situacao': 'SEPARADO'}));
+    expect((await cancel.prepare(_cart)).isError(), isTrue);
+    stages.rows[0] = _cart;
+    lines.rows.add(lines.rows.first);
+    expect((await cancel.prepare(_cart)).isError(), isTrue);
+    lines.rows.removeLast();
+    guard.pending = true;
+    expect((await cancel.prepare(_cart)).isError(), isTrue);
+    expect(socket.writes, isEmpty);
+  });
+  for (final rows in [
+    [],
+    [_receipt, _receipt],
+    [
+      {..._receipt, 'CodCarrinho': 99},
+    ],
+    [
+      {..._receipt, 'Situacao': 'SEPARANDO'},
+    ],
+  ]) {
+    test('recibo inválido sem fallback $rows', () async {
+      socket.response = {'Mutation': rows};
+      expect((await cancel((await cancel.prepare(_cart)).getOrThrow())).isError(), isTrue);
+      expect(socket.writes, hasLength(1));
+    });
+  }
+  for (final fail in [false, true]) {
+    test('lixeira relê após erro e mantém aviso, falha de leitura=$fail', () async {
+      final items = _Rows([_selected]);
+      final vm = SeparatedProductsViewModel.withDependencies(items, _Physical(), _Events(), cancel);
+      addTearDown(vm.dispose);
+      await vm.loadSeparatedProducts(_cart);
+      socket.response = {'Error': fail ? '[50092] Versão mudou' : 'Resposta perdida'};
+      final ok = await vm.deleteItem(
+        _selected,
+        confirmMark: (mark) async {
+          items.rows.clear();
+          items.fail = fail;
+          return true;
+        },
+      );
+      expect(ok, isFalse);
+      expect(vm.errorMessage, contains(fail ? '50092' : 'Resposta perdida'));
+      if (fail) {
+        expect(vm.errorMessage, contains('Sem rede'));
+      } else {
+        expect(vm.items, isEmpty);
+      }
+      expect(socket.writes, hasLength(1));
+    });
+  }
 }
