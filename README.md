@@ -5,6 +5,7 @@ ou teclado e acompanhar o andamento dos carrinhos. A versão do aplicativo
 fica em [pubspec.yaml](pubspec.yaml).
 
 - [Documentação técnica e operacional](docs/README.md)
+- [O que conferir se o carrinho não salvar](docs/separacao/auto-save-implementation.md#falha-ao-salvar)
 - [Próxima Separação](docs/proxima_separacao/regras_negocio_e_implementacao.md) e [picking](docs/separacao/README.md)
 - [Roteiro de teste de falta de estoque](docs/separacao/falta-estoque-teste-manual.md)
 - [Integração HTTP e Socket.IO](docs/socket.md)
@@ -21,10 +22,19 @@ A restrição `environment.sdk: ^3.9.0` define o limite inferior da linguagem
 Dart. Para reproduzir a resolução das dependências, use o Flutter dos dois
 jobs do [CI](.github/workflows/ci.yml) e o [lockfile](pubspec.lock) versionado.
 
+**Antes de distribuir esta revisão**, confirme que o servidor implementa
+[o salvamento transacional](docs/socket.md#salvamento-transacional).
+A versão 1.1.40 original não contém esse evento.
+
 **Compatibilidade para cancelamento integral:** o coletor requer o servidor
 1.1.40 ou posterior compatível, mesmo em carrinhos sem faltas. Verifique
 [o contrato e as migrações](docs/socket.md#cancelamento-no-servidor-1140)
 antes de distribuir uma nova versão.
+
+O registro e a correção de faltas ficam desativados no APK de release padrão.
+Para homologar essas operações, use uma compilação de depuração ou siga o
+[roteiro de teste](docs/separacao/falta-estoque-teste-manual.md#preparação)
+com `--dart-define=FALTA_ESTOQUE_TESTE=true`.
 
 <a id="configuracao"></a>
 

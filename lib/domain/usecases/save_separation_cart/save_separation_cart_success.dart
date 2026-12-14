@@ -1,8 +1,8 @@
 import 'package:data7_expedicao/domain/models/expedition_cart_route_internship_model.dart';
 
 class SaveSeparationCartSuccess {
-  final DateTime dataFinalizacao;
-  final String horaFinalizacao;
+  final DateTime? dataFinalizacao;
+  final String? horaFinalizacao;
   final int codUsuarioFinalizacao;
   final String nomeUsuarioFinalizacao;
   final ExpeditionCartRouteInternshipModel cart;
@@ -17,8 +17,11 @@ class SaveSeparationCartSuccess {
 
   String get message => 'Carrinho finalizado com sucesso!';
 
-  String? get details =>
-      'Finalizado por $nomeUsuarioFinalizacao em ${_formatDate(dataFinalizacao)} às $horaFinalizacao';
+  String? get details {
+    final date = dataFinalizacao;
+    if (date == null || horaFinalizacao == null) return null;
+    return 'Finalizado por $nomeUsuarioFinalizacao em ${_formatDate(date)} às $horaFinalizacao';
+  }
 
   String _formatDate(DateTime date) {
     return '${date.day.toString().padLeft(2, '0')}/'

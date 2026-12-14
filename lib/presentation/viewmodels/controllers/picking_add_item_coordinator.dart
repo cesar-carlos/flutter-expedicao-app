@@ -23,6 +23,9 @@ import 'package:data7_expedicao/presentation/viewmodels/controllers/picking_pend
 /// idêntico ao anterior — esta classe apenas recebe os colaboradores via
 /// callbacks/dependências injetadas.
 class PickingAddItemCoordinator {
+  final _tails = <(int, int, String), Future<void>>{};
+  final bool Function() _requiresReload;
+  final void Function(AddItemSeparationParams) _onConflict;
   final AddItemSeparationUseCase _addItemSeparationUseCase;
   final PickingStateManager _stateManager;
   final PickingPendingOperationsTracker _pendingOperations;
@@ -32,6 +35,8 @@ class PickingAddItemCoordinator {
   final void Function(String itemId, String errorMessage) _notifyOperationError;
 
   PickingAddItemCoordinator({
+    required bool Function() requiresReload,
+    required void Function(AddItemSeparationParams) onConflict,
     required AddItemSeparationUseCase addItemSeparationUseCase,
     required PickingStateManager stateManager,
     required PickingPendingOperationsTracker pendingOperations,
@@ -39,7 +44,9 @@ class PickingAddItemCoordinator {
     required void Function() notifyListeners,
     required void Function() scheduleQueuedResync,
     required void Function(String itemId, String errorMessage) notifyOperationError,
-  }) : _addItemSeparationUseCase = addItemSeparationUseCase,
+  }) : _requiresReload = requiresReload,
+       _onConflict = onConflict,
+       _addItemSeparationUseCase = addItemSeparationUseCase,
        _stateManager = stateManager,
        _pendingOperations = pendingOperations,
        _isDisposed = isDisposed,
@@ -56,9 +63,32 @@ class PickingAddItemCoordinator {
     int quantity,
     DateTime timestamp,
   ) async {
-    final operation = _performAddItemOperation(params, userSystem, itemId, quantity, timestamp);
+    final key = (params.codEmpresa, params.codSepararEstoque, params.itemSepararEstoque);
+    final previous = _tails[key];
+    Future<void> run() async {
+      if (previous != null) await previous;
+      if (_isDisposed()) return;
+      if (_requiresReload()) {
+        _handleAddItemFailure(
+          itemId,
+          quantity,
+          timestamp,
+          BusinessFailure(message: 'Leitura pendente interrompida. Reabra o carrinho.'),
+        );
+        return;
+      }
+      await _performAddItemOperation(params, userSystem, itemId, quantity, timestamp);
+    }
+
+    final operation = run();
+    _tails[key] = operation;
     _pendingOperations.track(itemId, operation);
-    await operation;
+    try {
+      await operation;
+    } finally {
+      if (identical(_tails[key], operation)) _tails.remove(key);
+      if (!_isDisposed()) _scheduleQueuedResync();
+    }
   }
 
   Future<void> _performAddItemOperation(
@@ -95,6 +125,9 @@ class PickingAddItemCoordinator {
           );
         },
         (failure) async {
+          if (!_isDisposed() && failure is AppFailure && const {'50092', 'SCAN_UNCONFIRMED'}.contains(failure.code)) {
+            _onConflict(params);
+          }
           _handleAddItemFailure(itemId, quantity, timestamp, failure);
         },
       );

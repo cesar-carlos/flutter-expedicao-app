@@ -209,7 +209,10 @@ class AddCartViewModel extends ChangeNotifier {
       );
 
       if (cartRoutes.isNotEmpty) {
-        return Success(cartRoutes.first);
+        if (cartRoutes.length != 1) {
+          return Failure(DataFailure(message: 'Mais de um percurso aberto. Confira a separação.'));
+        }
+        return Success(cartRoutes.single);
       }
 
       return Failure(DataFailure.notFound('Percurso de carrinho'));

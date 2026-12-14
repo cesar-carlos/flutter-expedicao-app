@@ -1,3 +1,4 @@
+import 'package:data7_expedicao/domain/models/separate_progress_consultation_model.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 import 'package:data7_expedicao/domain/models/expedition_cart_consultation_model.dart';
@@ -116,6 +117,7 @@ void main() {
       consultationRepo = _MemoryCartConsultationRepository(carts: scanned != null ? [scanned] : []);
       internshipRepo = _MemoryInternshipRepository(items: internships ?? [internshipSeparacao()]);
       useCase = AddCartUseCase(
+        progress: _Progress(),
         cartRepository: cartRepo,
         cartRouteRepository: cartRouteRepo,
         cartRouteInternshipRepository: cartRouteInternshipRepo,
@@ -161,6 +163,7 @@ void main() {
       consultationRepo = _MemoryCartConsultationRepository(carts: []);
       internshipRepo = _MemoryInternshipRepository(items: [internshipSeparacao()]);
       useCase = AddCartUseCase(
+        progress: _Progress(),
         cartRepository: cartRepo,
         cartRouteRepository: cartRouteRepo,
         cartRouteInternshipRepository: cartRouteInternshipRepo,
@@ -267,7 +270,7 @@ void main() {
       expect((result.exceptionOrNull() as AddCartFailure).code, equals('ROUTE_NOT_FOUND'));
     });
 
-    test('usa codCarrinhoPercurso informado sem consultar rota separacaoEstoque', () async {
+    test('should reject a cached route when no active route exists', () async {
       resetDeps(scanned: liberadoCart());
       cartRouteRepo.items.clear();
 
@@ -282,11 +285,18 @@ void main() {
         ),
       );
 
-      expect(result.isSuccess(), isTrue);
-      expect(result.getOrNull()?.codCarrinhoPercurso, equals(777));
-      expect(cartRepo.lastUpdated?.situacao, equals(ExpeditionCartSituation.emSeparacao));
+      expect(result.isError(), isTrue);
+      expect(cartRepo.lastUpdated, isNull);
     });
-
+    test('should refuse duplicate open routes before reserving', () async {
+      resetDeps(scanned: liberadoCart());
+      cartRouteRepo.items.add(cartRouteRepo.items.single);
+      final result = await useCase(
+        AddCartParams(codEmpresa: 1, origem: ExpeditionOrigem.separacaoEstoque, codOrigem: 100, codCarrinho: 10),
+      );
+      expect(result.isError(), isTrue);
+      expect(cartRepo.lastUpdated, isNull);
+    });
     test('fluxo compraMercadoria resolve rota por internship repository', () async {
       final cart = liberadoCart();
       final routeItem = ExpeditionCartRouteInternshipModel(
@@ -362,7 +372,7 @@ void main() {
       expect(cartRepo.lastUpdated?.situacao, equals(ExpeditionCartSituation.emSeparacao));
     });
 
-    test('rollback para liberado quando insert do internship falha apos update', () async {
+    test('should keep cart reserved when stage insertion fails', () async {
       final cart = liberadoCart();
       resetDeps(scanned: cart);
       cartRouteInternshipRepo.failInsert = true;
@@ -379,7 +389,7 @@ void main() {
 
       expect(result.isError(), isTrue);
       expect((result.exceptionOrNull() as AddCartFailure).code, equals('REPOSITORY_ERROR'));
-      expect(cartRepo.lastUpdated?.situacao, equals(ExpeditionCartSituation.liberado));
+      expect(cartRepo.lastUpdated?.situacao, equals(ExpeditionCartSituation.emSeparacao));
     });
   });
 }
@@ -590,8 +600,8 @@ bool _matchesCartRoute(ExpeditionCartRouteModel r, QueryBuilder qb) {
       ok = ok && r.codOrigem == p.value;
     } else if (p.key == 'Origem' && p.operator == '=') {
       ok = ok && r.origem.code == p.value;
-    } else if (p.key == 'Situacao' && p.operator == '!=') {
-      ok = ok && r.situacao.code != p.value;
+    } else if (p.key == 'Situacao' && p.operator == '=') {
+      ok = ok && r.situacao.code == p.value;
     }
   }
   return ok;
@@ -618,4 +628,18 @@ bool _matchesInternship(ExpeditionInternshipModel m, QueryBuilder qb) {
     }
   }
   return true;
+}
+
+class _Progress implements BasicConsultationRepository<SeparateProgressConsultationModel> {
+  @override
+  Future<List<SeparateProgressConsultationModel>> selectConsultation(QueryBuilder queryBuilder) async => [
+    const SeparateProgressConsultationModel(
+      codEmpresa: 1,
+      codSepararEstoque: 100,
+      origem: ExpeditionOrigem.separacaoEstoque,
+      codOrigem: 100,
+      situacao: ExpeditionSituation.separando,
+      processoSeparacao: ExpeditionSituation.separando,
+    ),
+  ];
 }

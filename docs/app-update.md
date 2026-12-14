@@ -1,12 +1,11 @@
-# Atualizacao automatica
+# Atualização do coletor pelo GitHub
 
-Em build de release, o app consulta o ultimo release do GitHub, oferece
-o APK e abre o instalador do Android. Publicar a versao segue
-[o processo de release](release/RELEASE_PROCESS.md).
+O coletor consulta a versão publicada, oferece o download do APK e abre
+o instalador do Android. O operador confirma a instalação.
 
 ## Ambiente
 
-No `.env` da raiz:
+Na raiz do projeto, configure o destino das consultas no `.env`.
 
 ```env
 GITHUB_OWNER=organizacao-ou-usuario
@@ -14,28 +13,36 @@ GITHUB_REPO=nome-do-repositorio
 GITHUB_TOKEN=
 ```
 
-`GITHUB_TOKEN` so e necessario em repositorio privado. O app carrega o
-`.env` na inicializacao. Se o arquivo faltar, a verificacao informa que
-`GITHUB_OWNER` ou `GITHUB_REPO` nao estao configurados e o restante do
-app continua.
+**Antes de gerar o APK**, revise tanto `.env` quanto `integration_test/.env`.
+O [pubspec.yaml](../pubspec.yaml) inclui ambos como recursos do aplicativo.
+Mantenha os arquivos presentes e sem credenciais privadas na distribuição.
+O [repositório de atualização](../lib/data/repositories/app_update_repository_impl.dart)
+lê `GITHUB_TOKEN` do ambiente. Se o acesso ao release exigir autenticação,
+a consulta sem credenciais pode falhar. Nesse caso, valide o canal de
+distribuição antes de liberar a versão para os coletores.
 
-A tag do release precisa ser `vX.Y.Z+B`, igual ao `version` do
-`pubspec.yaml`, com um `.apk` anexado e o release publicado.
+## Como verificar a atualização
 
-## Comportamento
+| Quando | Comportamento |
+| --- | --- |
+| [Abertura do app](../lib/main.dart) | Apenas em release, o app aguarda cerca de dois segundos e verifica se já pode consultar novamente. Sem proprietário ou repositório configurado, pula a consulta. |
+| [Toque na versão no menu lateral](../lib/ui/widgets/app_drawer/app_drawer.dart) | Força a consulta mesmo dentro do intervalo de uma hora. Se faltar configuração, informa o problema ao operador. |
 
-- A verificacao automatica roda so em release, cerca de 2 segundos
-  depois da abertura.
-- O resultado fica em cache por 1 hora. Tocar na versao no drawer
-  ignora o cache.
-- Falha de rede na verificacao automatica nao bloqueia o app. Na
-  verificacao manual, o erro aparece para o usuario.
-- O Android precisa da permissao `REQUEST_INSTALL_PACKAGES`, ja
-  declarada no manifesto. A instalacao pede confirmacao do usuario.
+O [controle de atualização](../lib/presentation/viewmodels/app_update_viewmodel.dart)
+evita consultas simultâneas. O intervalo de uma hora conta a partir de uma
+verificação bem-sucedida, inclusive quando não há versão nova. Para investigar
+uma falha de rede silenciosa na abertura, faça a verificação manual.
 
-## Quando a atualizacao nao aparece
+## Como testar uma publicação
 
-- A versao publicada nao e maior que a do app instalado.
-- O app esta em debug.
-- O release esta como rascunho, ou o APK nao foi anexado.
-- `GITHUB_OWNER` ou `GITHUB_REPO` nao batem com o repositorio.
+1. Siga o [processo de release](release/RELEASE_PROCESS.md). Confira se a
+   tag `vX.Y.Z+B` corresponde à versão do novo APK em `pubspec.yaml`.
+2. Confirme que o release saiu do rascunho e tem um arquivo `.apk` anexado.
+   Um pacote `.aab` sozinho não atende ao instalador do coletor.
+3. Em um Android com uma versão anterior, toque na versão no menu lateral.
+   Se não houver oferta, confira o repositório configurado e compare a
+   [versão e o número do build](../lib/domain/models/app_version.dart).
+4. Baixe o APK e confirme a instalação. Se o Android bloquear a abertura,
+   confira a autorização para instalar apps dessa origem. A permissão
+   `REQUEST_INSTALL_PACKAGES` consta no [manifesto](../android/app/src/main/AndroidManifest.xml).
+5. Reabra o aplicativo e confira a versão instalada no menu lateral.

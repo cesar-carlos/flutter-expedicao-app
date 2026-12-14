@@ -110,7 +110,7 @@ void main() {
       expect(result.exceptionOrNull(), isA<DataFailure>());
     });
 
-    test('consulta de percurso ativo exclui situacao CANCELADA', () async {
+    test('consulta de percurso ativo exige EM SEPARACAO', () async {
       final cartRepo = _MemCartRoute([_cart()]);
       final uc = SaveSeparationUseCase(
         separateProgressRepository: _MemProgress([_progress()]),
@@ -121,10 +121,10 @@ void main() {
       await uc.call(const SaveSeparationParams(codEmpresa: 1, codSepararEstoque: 100));
 
       final situacaoFilter = cartRepo.lastQuery?.params.where(
-        (param) => param.key == 'Situacao' && param.operator == '!=',
+        (param) => param.key == 'Situacao' && param.operator == '=',
       );
       expect(situacaoFilter, isNotNull);
-      expect(situacaoFilter!.single.value, equals('CANCELADA'));
+      expect(situacaoFilter!.single.value, equals('EM SEPARACAO'));
     });
 
     test('persiste SEPARADO na separacao e no percurso quando dados ok', () async {

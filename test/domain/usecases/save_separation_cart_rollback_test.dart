@@ -1,3 +1,8 @@
+import 'dart:convert';
+import 'package:data7_expedicao/data/repositories/cart_save_repository.dart';
+import 'dart:async';
+import 'package:data7_expedicao/domain/repositories/i_cart_save_repository.dart';
+import 'package:data7_expedicao/core/results/index.dart';
 import 'package:fake_async/fake_async.dart';
 import 'package:flutter_test/flutter_test.dart';
 
@@ -9,7 +14,6 @@ import 'package:data7_expedicao/domain/models/separate_item_consultation_model.d
 import 'package:data7_expedicao/domain/models/separate_item_unidade_medida_consultation_model.dart';
 import 'package:data7_expedicao/domain/models/separate_progress_consultation_model.dart';
 import 'package:data7_expedicao/domain/models/separation_item_consultation_model.dart';
-import 'package:data7_expedicao/domain/models/separation_item_model.dart';
 import 'package:data7_expedicao/domain/models/situation/expedition_cart_situation_model.dart';
 import 'package:data7_expedicao/domain/models/situation/expedition_item_situation_model.dart';
 import 'package:data7_expedicao/domain/models/situation/expedition_situation_model.dart';
@@ -23,54 +27,146 @@ import 'package:data7_expedicao/domain/usecases/save_separation_cart/save_separa
 
 import '../../support/fake_user_session_service.dart';
 
-void main() {
-  group('SaveSeparationCartUseCase rollback', () {
-    test('should save a shortage-only cart without converting QE to physical', () async {
-      final marks = _InMemorySeparationItemModelRepository(
-        items: [_buildSeparationItemModel().copyWith(situacao: ExpeditionItemSituation.quebraEstoque)],
-      );
-      final useCase = SaveSeparationCartUseCase(
-        cartRouteInternshipRepository: _InMemoryCartRouteRepository(item: _buildCartRoute()),
-        separationItemConsultationRepository: _FakeSeparationItemConsultationRepository(
-          items: [_buildSeparationItemConsultation().copyWith(situacao: ExpeditionItemSituation.quebraEstoque)],
-        ),
-        separateItemRepository: _FakeSeparateItemConsultationRepository(items: [_buildSeparateItem()]),
-        separateProgressRepository: _FakeProgressRepository(
-          item: const SeparateProgressConsultationModel(
-            codEmpresa: 1,
-            codSepararEstoque: 100,
-            origem: ExpeditionOrigem.separacaoEstoque,
-            codOrigem: 100,
-            situacao: ExpeditionSituation.separando,
-            processoSeparacao: ExpeditionSituation.separando,
-          ),
-        ),
-        separationItemModelRepository: marks,
-        cartRepository: _InMemoryCartRepository(item: _buildCart()),
-        userSessionService: FakeUserSessionService(),
-      );
-      final result = await useCase(
-        const SaveSeparationCartParams(
-          codEmpresa: 1,
-          codCarrinhoPercurso: 200,
-          itemCarrinhoPercurso: '0001',
-          codSepararEstoque: 100,
-        ),
-      );
-      expect(result.isSuccess(), isTrue);
-      expect(marks.items.single.situacao, ExpeditionItemSituation.quebraEstoque);
-    });
+class _Save implements ICartSaveRepository {
+  int calls = 0;
+  List<SeparationItemConsultationModel> sent = [];
+  void Function(int)? onSave;
+  @override
+  Future<void> save(
+    ExpeditionCartRouteInternshipModel stage,
+    int operatorId,
+    List<SeparationItemConsultationModel> items,
+  ) async {
+    calls++;
+    sent = items;
+    onSave?.call(operatorId);
+  }
+}
 
-    test('should reject physical plus shortage excess before finalizing a cart', () async {
-      final marks = _InMemorySeparationItemModelRepository(
-        items: [_buildSeparationItemModel().copyWith(situacao: ExpeditionItemSituation.quebraEstoque)],
+class _Socket {
+  String id = 'socket-id';
+  final listeners = <String, Function>{};
+  Map<String, dynamic> response;
+  Map<String, dynamic>? sent;
+  String? event;
+  _Socket(this.response);
+  void on(String event, Function callback) {
+    listeners[event] = callback;
+  }
+
+  void off(String event) {
+    listeners.remove(event);
+  }
+
+  void emit(String event, String payload) {
+    this.event = event;
+    sent = jsonDecode(payload) as Map<String, dynamic>;
+    listeners[sent!['ResponseIn']]!(jsonEncode(response));
+  }
+}
+
+void main() {
+  for (final valid in [true, false]) {
+    test('should validate transactional save receipt when valid=$valid', () async {
+      final socket = _Socket({
+        'Mutation': [
+          {
+            'CodEmpresa': 1,
+            'CodSepararEstoque': 100,
+            'CodCarrinho': valid ? 300 : 301,
+            'CodCarrinhoPercurso': 200,
+            'ItemCarrinhoPercurso': '00001',
+            'Situacao': 'SEPARADO',
+          },
+        ],
+      });
+      final request = CartSaveRepository(
+        socket: socket,
+      ).save(_buildCartRoute(), 7, [_buildSeparationItemConsultation()]);
+      if (valid) {
+        await request;
+      } else {
+        await expectLater(request, throwsA(isA<DataFailure>()));
+      }
+      expect(socket.event, 'socket-id separacao.carrinho.salvar');
+      expect(socket.sent!['Mutation'], [
+        {
+          'CodEmpresa': 1,
+          'CodSepararEstoque': 100,
+          'CodCarrinho': 300,
+          'CodCarrinhoPercurso': 200,
+          'ItemCarrinhoPercurso': '00001',
+          'CodUsuario': 7,
+          'Itens': [
+            {'Item': '00002', 'CodProduto': 10, 'Situacao': 'SP', 'Quantidade': '2.0000'},
+          ],
+        },
+      ]);
+      expect(socket.listeners, isEmpty);
+    });
+  }
+
+  group('SaveSeparationCartUseCase', () {
+    const params = SaveSeparationCartParams(
+      codCarrinho: 300,
+      codEmpresa: 1,
+      codCarrinhoPercurso: 200,
+      itemCarrinhoPercurso: '00001',
+      codSepararEstoque: 100,
+    );
+    late _Save save;
+    late _InMemoryCartRouteRepository stages;
+    late List<SeparationItemConsultationModel> items;
+    setUp(() {
+      save = _Save();
+      stages = _InMemoryCartRouteRepository(item: _buildCartRoute());
+      items = [_buildSeparationItemConsultation()];
+    });
+    SaveSeparationCartUseCase build({BasicConsultationRepository<SeparateItemConsultationModel>? demand}) =>
+        SaveSeparationCartUseCase(
+          repository: save,
+          cartRouteInternshipRepository: stages,
+          separationItemConsultationRepository: _FakeSeparationItemConsultationRepository(items: items),
+          separateItemRepository: demand ?? _FakeSeparateItemConsultationRepository(items: [_buildSeparateItem()]),
+          separateProgressRepository: _FakeProgressRepository(
+            item: const SeparateProgressConsultationModel(
+              codEmpresa: 1,
+              codSepararEstoque: 100,
+              origem: ExpeditionOrigem.separacaoEstoque,
+              codOrigem: 100,
+              situacao: ExpeditionSituation.separando,
+              processoSeparacao: ExpeditionSituation.separando,
+            ),
+          ),
+
+          cartRepository: _InMemoryCartRepository(item: _buildCart()),
+          userSessionService: FakeUserSessionService(),
+        );
+    test('should preserve QE when saving a shortage-only cart', () async {
+      items[0] = items.first.copyWith(situacao: ExpeditionItemSituation.quebraEstoque);
+      expect((await build()(params)).isSuccess(), isTrue);
+      expect(save.sent.single.situacao, ExpeditionItemSituation.quebraEstoque);
+      expect(save.calls, 1);
+    });
+    test('should send FN and SP without cancelled items or floating point excess', () async {
+      items[0] = items.single.copyWith(quantidade: 0.1);
+      items.add(items.first.copyWith(item: '00003', quantidade: 0.2, situacao: ExpeditionItemSituation.finalizado));
+      items.add(items.first.copyWith(item: '00004', situacao: ExpeditionItemSituation.cancelado));
+      final demand = _FakeSeparateItemConsultationRepository(
+        items: [
+          SeparateItemConsultationModel.fromJson({
+            ..._buildSeparateItem().toJson(),
+            'Quantidade': '0.3000',
+            'QuantidadeSeparacao': '0.3000',
+          }),
+        ],
       );
-      final useCase = SaveSeparationCartUseCase(
-        cartRouteInternshipRepository: _InMemoryCartRouteRepository(item: _buildCartRoute()),
-        separationItemConsultationRepository: _FakeSeparationItemConsultationRepository(
-          items: [_buildSeparationItemConsultation().copyWith(situacao: ExpeditionItemSituation.quebraEstoque)],
-        ),
-        separateItemRepository: _FakeSeparateItemConsultationRepository(
+      expect((await build(demand: demand)(params)).isSuccess(), isTrue);
+      expect(save.sent.map((r) => r.situacao.code), ['SP', 'FN']);
+    });
+    test('should reject excess before sending', () async {
+      final result = await build(
+        demand: _FakeSeparateItemConsultationRepository(
           items: [
             SeparateItemConsultationModel.fromJson({
               ..._buildSeparateItem().toJson(),
@@ -80,194 +176,80 @@ void main() {
             }),
           ],
         ),
-        separateProgressRepository: _FakeProgressRepository(
-          item: const SeparateProgressConsultationModel(
-            codEmpresa: 1,
-            codSepararEstoque: 100,
-            origem: ExpeditionOrigem.separacaoEstoque,
-            codOrigem: 100,
-            situacao: ExpeditionSituation.separando,
-            processoSeparacao: ExpeditionSituation.separando,
-          ),
-        ),
-        separationItemModelRepository: marks,
-        cartRepository: _InMemoryCartRepository(item: _buildCart()),
-        userSessionService: FakeUserSessionService(),
-      );
-      final result = await useCase(
-        const SaveSeparationCartParams(
-          codEmpresa: 1,
-          codCarrinhoPercurso: 200,
-          itemCarrinhoPercurso: '0001',
-          codSepararEstoque: 100,
-        ),
-      );
-      expect(result.isError(), isTrue);
+      )(params);
       expect(result.exceptionOrNull().toString(), contains('Separado mais falta'));
-      expect(marks.items.single.situacao, ExpeditionItemSituation.quebraEstoque);
+      expect(save.calls, 0);
     });
-
-    test('deve restaurar itens e percurso quando update do carrinho falha', () async {
-      final cartRouteRepository = _InMemoryCartRouteRepository(item: _buildCartRoute());
-      final separationItemConsultationRepository = _FakeSeparationItemConsultationRepository(
-        items: [_buildSeparationItemConsultation()],
-      );
-      final separateItemConsultationRepository = _FakeSeparateItemConsultationRepository(items: [_buildSeparateItem()]);
-      final progressRepository = _FakeProgressRepository(
-        item: const SeparateProgressConsultationModel(
-          codEmpresa: 1,
-          codSepararEstoque: 100,
-          origem: ExpeditionOrigem.separacaoEstoque,
-          codOrigem: 100,
-          situacao: ExpeditionSituation.separando,
-          processoSeparacao: ExpeditionSituation.separando,
-        ),
-      );
-      final separationItemModelRepository = _InMemorySeparationItemModelRepository(
-        items: [_buildSeparationItemModel()],
-      );
-      final cartRepository = _InMemoryCartRepository(item: _buildCart(), failOnFirstUpdate: true);
-      final userSessionService = FakeUserSessionService();
-
-      final useCase = SaveSeparationCartUseCase(
-        cartRouteInternshipRepository: cartRouteRepository,
-        separationItemConsultationRepository: separationItemConsultationRepository,
-        separateItemRepository: separateItemConsultationRepository,
-        separateProgressRepository: progressRepository,
-        separationItemModelRepository: separationItemModelRepository,
-        cartRepository: cartRepository,
-        userSessionService: userSessionService,
-      );
-
-      final result = await useCase.call(
-        const SaveSeparationCartParams(
-          codEmpresa: 1,
-          codCarrinhoPercurso: 200,
-          itemCarrinhoPercurso: '0001',
-          codSepararEstoque: 100,
-        ),
-      );
-
-      expect(result.isError(), isTrue);
-      expect(cartRouteRepository.item.situacao, equals(ExpeditionSituation.separando));
-      expect(separationItemModelRepository.items.first.situacao, equals(ExpeditionItemSituation.separado));
+    test('should reject a different cart or duplicated item before sending', () async {
+      stages.item = stages.item.copyWith(codCarrinho: 301);
+      expect((await build()(params)).isError(), isTrue);
+      stages.item = _buildCartRoute();
+      items.add(items.first);
+      expect((await build()(params)).isError(), isTrue);
+      expect(save.calls, 0);
     });
-  });
-
-  group('SaveSeparationCartUseCase timeouts (relógio fake)', () {
-    test('falha quando atualizacao em lote de itens estoura timeout de 10s', () {
-      FakeAsync().run((async) {
-        final cartRouteRepository = _InMemoryCartRouteRepository(item: _buildCartRoute());
-        final separationItemConsultationRepository = _FakeSeparationItemConsultationRepository(
-          items: [_buildSeparationItemConsultation()],
-        );
-        final separateItemConsultationRepository = _FakeSeparateItemConsultationRepository(
-          items: [_buildSeparateItem()],
-        );
-        final progressRepository = _FakeProgressRepository(
-          item: const SeparateProgressConsultationModel(
-            codEmpresa: 1,
-            codSepararEstoque: 100,
-            origem: ExpeditionOrigem.separacaoEstoque,
-            codOrigem: 100,
-            situacao: ExpeditionSituation.separando,
-            processoSeparacao: ExpeditionSituation.separando,
-          ),
-        );
-        final separationItemModelRepository = _SlowSeparationItemModelRepository(items: [_buildSeparationItemModel()]);
-        final cartRepository = _InMemoryCartRepository(item: _buildCart());
-        final userSessionService = FakeUserSessionService();
-
-        final useCase = SaveSeparationCartUseCase(
-          cartRouteInternshipRepository: cartRouteRepository,
-          separationItemConsultationRepository: separationItemConsultationRepository,
-          separateItemRepository: separateItemConsultationRepository,
-          separateProgressRepository: progressRepository,
-          separationItemModelRepository: separationItemModelRepository,
-          cartRepository: cartRepository,
-          userSessionService: userSessionService,
-        );
-
-        SaveSeparationCartFailure? failure;
-
-        useCase
-            .call(
-              const SaveSeparationCartParams(
-                codEmpresa: 1,
-                codCarrinhoPercurso: 200,
-                itemCarrinhoPercurso: '0001',
-                codSepararEstoque: 100,
-              ),
-            )
-            .then((r) {
-              failure = r.exceptionOrNull() as SaveSeparationCartFailure?;
-            });
-
-        async.flushMicrotasks();
-        async.elapse(const Duration(seconds: 11));
-        async.flushMicrotasks();
-
-        expect(failure, isNotNull);
-        expect(failure!.message, 'O servidor não respondeu a tempo. Tente novamente.');
+    for (final code in ['50090', '50091', '50092']) {
+      test('should preserve conflict $code without retrying', () async {
+        save.onSave = (_) => throw DataFailure(message: 'Conflito', code: code);
+        final result = await build()(params);
+        expect((result.exceptionOrNull() as SaveSeparationCartFailure).code, code);
+        expect(save.calls, 1);
       });
+    }
+    test('should not confirm an older stage after a cart was reused on a lower route', () async {
+      save.onSave = (user) {
+        stages.item = stages.item.copyWith(
+          situacao: ExpeditionSituation.separado,
+          codUsuarioFinalizacao: user,
+          nomeUsuarioFinalizacao: 'Teste',
+          dataFinalizacao: DateTime(2026),
+          horaFinalizacao: '10:20:00',
+        );
+        stages.history.add(stages.item.copyWith(codCarrinhoPercurso: 50, horaInicio: '10:30:00'));
+        items[0] = items.single.copyWith(situacao: ExpeditionItemSituation.finalizado);
+        throw TimeoutException('timeout');
+      };
+      final result = await build()(params);
+      expect((result.exceptionOrNull() as SaveSeparationCartFailure).code, 'SAVE_UNCONFIRMED');
+      expect(save.calls, 1);
     });
-
-    test('falha quando consulta de itens separados na validacao estoura timeout de 10s', () {
+    test('should accept only one simultaneous submission for the stage', () async {
+      final useCase = build();
+      final results = await Future.wait([useCase(params), useCase(params)]);
+      expect(results.where((r) => r.isSuccess()), hasLength(1));
+      expect(save.calls, 1);
+    });
+    for (final committed in [true, false]) {
+      test('should verify a lost receipt when committed=$committed', () async {
+        save.onSave = (user) {
+          if (committed) {
+            stages.item = stages.item.copyWith(
+              situacao: ExpeditionSituation.separado,
+              codUsuarioFinalizacao: user,
+              nomeUsuarioFinalizacao: 'Teste',
+              dataFinalizacao: DateTime(2026),
+              horaFinalizacao: '10:20:00',
+            );
+            items[0] = items.single.copyWith(situacao: ExpeditionItemSituation.finalizado);
+          }
+          throw TimeoutException('timeout');
+        };
+        final result = await build()(params);
+        expect(result.isSuccess(), committed);
+        expect(save.calls, 1);
+      });
+    }
+    test('should time out without saving when demand cannot be read', () {
       FakeAsync().run((async) {
-        final cartRouteRepository = _InMemoryCartRouteRepository(item: _buildCartRoute());
-        final separationItemConsultationRepository = _FakeSeparationItemConsultationRepository(
-          items: [_buildSeparationItemConsultation()],
-        );
-        final separateItemConsultationRepository = _HangingSeparateItemConsultationRepository(
-          items: [_buildSeparateItem()],
-        );
-        final progressRepository = _FakeProgressRepository(
-          item: const SeparateProgressConsultationModel(
-            codEmpresa: 1,
-            codSepararEstoque: 100,
-            origem: ExpeditionOrigem.separacaoEstoque,
-            codOrigem: 100,
-            situacao: ExpeditionSituation.separando,
-            processoSeparacao: ExpeditionSituation.separando,
-          ),
-        );
-        final separationItemModelRepository = _InMemorySeparationItemModelRepository(
-          items: [_buildSeparationItemModel()],
-        );
-        final cartRepository = _InMemoryCartRepository(item: _buildCart());
-        final userSessionService = FakeUserSessionService();
-
-        final useCase = SaveSeparationCartUseCase(
-          cartRouteInternshipRepository: cartRouteRepository,
-          separationItemConsultationRepository: separationItemConsultationRepository,
-          separateItemRepository: separateItemConsultationRepository,
-          separateProgressRepository: progressRepository,
-          separationItemModelRepository: separationItemModelRepository,
-          cartRepository: cartRepository,
-          userSessionService: userSessionService,
-        );
-
+        final useCase = build(demand: _HangingSeparateItemConsultationRepository(items: [_buildSeparateItem()]));
         SaveSeparationCartFailure? failure;
-
-        useCase
-            .call(
-              const SaveSeparationCartParams(
-                codEmpresa: 1,
-                codCarrinhoPercurso: 200,
-                itemCarrinhoPercurso: '0001',
-                codSepararEstoque: 100,
-              ),
-            )
-            .then((r) {
-              failure = r.exceptionOrNull() as SaveSeparationCartFailure?;
-            });
-
+        useCase(params).then((r) {
+          failure = r.exceptionOrNull() as SaveSeparationCartFailure?;
+        });
         async.flushMicrotasks();
         async.elapse(const Duration(seconds: 11));
-        async.flushMicrotasks();
-
         expect(failure, isNotNull);
-        expect(failure!.message, 'O servidor não respondeu a tempo. Tente novamente.');
+        expect(save.calls, 0);
       });
     });
   });
@@ -277,6 +259,7 @@ class _InMemoryCartRouteRepository implements BasicRepository<ExpeditionCartRout
   _InMemoryCartRouteRepository({required this.item});
 
   ExpeditionCartRouteInternshipModel item;
+  final history = <ExpeditionCartRouteInternshipModel>[];
 
   @override
   Future<List<ExpeditionCartRouteInternshipModel>> delete(ExpeditionCartRouteInternshipModel entity) async => [entity];
@@ -285,7 +268,7 @@ class _InMemoryCartRouteRepository implements BasicRepository<ExpeditionCartRout
   Future<List<ExpeditionCartRouteInternshipModel>> insert(ExpeditionCartRouteInternshipModel entity) async => [entity];
 
   @override
-  Future<List<ExpeditionCartRouteInternshipModel>> select(QueryBuilder queryBuilder) async => [item];
+  Future<List<ExpeditionCartRouteInternshipModel>> select(QueryBuilder queryBuilder) async => [item, ...history];
 
   @override
   Future<List<ExpeditionCartRouteInternshipModel>> update(ExpeditionCartRouteInternshipModel entity) async {
@@ -295,11 +278,9 @@ class _InMemoryCartRouteRepository implements BasicRepository<ExpeditionCartRout
 }
 
 class _InMemoryCartRepository implements BasicRepository<ExpeditionCartModel> {
-  _InMemoryCartRepository({required this.item, this.failOnFirstUpdate = false});
+  _InMemoryCartRepository({required this.item});
 
   ExpeditionCartModel item;
-  bool failOnFirstUpdate;
-  int updateCount = 0;
 
   @override
   Future<List<ExpeditionCartModel>> delete(ExpeditionCartModel entity) async => [entity];
@@ -312,44 +293,7 @@ class _InMemoryCartRepository implements BasicRepository<ExpeditionCartModel> {
 
   @override
   Future<List<ExpeditionCartModel>> update(ExpeditionCartModel entity) async {
-    updateCount++;
-    if (failOnFirstUpdate && updateCount == 1) {
-      throw Exception('Falha simulada ao atualizar carrinho');
-    }
-    item = entity;
-    return [entity];
-  }
-}
-
-class _SlowSeparationItemModelRepository implements BasicRepository<SeparationItemModel> {
-  _SlowSeparationItemModelRepository({required this.items});
-
-  final List<SeparationItemModel> items;
-
-  @override
-  Future<List<SeparationItemModel>> delete(SeparationItemModel entity) async {
-    items.removeWhere((e) => e.item == entity.item);
-    return [entity];
-  }
-
-  @override
-  Future<List<SeparationItemModel>> insert(SeparationItemModel entity) async {
-    items.add(entity);
-    return [entity];
-  }
-
-  @override
-  Future<List<SeparationItemModel>> select(QueryBuilder queryBuilder) async {
-    return List<SeparationItemModel>.from(items);
-  }
-
-  @override
-  Future<List<SeparationItemModel>> update(SeparationItemModel entity) async {
-    await Future<void>.delayed(const Duration(seconds: 11));
-    final index = items.indexWhere((e) => e.item == entity.item);
-    if (index == -1) return [];
-    items[index] = entity;
-    return [entity];
+    fail('Unexpected individual cart update');
   }
 }
 
@@ -362,37 +306,6 @@ class _HangingSeparateItemConsultationRepository implements BasicConsultationRep
   Future<List<SeparateItemConsultationModel>> selectConsultation(QueryBuilder queryBuilder) async {
     await Future<void>.delayed(const Duration(days: 1));
     return List<SeparateItemConsultationModel>.from(items);
-  }
-}
-
-class _InMemorySeparationItemModelRepository implements BasicRepository<SeparationItemModel> {
-  _InMemorySeparationItemModelRepository({required this.items});
-
-  final List<SeparationItemModel> items;
-
-  @override
-  Future<List<SeparationItemModel>> delete(SeparationItemModel entity) async {
-    items.removeWhere((e) => e.item == entity.item);
-    return [entity];
-  }
-
-  @override
-  Future<List<SeparationItemModel>> insert(SeparationItemModel entity) async {
-    items.add(entity);
-    return [entity];
-  }
-
-  @override
-  Future<List<SeparationItemModel>> select(QueryBuilder queryBuilder) async {
-    return List<SeparationItemModel>.from(items);
-  }
-
-  @override
-  Future<List<SeparationItemModel>> update(SeparationItemModel entity) async {
-    final index = items.indexWhere((e) => e.item == entity.item);
-    if (index == -1) return [];
-    items[index] = entity;
-    return [entity];
   }
 }
 
@@ -428,7 +341,7 @@ ExpeditionCartRouteInternshipModel _buildCartRoute() {
   return ExpeditionCartRouteInternshipModel(
     codEmpresa: 1,
     codCarrinhoPercurso: 200,
-    item: '0001',
+    item: '00001',
     origem: ExpeditionOrigem.separacaoEstoque,
     codOrigem: 100,
     codPercursoEstagio: 1,
@@ -456,14 +369,14 @@ SeparationItemConsultationModel _buildSeparationItemConsultation() {
   return SeparationItemConsultationModel(
     codEmpresa: 1,
     codSepararEstoque: 100,
-    item: 'SIC1',
+    item: '00002',
     sessionId: 'session',
     situacao: ExpeditionItemSituation.separado,
     codCarrinho: 300,
     nomeCarrinho: 'Carrinho',
     codigoBarrasCarrinho: '123',
     codCarrinhoPercurso: 200,
-    itemCarrinhoPercurso: '0001',
+    itemCarrinhoPercurso: '00001',
     codProduto: 10,
     nomeProduto: 'Produto',
     codUnidadeMedida: 'UN',
@@ -513,24 +426,5 @@ SeparateItemConsultationModel _buildSeparateItem() {
         fatorConversao: 1,
       ),
     ],
-  );
-}
-
-SeparationItemModel _buildSeparationItemModel() {
-  return SeparationItemModel(
-    codEmpresa: 1,
-    codSepararEstoque: 100,
-    item: 'SIM1',
-    sessionId: 'session',
-    situacao: ExpeditionItemSituation.separado,
-    codCarrinhoPercurso: 200,
-    itemCarrinhoPercurso: '0001',
-    codSeparador: 1,
-    nomeSeparador: 'User',
-    dataSeparacao: DateTime(2026, 1, 1),
-    horaSeparacao: '10:00:00',
-    codProduto: 10,
-    codUnidadeMedida: 'UN',
-    quantidade: 2,
   );
 }

@@ -1,3 +1,5 @@
+import 'package:data7_expedicao/domain/repositories/i_cart_save_repository.dart';
+import 'package:data7_expedicao/data/repositories/cart_save_repository.dart';
 import 'package:data7_expedicao/domain/services/stock_shortage_pending_guard.dart';
 import 'package:get_it/get_it.dart';
 
@@ -172,6 +174,7 @@ void registerSeparationModule(GetIt locator) {
   locator.registerLazySingleton<FiltersStorageService>(() => FiltersStorageService());
   locator.registerLazySingleton<IFiltersStorageService>(() => locator<FiltersStorageService>());
 
+  locator.registerLazySingleton<ICartSaveRepository>(() => const CartSaveRepository());
   locator.registerLazySingleton<SaveSeparationCartUseCase>(
     () => SaveSeparationCartUseCase(
       shortageGuard: locator<StockShortagePendingGuard>(),
@@ -179,7 +182,7 @@ void registerSeparationModule(GetIt locator) {
       separationItemConsultationRepository: locator<BasicConsultationRepository<SeparationItemConsultationModel>>(),
       separateItemRepository: locator<BasicConsultationRepository<SeparateItemConsultationModel>>(),
       separateProgressRepository: locator<BasicConsultationRepository<SeparateProgressConsultationModel>>(),
-      separationItemModelRepository: locator<BasicRepository<SeparationItemModel>>(),
+      repository: locator<ICartSaveRepository>(),
       cartRepository: locator<BasicRepository<ExpeditionCartModel>>(),
       userSessionService: locator<IUserSessionService>(),
     ),

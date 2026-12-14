@@ -1,3 +1,4 @@
+import 'package:data7_expedicao/domain/repositories/i_cart_save_repository.dart';
 import 'package:flutter/foundation.dart';
 import 'package:data7_expedicao/domain/services/i_socket_connection_port.dart';
 import 'dart:async';
@@ -304,7 +305,7 @@ SaveSeparationCartUseCase buildSaveCartUseCase(FakeUserSessionService userSessio
     separateProgressRepository: FakeConsultationRepository<SeparateProgressConsultationModel>(
       onSelect: (_) async => <SeparateProgressConsultationModel>[],
     ),
-    separationItemModelRepository: FakeBasicRepository<SeparationItemModel>(),
+    repository: _FakeCartSave(),
     cartRepository: FakeBasicRepository<ExpeditionCartModel>(),
     userSessionService: userSessionService,
   );
@@ -814,3 +815,5 @@ AddItemSeparationParams _buildAddParamsForItem(SeparateItemConsultationModel ite
     quantidade: 1,
   );
 }
+
+class _FakeCartSave extends Fake implements ICartSaveRepository {}

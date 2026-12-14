@@ -1,0 +1,53 @@
+import 'package:data7_expedicao/core/network/socket_request_helper.dart';
+import 'package:data7_expedicao/core/results/index.dart';
+import 'package:data7_expedicao/domain/models/expedition_cart_route_internship_model.dart';
+import 'package:data7_expedicao/domain/models/separation_item_consultation_model.dart';
+import 'package:data7_expedicao/domain/models/stock_shortage_quantity.dart';
+import 'package:data7_expedicao/domain/repositories/i_cart_save_repository.dart';
+
+class CartSaveRepository implements ICartSaveRepository {
+  final Object? socket;
+  const CartSaveRepository({this.socket});
+
+  @override
+  Future<void> save(
+    ExpeditionCartRouteInternshipModel stage,
+    int operatorId,
+    List<SeparationItemConsultationModel> items,
+  ) async {
+    final key = {
+      'CodEmpresa': stage.codEmpresa,
+      'CodSepararEstoque': stage.codOrigem,
+      'CodCarrinho': stage.codCarrinho,
+      'CodCarrinhoPercurso': stage.codCarrinhoPercurso,
+      'ItemCarrinhoPercurso': stage.item,
+    };
+    final expected = {...key, 'Situacao': 'SEPARADO'};
+    final rows = await SocketRequestHelper.mutation<Map<String, dynamic>>(
+      baseEvent: 'separacao.carrinho.salvar',
+      singleElementList: true,
+      entityJson: {
+        ...key,
+        'CodUsuario': operatorId,
+        'Itens': [
+          for (final row in items)
+            {
+              'Item': row.item,
+              'CodProduto': row.codProduto,
+              'Situacao': row.situacao.code,
+              'Quantidade': StockShortageQuantity.parse(row.quantidade.toString()).wireValue,
+            },
+        ],
+      },
+      fromJson: (row) => row,
+      socket: socket,
+    );
+    if (rows.length != 1 ||
+        expected.entries.any((entry) {
+          final actual = rows.single[entry.key];
+          return actual != entry.value || (entry.value is int && actual is! int);
+        })) {
+      throw DataFailure(message: 'Recibo de salvamento inválido. Confira o estado do carrinho.');
+    }
+  }
+}

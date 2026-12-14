@@ -1,3 +1,5 @@
+import 'dart:async';
+import 'package:data7_expedicao/core/errors/app_error.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 import 'package:data7_expedicao/domain/models/expedition_origem_model.dart';
@@ -123,7 +125,7 @@ void main() {
       expect(failure?.type, AddItemSeparationFailureType.insertSeparationItemFailed);
     });
 
-    test('retorna updateSeparateItemFailed e tenta rollback delete quando update falha', () async {
+    test('should preserve the scan when the total update is unconfirmed', () async {
       final separationRepo = _TrackingSeparationRepo();
       final uc = AddItemSeparationUseCase(
         separateItemRepository: FailingSeparateItemUpdateRepository([separateAvailable()]),
@@ -136,7 +138,9 @@ void main() {
       expect(result.isError(), isTrue);
       final failure = result.exceptionOrNull() as AddItemSeparationFailure?;
       expect(failure?.type, AddItemSeparationFailureType.updateSeparateItemFailed);
-      expect(separationRepo.deleteCallCount, greaterThanOrEqualTo(1));
+      expect(failure?.code, 'SCAN_UNCONFIRMED');
+      expect(separationRepo.deleteCallCount, 0);
+      expect(separationRepo._rows, hasLength(1));
     });
 
     test('insere separation_item e atualiza quantidadeSeparacao', () async {
@@ -181,6 +185,42 @@ void main() {
       expect(separateItemRepository.rows.firstWhere((row) => row.item == '00001').quantidadeSeparacao, equals(1.0));
     });
 
+    for (final conflict in [true, false]) {
+      test('should not repeat or undo an insert when conflict=$conflict', () async {
+        final scans = _LostInsert(conflict);
+        final line = InMemorySeparateItemRepository([separateAvailable()]);
+        final useCase = AddItemSeparationUseCase(
+          separateItemRepository: line,
+          separationItemRepository: scans,
+          userSessionService: FakeUserSessionService(),
+        );
+        final result = await useCase(baseParams(), userSystem: user());
+        expect((result.exceptionOrNull() as AddItemSeparationFailure).code, conflict ? '50092' : 'SCAN_UNCONFIRMED');
+        expect((result.exceptionOrNull() as AddItemSeparationFailure).userMessage, contains('Reabra'));
+        expect(scans.writes, 1);
+        expect(scans.deleteCallCount, 0);
+        expect(line.rows.single.quantidadeSeparacao, 5);
+      });
+    }
+    test('should recover when both the scan and changed quantity are confirmed after timeout', () async {
+      final scans = _TrackingSeparationRepo();
+      final line = _LostUpdate([separateAvailable()]);
+      final useCase = AddItemSeparationUseCase(
+        separateItemRepository: line,
+        separationItemRepository: scans,
+        userSessionService: FakeUserSessionService(),
+      );
+      final result = await useCase(baseParams(), userSystem: user());
+      expect(result.isSuccess(), isTrue);
+      expect(line.writes, 1);
+      expect(scans._rows, hasLength(1));
+      expect(scans.deleteCallCount, 0);
+    });
+    test('should reject invalid quantities before sending', () {
+      for (final value in [double.nan, double.infinity, 0.00001]) {
+        expect(baseParams(quantidade: value).isValid, isFalse);
+      }
+    });
     test('sem userSystem carrega sessao via IUserSessionService', () async {
       final separationRepo = _TrackingSeparationRepo();
       final uc = AddItemSeparationUseCase(
@@ -233,8 +273,9 @@ class _TrackingSeparationRepo implements BasicRepository<SeparationItemModel> {
 
   @override
   Future<List<SeparationItemModel>> insert(SeparationItemModel entity) async {
-    _rows.add(entity);
-    return <SeparationItemModel>[entity];
+    final saved = entity.copyWith(item: '00009');
+    _rows.add(saved);
+    return [saved];
   }
 
   @override
@@ -266,4 +307,28 @@ class _InsertFailsSeparationRepo implements BasicRepository<SeparationItemModel>
 
   @override
   Future<List<SeparationItemModel>> update(SeparationItemModel entity) async => <SeparationItemModel>[];
+}
+
+class _LostInsert extends _TrackingSeparationRepo {
+  final bool conflict;
+  int writes = 0;
+  _LostInsert(this.conflict);
+  @override
+  Future<List<SeparationItemModel>> insert(SeparationItemModel entity) async {
+    writes++;
+    if (conflict) throw DataError(message: 'Estágio encerrado', code: '50092');
+    await super.insert(entity);
+    throw TimeoutException('insert');
+  }
+}
+
+class _LostUpdate extends InMemorySeparateItemRepository {
+  int writes = 0;
+  _LostUpdate(super.rows);
+  @override
+  Future<List<SeparateItemModel>> update(SeparateItemModel entity) async {
+    writes++;
+    await super.update(entity);
+    throw TimeoutException('update');
+  }
 }

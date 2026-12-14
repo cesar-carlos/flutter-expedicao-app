@@ -140,7 +140,10 @@ class SaveSeparationUseCase {
       );
 
       final cartRoutes = await _cartRouteRepository.select(query);
-      return cartRoutes.isNotEmpty ? cartRoutes.first : null;
+      if (cartRoutes.length > 1) {
+        throw DataFailure(message: 'Mais de um percurso aberto. Confira a separação antes de continuar.');
+      }
+      return cartRoutes.isNotEmpty ? cartRoutes.single : null;
     } catch (e, stackTrace) {
       AppLogger.error(
         'Erro ao buscar carrinho percurso',

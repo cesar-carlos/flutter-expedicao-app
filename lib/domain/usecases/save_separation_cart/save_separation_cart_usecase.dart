@@ -1,12 +1,12 @@
+import 'package:data7_expedicao/domain/models/stock_shortage_quantity.dart';
+import 'package:data7_expedicao/domain/repositories/i_cart_save_repository.dart';
 import 'package:data7_expedicao/domain/services/stock_shortage_pending_guard.dart';
 import 'package:data7_expedicao/core/results/index.dart';
-import 'package:data7_expedicao/core/utils/app_helper.dart';
 import 'package:data7_expedicao/core/utils/app_logger.dart';
 import 'package:data7_expedicao/domain/services/i_user_session_service.dart';
 import 'package:data7_expedicao/domain/models/expedition_cart_model.dart';
 import 'package:data7_expedicao/domain/models/separate_item_consultation_model.dart';
 import 'package:data7_expedicao/domain/models/separation_item_consultation_model.dart';
-import 'package:data7_expedicao/domain/models/situation/expedition_cart_situation_model.dart';
 import 'package:data7_expedicao/domain/usecases/save_separation_cart/save_separation_cart_params.dart';
 import 'package:data7_expedicao/domain/usecases/save_separation_cart/save_separation_cart_query_fields.dart';
 import 'package:data7_expedicao/domain/usecases/save_separation_cart/save_separation_cart_success.dart';
@@ -18,36 +18,45 @@ import 'package:data7_expedicao/domain/models/situation/expedition_situation_mod
 import 'package:data7_expedicao/domain/repositories/basic_consultation_repository.dart';
 import 'package:data7_expedicao/domain/models/pagination/query_builder.dart';
 import 'package:data7_expedicao/domain/repositories/basic_repository.dart';
-import 'package:data7_expedicao/domain/models/separation_item_model.dart';
 
 class SaveSeparationCartUseCase {
+  final ICartSaveRepository repository;
+  final _saving = <(int, int, String)>{};
   final StockShortagePendingGuard? shortageGuard;
   final BasicRepository<ExpeditionCartRouteInternshipModel> _cartRouteInternshipRepository;
   final BasicConsultationRepository<SeparationItemConsultationModel> _separationItemRepository;
   final BasicConsultationRepository<SeparateItemConsultationModel> _separateItemRepository;
   final BasicConsultationRepository<SeparateProgressConsultationModel> _separateProgressRepository;
   final BasicRepository<ExpeditionCartModel> _cartRepository;
-  final BasicRepository<SeparationItemModel> _separationItemModelRepository;
   final IUserSessionService _userSessionService;
 
   SaveSeparationCartUseCase({
+    required this.repository,
     this.shortageGuard,
     required BasicRepository<ExpeditionCartRouteInternshipModel> cartRouteInternshipRepository,
     required BasicConsultationRepository<SeparationItemConsultationModel> separationItemConsultationRepository,
     required BasicConsultationRepository<SeparateItemConsultationModel> separateItemRepository,
     required BasicConsultationRepository<SeparateProgressConsultationModel> separateProgressRepository,
-    required BasicRepository<SeparationItemModel> separationItemModelRepository,
     required BasicRepository<ExpeditionCartModel> cartRepository,
     required IUserSessionService userSessionService,
   }) : _cartRouteInternshipRepository = cartRouteInternshipRepository,
        _separationItemRepository = separationItemConsultationRepository,
        _separateItemRepository = separateItemRepository,
-       _separationItemModelRepository = separationItemModelRepository,
        _separateProgressRepository = separateProgressRepository,
        _userSessionService = userSessionService,
        _cartRepository = cartRepository;
 
   Future<Result<SaveSeparationCartSuccess>> call(SaveSeparationCartParams params) async {
+    final key = (params.codEmpresa, params.codCarrinhoPercurso, params.itemCarrinhoPercurso);
+    if (!_saving.add(key)) return Failure(SaveSeparationCartFailure(message: 'Salvamento em andamento.'));
+    try {
+      return await _save(params);
+    } finally {
+      _saving.remove(key);
+    }
+  }
+
+  Future<Result<SaveSeparationCartSuccess>> _save(SaveSeparationCartParams params) async {
     try {
       if (!params.isValid) {
         final errors = params.validationErrors.join(', ');
@@ -81,7 +90,9 @@ class SaveSeparationCartUseCase {
         return Failure(SaveSeparationCartFailure.separationNotFound());
       }
 
-      if (separateProgress.situacao != ExpeditionSituation.separando) {
+      if (separateProgress.codEmpresa != params.codEmpresa ||
+          separateProgress.codSepararEstoque != params.codSepararEstoque ||
+          separateProgress.situacao != ExpeditionSituation.separando) {
         AppLogger.warning(
           'Separação não está em situação SEPARANDO: ${separateProgress.situacao.description}',
           tag: 'SaveSeparationCartUseCase',
@@ -99,7 +110,9 @@ class SaveSeparationCartUseCase {
 
       final hasSeparatedItems = itemsSeparation.any(
         (item) =>
-            item.situacao == ExpeditionItemSituation.separado || item.situacao == ExpeditionItemSituation.quebraEstoque,
+            item.situacao == ExpeditionItemSituation.separado ||
+            item.situacao == ExpeditionItemSituation.finalizado ||
+            item.situacao == ExpeditionItemSituation.quebraEstoque,
       );
 
       if (!hasSeparatedItems) {
@@ -118,6 +131,14 @@ class SaveSeparationCartUseCase {
         return Failure(SaveSeparationCartFailure.cartRouteInternshiptNotFound());
       }
 
+      if (!_matches(cartRouteInternship, params)) {
+        return Failure(
+          SaveSeparationCartFailure(
+            code: '50092',
+            message: 'O estágio não pertence ao carrinho ou documento selecionado. Reabra a separação.',
+          ),
+        );
+      }
       if (cartRouteInternship.situacao != ExpeditionSituation.separando) {
         AppLogger.warning(
           'Carrinho percurso não está em situação SEPARANDO: ${cartRouteInternship.situacao.description}',
@@ -140,7 +161,9 @@ class SaveSeparationCartUseCase {
         );
         return Failure(validationResult);
       }
-      if (cartModel == null) {
+      if (cartModel == null ||
+          cartModel.codEmpresa != params.codEmpresa ||
+          cartModel.codCarrinho != params.codCarrinho) {
         AppLogger.warning(
           'Carrinho não encontrado: codCarrinho=${cartRouteInternship.codCarrinho}',
           tag: 'SaveSeparationCartUseCase',
@@ -148,75 +171,67 @@ class SaveSeparationCartUseCase {
         return Failure(SaveSeparationCartFailure.cartNotFound());
       }
 
-      final now = DateTime.now();
-      final userModel = appUser!.userSystemModel!;
-      final currentTime = AppHelper.formatTime(now);
-
-      final copyWithCart = cartModel.copyWith(situacao: ExpeditionCartSituation.separado);
-
-      final copyWithCartRouteInternship = cartRouteInternship.copyWith(
-        situacao: ExpeditionSituation.separado,
-        dataFinalizacao: now,
-        horaFinalizacao: currentTime,
-        codUsuarioFinalizacao: userModel.codUsuario,
-        nomeUsuarioFinalizacao: userModel.nomeUsuario,
-      );
-
-      AppLogger.debug('Atualizando carrinho e itens para situação SEPARADO', tag: 'SaveSeparationCartUseCase');
-
-      final finalizationResult = await _updateSeparationItemsToFinalized(
-        params.codEmpresa,
-        params.codCarrinhoPercurso,
-        params.itemCarrinhoPercurso,
-      );
-
-      bool routeUpdated = false;
-      bool cartUpdated = false;
+      final active = itemsSeparation
+          .where((row) => row.situacao != ExpeditionItemSituation.cancelado)
+          .toList(growable: false);
+      final ids = <String>{};
+      for (final row in active) {
+        if (row.codEmpresa != params.codEmpresa ||
+            row.codSepararEstoque != params.codSepararEstoque ||
+            row.codCarrinho != params.codCarrinho ||
+            row.codCarrinhoPercurso != params.codCarrinhoPercurso ||
+            row.itemCarrinhoPercurso != params.itemCarrinhoPercurso ||
+            !ids.add(row.item) ||
+            !RegExp(r'^\d{5}$').hasMatch(row.item) ||
+            row.item == '00000' ||
+            row.codProduto <= 0 ||
+            !const {'SP', 'FN', 'QE'}.contains(row.situacao.code) ||
+            !row.quantidade.isFinite ||
+            row.quantidade <= 0) {
+          return Failure(SaveSeparationCartFailure(message: 'Dados divergentes. Recarregue os itens antes de salvar.'));
+        }
+      }
+      final user = appUser!.userSystemModel!;
+      if (user.codUsuario <= 0) return Failure(SaveSeparationCartFailure.userNotAuthenticated());
       try {
-        await _cartRouteInternshipRepository.update(copyWithCartRouteInternship);
-        routeUpdated = true;
-        await _cartRepository.update(copyWithCart);
-        cartUpdated = true;
-      } catch (e, stackTrace) {
-        AppLogger.error(
-          'Falha ao atualizar entidades de carrinho durante salvamento',
+        await repository.save(cartRouteInternship, user.codUsuario, active);
+      } catch (error, stack) {
+        final failure = AppFailure.fromCaught(error);
+        AppLogger.warning(
+          'Falha no salvamento transacional',
           tag: 'SaveSeparationCartUseCase',
-          error: e,
-          stackTrace: stackTrace,
+          error: error,
+          stackTrace: stack,
         );
-        final rollbackItemsResult = await _rollbackSeparationItemsToOriginal(finalizationResult.originalItems);
-        bool rollbackRouteResult = true;
-        bool rollbackCartResult = true;
-        if (routeUpdated) {
-          rollbackRouteResult = await _rollbackCartRouteToOriginal(cartRouteInternship);
+        return await _reconcile(params, active, user.codUsuario, failure);
+      }
+      ExpeditionCartRouteInternshipModel? confirmed;
+      try {
+        final (stage, _) = await (
+          _findCartRouteInternship(params.codEmpresa, params.codCarrinhoPercurso, params.itemCarrinhoPercurso),
+          _findSeparateProgress(params),
+        ).wait;
+        if (stage != null &&
+            _matches(stage, params) &&
+            stage.situacao == ExpeditionSituation.separado &&
+            stage.codUsuarioFinalizacao == user.codUsuario) {
+          confirmed = stage;
         }
-        if (cartUpdated) {
-          rollbackCartResult = await _rollbackCartToOriginal(cartModel);
-        }
-        final rollbackStatus =
-            'rollbackItens=${rollbackItemsResult ? 'ok' : 'falhou'}, '
-            'rollbackPercurso=${rollbackRouteResult ? 'ok' : 'falhou'}, '
-            'rollbackCarrinho=${rollbackCartResult ? 'ok' : 'falhou'}';
-        return Failure(
-          SaveSeparationCartFailure(
-            message: AppFailure.forUser(e),
-            details: 'Operação revertida parcialmente ($rollbackStatus).',
-          ),
+      } catch (error, stack) {
+        AppLogger.warning(
+          'Salvamento confirmado, falha ao atualizar dados do estágio',
+          tag: 'SaveSeparationCartUseCase',
+          error: error,
+          stackTrace: stack,
         );
       }
-
-      AppLogger.success(
-        'Carrinho salvo com sucesso: codCarrinhoPercurso=${params.codCarrinhoPercurso}',
-        tag: 'SaveSeparationCartUseCase',
-      );
-
       return Success(
         SaveSeparationCartSuccess(
-          cart: copyWithCartRouteInternship,
-          dataFinalizacao: now,
-          horaFinalizacao: currentTime,
-          codUsuarioFinalizacao: userModel.codUsuario,
-          nomeUsuarioFinalizacao: userModel.nomeUsuario,
+          cart: confirmed ?? cartRouteInternship.copyWith(situacao: ExpeditionSituation.separado),
+          dataFinalizacao: confirmed?.dataFinalizacao,
+          horaFinalizacao: confirmed?.horaFinalizacao,
+          codUsuarioFinalizacao: user.codUsuario,
+          nomeUsuarioFinalizacao: confirmed?.nomeUsuarioFinalizacao ?? user.nomeUsuario,
         ),
       );
     } catch (e, stackTrace) {
@@ -237,7 +252,7 @@ class SaveSeparationCartUseCase {
 
     final carts = await _cartRepository.select(query);
     if (carts.isEmpty) return null;
-    return carts.first;
+    return carts.single;
   }
 
   Future<ExpeditionCartRouteInternshipModel?> _findCartRouteInternship(
@@ -252,7 +267,7 @@ class SaveSeparationCartUseCase {
 
     final cartRoutes = await _cartRouteInternshipRepository.select(query);
     if (cartRoutes.isEmpty) return null;
-    return cartRoutes.first;
+    return cartRoutes.single;
   }
 
   Future<List<SeparationItemConsultationModel>> _findItemsSeparation(
@@ -277,87 +292,124 @@ class SaveSeparationCartUseCase {
 
     final separateProgresses = await _separateProgressRepository.selectConsultation(query);
     if (separateProgresses.isEmpty) return null;
-    return separateProgresses.first;
+    return separateProgresses.single;
   }
 
-  Future<_SeparationItemsFinalizationResult> _updateSeparationItemsToFinalized(
-    int codEmpresa,
-    int codCarrinhoPercurso,
-    String itemCarrinhoPercurso,
-  ) async {
-    final query = QueryBuilder()
-      ..equals(SaveCartQueryFields.codEmpresa, codEmpresa.toString())
-      ..equals(SaveCartQueryFields.codCarrinhoPercurso, codCarrinhoPercurso.toString())
-      ..equals(SaveCartQueryFields.itemCarrinhoPercurso, itemCarrinhoPercurso)
-      ..notEquals(SaveCartQueryFields.situacao, ExpeditionItemSituation.cancelado.code)
-      ..allRows(thenBy: ['CodProduto']);
+  bool _matches(ExpeditionCartRouteInternshipModel stage, SaveSeparationCartParams p) =>
+      stage.codEmpresa == p.codEmpresa &&
+      stage.codCarrinho == p.codCarrinho &&
+      stage.codCarrinhoPercurso == p.codCarrinhoPercurso &&
+      stage.item == p.itemCarrinhoPercurso &&
+      stage.origem.code == 'SE' &&
+      stage.codOrigem == p.codSepararEstoque;
 
-    final separationItems = await _separationItemModelRepository.select(query);
-    final originalItems = separationItems
-        .where((item) => item.situacao != ExpeditionItemSituation.quebraEstoque)
-        .toList();
-    final finalizedItems = originalItems
-        .map((item) => item.copyWith(situacao: ExpeditionItemSituation.finalizado))
-        .toList();
-
-    const batchSize = 5;
-    const itemTimeout = Duration(seconds: 10);
-    for (int i = 0; i < finalizedItems.length; i += batchSize) {
-      final batch = finalizedItems.skip(i).take(batchSize).toList();
-      await Future.wait(batch.map((item) => _separationItemModelRepository.update(item).timeout(itemTimeout)));
-    }
-    return _SeparationItemsFinalizationResult(originalItems: originalItems, finalizedItems: finalizedItems);
-  }
-
-  Future<bool> _rollbackSeparationItemsToOriginal(List<SeparationItemModel> originalItems) async {
-    try {
-      if (originalItems.isEmpty) return true;
-      const batchSize = 5;
-      const itemTimeout = Duration(seconds: 10);
-      for (int i = 0; i < originalItems.length; i += batchSize) {
-        final batch = originalItems.skip(i).take(batchSize).toList();
-        await Future.wait(batch.map((item) => _separationItemModelRepository.update(item).timeout(itemTimeout)));
+  Future<ExpeditionCartRouteInternshipModel?> _latestOriginalStage(SaveSeparationCartParams p) async {
+    final history = await _cartRouteInternshipRepository.select(
+      QueryBuilder()
+        ..equals(SaveCartQueryFields.codEmpresa, p.codEmpresa)
+        ..equals(SaveCartQueryFields.codCarrinho, p.codCarrinho)
+        ..allRows(orderField: SaveCartQueryFields.codCarrinhoPercurso, thenBy: [SaveCartQueryFields.item]),
+    );
+    final matches = history.where((row) => _matches(row, p));
+    if (matches.length != 1) return null;
+    final original = matches.single;
+    final clock = RegExp(r'^([01]\d|2[0-3]):[0-5]\d:[0-5]\d$');
+    for (final row in history) {
+      if (row.codEmpresa != p.codEmpresa ||
+          row.codCarrinho != p.codCarrinho ||
+          row.dataInicio.year <= 1970 ||
+          !clock.hasMatch(row.horaInicio.trim()) ||
+          !RegExp(r'^\d{5}$').hasMatch(row.item)) {
+        return null;
       }
-      return true;
-    } catch (e, stackTrace) {
-      AppLogger.error(
-        'Falha no rollback dos itens de separação',
-        tag: 'SaveSeparationCartUseCase',
-        error: e,
-        stackTrace: stackTrace,
-      );
-      return false;
+      if (identical(row, original)) continue;
+      if (row.situacao == ExpeditionSituation.separando || row.situacao == ExpeditionSituation.conferindo) return null;
+      final day = row.dataInicio.compareTo(original.dataInicio);
+      final order = day != 0 ? day : row.horaInicio.trim().compareTo(original.horaInicio.trim());
+      if (order > 0 ||
+          (order == 0 &&
+              (row.codCarrinhoPercurso != original.codCarrinhoPercurso || row.item.compareTo(original.item) > 0))) {
+        return null;
+      }
     }
+    return original;
   }
 
-  Future<bool> _rollbackCartRouteToOriginal(ExpeditionCartRouteInternshipModel originalRoute) async {
+  Future<Result<SaveSeparationCartSuccess>> _reconcile(
+    SaveSeparationCartParams p,
+    List<SeparationItemConsultationModel> sent,
+    int user,
+    AppFailure failure,
+  ) async {
+    final reason = switch (failure.code) {
+      'INVALID_PAYLOAD' => 'Confira os itens e quantidades enviados ao servidor.',
+      '50090' => 'Confira o vínculo, a situação e a autorização do carrinho.',
+      '50091' => 'Confira as quantidades físicas e as faltas.',
+      '50092' => 'O carrinho foi alterado. Confira os itens e confirme novamente.',
+      'NOT_FOUND' => 'Servidor sem suporte ao salvamento transacional. Verifique a versão.',
+      _ => null,
+    };
     try {
-      await _cartRouteInternshipRepository.update(originalRoute);
-      return true;
-    } catch (e, stackTrace) {
-      AppLogger.error(
-        'Falha no rollback do carrinho percurso',
+      final (stage, rows, progress, cart) = await (
+        _latestOriginalStage(p),
+        _findItemsSeparation(p.codEmpresa, p.codCarrinhoPercurso, p.itemCarrinhoPercurso),
+        _findSeparateProgress(p),
+        _findCart(p.codEmpresa, p.codCarrinho),
+      ).wait;
+      final active = rows.where((r) => r.situacao != ExpeditionItemSituation.cancelado).toList();
+      final byId = {for (final r in active) r.item: r};
+      if (reason == null &&
+          cart?.codEmpresa == p.codEmpresa &&
+          cart?.codCarrinho == p.codCarrinho &&
+          stage != null &&
+          stage.situacao == ExpeditionSituation.separado &&
+          stage.codUsuarioFinalizacao == user &&
+          stage.dataFinalizacao != null &&
+          stage.horaFinalizacao != null &&
+          stage.nomeUsuarioFinalizacao != null &&
+          progress?.codEmpresa == p.codEmpresa &&
+          progress?.codSepararEstoque == p.codSepararEstoque &&
+          active.length == sent.length &&
+          sent.every((row) {
+            final current = byId[row.item];
+            return current != null &&
+                current.codEmpresa == p.codEmpresa &&
+                current.codSepararEstoque == p.codSepararEstoque &&
+                current.codCarrinho == p.codCarrinho &&
+                current.codCarrinhoPercurso == p.codCarrinhoPercurso &&
+                current.itemCarrinhoPercurso == p.itemCarrinhoPercurso &&
+                current.codProduto == row.codProduto &&
+                current.quantidade == row.quantidade &&
+                current.situacao ==
+                    (row.situacao == ExpeditionItemSituation.quebraEstoque
+                        ? ExpeditionItemSituation.quebraEstoque
+                        : ExpeditionItemSituation.finalizado);
+          })) {
+        return Success(
+          SaveSeparationCartSuccess(
+            cart: stage,
+            dataFinalizacao: stage.dataFinalizacao!,
+            horaFinalizacao: stage.horaFinalizacao!,
+            codUsuarioFinalizacao: user,
+            nomeUsuarioFinalizacao: stage.nomeUsuarioFinalizacao!,
+          ),
+        );
+      }
+    } catch (error, stack) {
+      AppLogger.warning(
+        'Falha ao conferir o salvamento',
         tag: 'SaveSeparationCartUseCase',
-        error: e,
-        stackTrace: stackTrace,
+        error: error,
+        stackTrace: stack,
       );
-      return false;
     }
-  }
-
-  Future<bool> _rollbackCartToOriginal(ExpeditionCartModel originalCart) async {
-    try {
-      await _cartRepository.update(originalCart);
-      return true;
-    } catch (e, stackTrace) {
-      AppLogger.error(
-        'Falha no rollback do carrinho',
-        tag: 'SaveSeparationCartUseCase',
-        error: e,
-        stackTrace: stackTrace,
-      );
-      return false;
-    }
+    return Failure(
+      SaveSeparationCartFailure(
+        code: reason == null ? 'SAVE_UNCONFIRMED' : failure.code,
+        message: reason ?? 'Salvamento sem confirmação. Reabra o carrinho e confira o estado antes de prosseguir.',
+        details: AppFailure.forUser(failure),
+      ),
+    );
   }
 
   Future<SaveSeparationCartFailure?> _validateSeparatedQuantities(
@@ -406,13 +458,14 @@ class SaveSeparationCartUseCase {
         return null;
       }
 
-      final Map<int, double> quantidadesSeparadasPorProduto = {};
+      final quantidadesSeparadasPorProduto = <int, BigInt>{};
 
       for (final item in validSeparationItems) {
         final codProduto = item.codProduto;
-        final quantidade = item.quantidade;
+        final quantidade = StockShortageQuantity.parse(item.quantidade.toString()).scaledValue;
 
-        quantidadesSeparadasPorProduto[codProduto] = (quantidadesSeparadasPorProduto[codProduto] ?? 0.0) + quantidade;
+        quantidadesSeparadasPorProduto[codProduto] =
+            (quantidadesSeparadasPorProduto[codProduto] ?? BigInt.zero) + quantidade;
       }
 
       AppLogger.debug('Validando ${separateItems.length} produto(s)', tag: 'SaveSeparationCartUseCase');
@@ -420,9 +473,10 @@ class SaveSeparationCartUseCase {
       for (final separateItem in separateItems) {
         final codProduto = separateItem.codProduto;
         final quantidadeSolicitada = separateItem.quantidade;
-        final quantidadeSeparada = quantidadesSeparadasPorProduto[codProduto] ?? 0.0;
+        final physical = quantidadesSeparadasPorProduto[codProduto] ?? BigInt.zero;
 
-        if (quantidadeSeparada > quantidadeSolicitada) {
+        if (physical > StockShortageQuantity.parse(quantidadeSolicitada.toString()).scaledValue) {
+          final quantidadeSeparada = physical.toDouble() / 10000;
           AppLogger.warning(
             'Quantidade separada excede solicitada para produto ${separateItem.nomeProduto} (Cod: $codProduto) - Solicitado: $quantidadeSolicitada, Separado: $quantidadeSeparada',
             tag: 'SaveSeparationCartUseCase',
@@ -459,11 +513,4 @@ class SaveSeparationCartUseCase {
     final r = await Future.wait([a, b]);
     return (r[0] as A, r[1] as B);
   }
-}
-
-class _SeparationItemsFinalizationResult {
-  final List<SeparationItemModel> originalItems;
-  final List<SeparationItemModel> finalizedItems;
-
-  const _SeparationItemsFinalizationResult({required this.originalItems, required this.finalizedItems});
 }

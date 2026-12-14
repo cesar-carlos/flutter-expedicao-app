@@ -6,9 +6,13 @@ class SaveSeparationCartFailure extends AppFailure {
   final String? details;
   final DateTime timestamp;
 
-  SaveSeparationCartFailure({this.cart, required super.message, this.details, DateTime? timestamp})
-    : timestamp = timestamp ?? DateTime.now(),
-      super(code: 'SAVE_SEPARATION_CART_ERROR');
+  SaveSeparationCartFailure({
+    super.code = 'SAVE_SEPARATION_CART_ERROR',
+    this.cart,
+    required super.message,
+    this.details,
+    DateTime? timestamp,
+  }) : timestamp = timestamp ?? DateTime.now();
 
   SaveSeparationCartFailure copyWith({
     ExpeditionCartRouteInternshipModel? cart,
@@ -17,6 +21,7 @@ class SaveSeparationCartFailure extends AppFailure {
     DateTime? timestamp,
   }) {
     return SaveSeparationCartFailure(
+      code: code,
       cart: cart ?? this.cart,
       message: message ?? this.message,
       details: details ?? this.details,

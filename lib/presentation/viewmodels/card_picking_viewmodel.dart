@@ -172,6 +172,7 @@ class CardPickingViewModel extends ChangeNotifier {
   // toques rapidos no botao "Salvar/Finalizar/Cancelar" disparem duas
   // execucoes em paralelo (que poderia causar double-update no servidor
   // ou rollbacks inconsistentes em caso de falha).
+  bool _requiresCartReload = false;
   bool _isSavingCart = false;
   bool _isFinalizingPicking = false;
   bool _isCancelingPicking = false;
@@ -196,6 +197,9 @@ class CardPickingViewModel extends ChangeNotifier {
 
   Future<Result<SaveSeparationCartSuccess>> saveCart() async {
     // B12: lock contra double-save (toques rapidos no botao).
+    if (_requiresCartReload) {
+      return Failure(BusinessFailure(message: 'Reabra o carrinho e confira as operações anteriores.'));
+    }
     if (_isSavingCart) {
       return Failure(BusinessFailure(message: 'Salvamento em andamento. Aguarde a conclusão.'));
     }
@@ -221,6 +225,9 @@ class CardPickingViewModel extends ChangeNotifier {
         return Failure(BusinessFailure(message: 'Operação cancelada.'));
       }
 
+      if (_requiresCartReload) {
+        return Failure(BusinessFailure(message: 'Confira a última leitura e reabra o carrinho antes de salvar.'));
+      }
       if (hasPendingOperations) {
         final pendingCount = _countPendingOperations();
         return Failure(
@@ -253,6 +260,7 @@ class CardPickingViewModel extends ChangeNotifier {
       }
 
       final saveParams = SaveSeparationCartParams(
+        codCarrinho: _cart!.codCarrinho,
         codEmpresa: _cart!.codEmpresa,
         codCarrinhoPercurso: _cart!.codCarrinhoPercurso,
         itemCarrinhoPercurso: _cart!.item,
@@ -260,6 +268,18 @@ class CardPickingViewModel extends ChangeNotifier {
       );
 
       final result = await _saveSeparationCartUseCase(saveParams);
+      final failure = result.exceptionOrNull();
+      if (!_disposed &&
+          failure is AppFailure &&
+          _cart?.codCarrinhoPercurso == saveParams.codCarrinhoPercurso &&
+          _cart?.item == saveParams.itemCarrinhoPercurso) {
+        _requiresCartReload = const {'SAVE_UNCONFIRMED', '50090', '50092'}.contains(failure.code);
+        if (_requiresCartReload) {
+          _cartStatusChanged = true;
+          _safeNotifyListeners();
+        }
+        unawaited(resyncVisibleDataSilently());
+      }
       return result;
     } finally {
       _isSavingCart = false;
@@ -359,6 +379,20 @@ class CardPickingViewModel extends ChangeNotifier {
 
   PickingAddItemCoordinator _buildAddItemCoordinator() {
     return PickingAddItemCoordinator(
+      requiresReload: () => _requiresCartReload,
+      onConflict: (params) {
+        final current = _cart;
+        if (current == null ||
+            current.codEmpresa != params.codEmpresa ||
+            current.codOrigem != params.codSepararEstoque ||
+            current.codCarrinhoPercurso != params.codCarrinhoPercurso ||
+            current.item != params.itemCarrinhoPercurso) {
+          return;
+        }
+        _requiresCartReload = true;
+        _cartStatusChanged = true;
+        _silentResyncQueued = true;
+      },
       addItemSeparationUseCase: _addItemSeparationUseCase,
       stateManager: _stateManager,
       pendingOperations: _pendingOperations,
@@ -408,6 +442,7 @@ class CardPickingViewModel extends ChangeNotifier {
       _cart = cart;
       _userModel = userModel;
       _cartStatusChanged = false;
+      _requiresCartReload = false;
       _shelfScanningService.resetScannedAddress();
 
       BarcodeValidationService.clearCaches();
@@ -481,6 +516,9 @@ class CardPickingViewModel extends ChangeNotifier {
   Future<AddItemSeparationResult> addScannedItem({required String itemId, required int quantity}) async {
     if (_disposed) return AddItemSeparationResult.error('ViewModel foi descartado');
     if (_cart == null) return AddItemSeparationResult.error('Carrinho não inicializado');
+    if (_requiresCartReload) {
+      return AddItemSeparationResult.error('Reabra o carrinho e confira as operações anteriores.');
+    }
     if (_isSavingCart) return AddItemSeparationResult.error('Salvamento em andamento. Aguarde a conclusão.');
 
     try {
@@ -508,6 +546,9 @@ class CardPickingViewModel extends ChangeNotifier {
       }
 
       final userSystem = appUser.userSystemModel;
+      if (_requiresCartReload || _isSavingCart || _disposed) {
+        return AddItemSeparationResult.error('Operação interrompida. Confira a situação do carrinho.');
+      }
       final sessionId = socketValidation.sessionId!;
 
       if (quantity <= 0 || quantity > item.remainingPickingQuantity(getPickedQuantity(itemId))) {
@@ -557,6 +598,9 @@ class CardPickingViewModel extends ChangeNotifier {
   Future<AddItemSeparationResult> updatePickedQuantityWithSync(String itemId, int newQuantity) async {
     if (_disposed) return AddItemSeparationResult.error('ViewModel foi descartado');
     if (_cart == null) return AddItemSeparationResult.error('Carrinho não inicializado');
+    if (_requiresCartReload) {
+      return AddItemSeparationResult.error('Reabra o carrinho e confira as operações anteriores.');
+    }
     if (_isSavingCart) return AddItemSeparationResult.error('Salvamento em andamento. Aguarde a conclusão.');
 
     final item = _findItemByItemId(itemId);
@@ -594,6 +638,9 @@ class CardPickingViewModel extends ChangeNotifier {
       }
 
       final userSystem = appUser.userSystemModel;
+      if (_requiresCartReload || _isSavingCart || _disposed) {
+        return AddItemSeparationResult.error('Operação interrompida. Confira a situação do carrinho.');
+      }
       final sessionId = socketValidation.sessionId!;
 
       if (delta > item.remainingPickingQuantity(getPickedQuantity(itemId))) {

@@ -84,7 +84,7 @@ class AddItemSeparationParams {
       errors.add('Codigo da unidade de medida deve ter no maximo 6 caracteres');
     }
 
-    if (quantidade <= 0) {
+    if (!quantidade.isFinite || quantidade <= 0) {
       errors.add('Quantidade deve ser maior que zero');
     }
 
@@ -94,7 +94,7 @@ class AddItemSeparationParams {
 
     final quantidadeStr = quantidade.toStringAsFixed(4);
     final quantidadeParsed = double.parse(quantidadeStr);
-    if ((quantidade - quantidadeParsed).abs() > 0.0001) {
+    if (quantidade != quantidadeParsed) {
       errors.add('Quantidade deve ter no maximo 4 casas decimais');
     }
 

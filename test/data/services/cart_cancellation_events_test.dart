@@ -9,19 +9,18 @@ import 'package:data7_expedicao/domain/repositories/basic_consultation_repositor
 import 'package:data7_expedicao/domain/services/event_service.dart';
 
 class _Events extends Fake implements EventService {
-  EventListenerModel? listener;
+  final listeners = <String, EventListenerModel>{};
   int subscriptions = 0;
   @override
   void subscribe(String eventName, EventListenerModel listener) {
-    expect(eventName, 'separacao.carrinho.cancelar.listen');
     expect(listener.allEvent, isFalse);
-    this.listener = listener;
+    listeners[eventName] = listener;
     subscriptions++;
   }
 
   @override
   void unsubscribe(String listenerId) {
-    listener = null;
+    listeners.removeWhere((_, l) => l.id == listenerId);
   }
 }
 
@@ -37,59 +36,61 @@ class _Query<T> implements BasicConsultationRepository<T> {
 }
 
 void main() {
-  test('outra sessão atualiza estágio e documento uma vez por recibo', () async {
-    const receipt = {
-      'CodEmpresa': 1,
-      'CodSepararEstoque': 20,
-      'CodCarrinho': 5,
-      'CodCarrinhoPercurso': 6,
-      'ItemCarrinhoPercurso': '00001',
-      'Situacao': 'CANCELADA',
-    };
-    final events = _Events();
-    final stages = _Query(
-      ExpeditionCartRouteInternshipConsultationModel.fromJson({
-        ...receipt,
-        'Origem': 'SE',
-        'CodOrigem': 20,
-        'Item': '00001',
-        'DataInicio': '2026-12-12',
-      }),
-    );
-    final documents = _Query(
-      SeparateConsultationModel.fromJson({...receipt, 'Situacao': 'SEPARANDO', 'DataEmissao': '2026-12-12'}),
-    );
-    final service = CartCancellationEvents(events, stages, documents);
-    final updates = <String>[];
-    for (final cart in [true, false]) {
-      service.add(
-        EventListenerModel(
-          id: cart.toString(),
-          event: Event.update,
-          callback: (event) {
-            updates.add(event.data!['Mutation'].single['Situacao'] as String);
-          },
-        ),
-        cart: cart,
+  for (final (action, status) in [('salvar', 'SEPARADO'), ('cancelar', 'CANCELADA')]) {
+    test('$action outra sessão atualiza estágio e documento uma vez por recibo', () async {
+      final receipt = {
+        'CodEmpresa': 1,
+        'CodSepararEstoque': 20,
+        'CodCarrinho': 5,
+        'CodCarrinhoPercurso': 6,
+        'ItemCarrinhoPercurso': '00001',
+        'Situacao': status,
+      };
+      final events = _Events();
+      final stages = _Query(
+        ExpeditionCartRouteInternshipConsultationModel.fromJson({
+          ...receipt,
+          'Origem': 'SE',
+          'CodOrigem': 20,
+          'Item': '00001',
+          'DataInicio': '2026-12-12',
+        }),
       );
-    }
-    expect(events.subscriptions, 1);
-    final remote = BasicEventModel.create(
-      session: 'other',
-      data: {
-        'ResponseIn': 'uuid',
-        'Mutation': [receipt],
-      },
-    );
-    events.listener!.callback(remote);
-    events.listener!.callback(remote);
-    await Future<void>.delayed(Duration.zero);
-    expect(updates, unorderedEquals(['CANCELADA', 'SEPARANDO']));
-    expect(stages.reads, 1);
-    expect(documents.reads, 1);
-    service.remove('true');
-    expect(events.listener, isNotNull);
-    service.remove('false');
-    expect(events.listener, isNull);
-  });
+      final documents = _Query(
+        SeparateConsultationModel.fromJson({...receipt, 'Situacao': 'SEPARANDO', 'DataEmissao': '2026-12-12'}),
+      );
+      final service = CartCancellationEvents(events, stages, documents);
+      final updates = <String>[];
+      for (final cart in [true, false]) {
+        service.add(
+          EventListenerModel(
+            id: cart.toString(),
+            event: Event.update,
+            callback: (event) {
+              updates.add(event.data!['Mutation'].single['Situacao'] as String);
+            },
+          ),
+          cart: cart,
+        );
+      }
+      expect(events.subscriptions, 2);
+      final remote = BasicEventModel.create(
+        session: 'other',
+        data: {
+          'ResponseIn': 'uuid',
+          'Mutation': [receipt],
+        },
+      );
+      events.listeners['separacao.carrinho.$action.listen']!.callback(remote);
+      events.listeners['separacao.carrinho.$action.listen']!.callback(remote);
+      await Future<void>.delayed(Duration.zero);
+      expect(updates, unorderedEquals([status, 'SEPARANDO']));
+      expect(stages.reads, 1);
+      expect(documents.reads, 1);
+      service.remove('true');
+      expect(events.listeners, isNotEmpty);
+      service.remove('false');
+      expect(events.listeners, isEmpty);
+    });
+  }
 }

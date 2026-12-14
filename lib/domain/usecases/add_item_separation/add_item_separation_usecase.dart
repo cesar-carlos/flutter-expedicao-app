@@ -1,5 +1,5 @@
 import 'package:data7_expedicao/domain/services/stock_shortage_pending_guard.dart';
-import 'dart:developer' as developer;
+import 'package:data7_expedicao/core/utils/app_logger.dart';
 
 import 'package:uuid/uuid.dart';
 
@@ -80,7 +80,9 @@ class AddItemSeparationUseCase {
       }
 
       // 4. Validar quantidade disponível
-      final availableQuantity = (separateItem.quantidade - separateItem.quantidadeSeparacao).toDouble();
+      final availableQuantity = double.parse(
+        (separateItem.quantidade - separateItem.quantidadeSeparacao).toStringAsFixed(4),
+      );
       if (availableQuantity < params.quantidade) {
         _recordOperationEnd(operationId, started, false);
         return failure(
@@ -93,7 +95,11 @@ class AddItemSeparationUseCase {
       }
 
       // 5. INSERT + UPDATE sem retry: timeout após insert gravado duplicaria item
-      final result = await _executeTransactionalOperation(params, separateItem, user);
+      if (user.codEmpresa != null && user.codEmpresa != params.codEmpresa) {
+        _recordOperationEnd(operationId, started, false);
+        return failure(AddItemSeparationFailure.invalidParams('Empresa da sessão divergente.'));
+      }
+      final result = await _writeScan(params, separateItem, operationId);
       final success = result.isSuccess();
       _recordOperationEnd(operationId, started, success);
       return result;
@@ -125,64 +131,113 @@ class AddItemSeparationUseCase {
     return appUser!.userSystemModel!;
   }
 
-  /// Executa a operação transacional de INSERT + UPDATE
-  Future<Result<AddItemSeparationSuccess>> _executeTransactionalOperation(
+  Future<Result<AddItemSeparationSuccess>> _writeScan(
     AddItemSeparationParams params,
-    SeparateItemModel separateItem,
-    UserSystemModel userSystem,
+    SeparateItemModel line,
+    String operationId,
   ) async {
-    SeparationItemModel? createdItem;
-
+    await shortageGuard?.ensureResolved(params.codEmpresa, params.codSepararEstoque, item: params.itemSepararEstoque);
+    final scan = _createSeparationItem(params, params.codEmpresa);
+    final target = line.copyWith(
+      quantidadeSeparacao: double.parse((line.quantidadeSeparacao + params.quantidade).toStringAsFixed(4)),
+    );
+    SeparationItemModel? inserted;
     try {
-      // INSERT: Criar e inserir novo item de separação
-      await shortageGuard?.ensureResolved(params.codEmpresa, params.codSepararEstoque, item: params.itemSepararEstoque);
-      final newSeparationItem = _createSeparationItem(params, userSystem.codEmpresa ?? params.codEmpresa);
-      final createdSeparationItems = await _separationItemRepository.insert(newSeparationItem);
-
-      if (createdSeparationItems.isEmpty) {
-        return failure(AddItemSeparationFailure.insertSeparationItemFailed('Falha ao inserir item de separação'));
+      final receipt = await _separationItemRepository.insert(scan);
+      if (receipt.length != 1 || !_matchesScan(receipt.single, scan)) {
+        throw DataFailure(message: 'Recibo da leitura inválido.');
       }
-
-      // Armazena referência para rollback se necessário
-      createdItem = createdSeparationItems.first;
-
-      // UPDATE: Atualizar quantidade de separação no separate_item
-      final updatedSeparateItem = separateItem.copyWith(
-        quantidadeSeparacao: (separateItem.quantidadeSeparacao + params.quantidade).toDouble(),
-      );
-
-      final updatedSeparateItems = await _separateItemRepository.update(updatedSeparateItem);
-
-      if (updatedSeparateItems.isEmpty) {
-        await _attemptRollback(createdItem);
-        return failure(AddItemSeparationFailure.updateSeparateItemFailed('Falha ao atualizar quantidade de separação'));
+      inserted = receipt.single;
+      final updated = await _separateItemRepository.update(target);
+      if (updated.length != 1 || !_matchesLine(updated.single, target)) {
+        throw DataFailure(message: 'Atualização da quantidade sem confirmação.');
       }
-
       return success(
         AddItemSeparationSuccess.create(
-          createdSeparationItem: createdSeparationItems.first,
-          updatedSeparateItem: updatedSeparateItems.first,
+          createdSeparationItem: inserted,
+          updatedSeparateItem: updated.single,
           addedQuantity: params.quantidade,
         ),
       );
-    } catch (e) {
-      if (createdItem != null) {
-        await _attemptRollback(createdItem);
+    } catch (error, stack) {
+      AppLogger.warning(
+        'Verificando leitura após falha de gravação',
+        tag: 'AddItemSeparationUseCase',
+        error: error,
+        stackTrace: stack,
+      );
+      final conflict = AppFailure.fromCaught(error).code == '50092';
+      try {
+        final query = QueryBuilder()
+          ..equals('CodEmpresa', params.codEmpresa)
+          ..equals('CodSepararEstoque', params.codSepararEstoque)
+          ..equals('CodCarrinhoPercurso', params.codCarrinhoPercurso)
+          ..equals('ItemCarrinhoPercurso', params.itemCarrinhoPercurso)
+          ..equals('CodProduto', params.codProduto);
+        if (inserted != null) query.equals('Item', inserted.item);
+        final (current, rows) = await (
+          _findSeparateItem(params, operationId: operationId),
+          _separationItemRepository.select(query..allRows()),
+        ).wait;
+        // A sessão pode ter várias leituras iguais. Só o item devolvido no INSERT identifica esta leitura.
+        if (!conflict &&
+            inserted != null &&
+            rows.length == 1 &&
+            rows.single.item == inserted.item &&
+            _matchesScan(rows.single, scan) &&
+            current != null &&
+            _matchesLine(current, target)) {
+          return success(
+            AddItemSeparationSuccess.create(
+              createdSeparationItem: rows.single,
+              updatedSeparateItem: current,
+              addedQuantity: params.quantidade,
+            ),
+          );
+        }
+      } catch (readError, readStack) {
+        AppLogger.warning(
+          'Falha ao conferir a leitura',
+          tag: 'AddItemSeparationUseCase',
+          error: readError,
+          stackTrace: readStack,
+        );
       }
-      rethrow; // Permitir que o catch externo trate a exceção
+      return failure(
+        AddItemSeparationFailure(
+          type: inserted == null
+              ? AddItemSeparationFailureType.insertSeparationItemFailed
+              : AddItemSeparationFailureType.updateSeparateItemFailed,
+          code: conflict ? '50092' : 'SCAN_UNCONFIRMED',
+          exception: error,
+          message: conflict
+              ? 'O estágio do carrinho foi alterado ou encerrado. Reabra a separação antes de continuar.'
+              : 'Leitura do produto ${params.codProduto} sem confirmação. Reabra o carrinho e confira os itens e a quantidade antes de repetir a leitura.',
+        ),
+      );
     }
   }
 
-  /// Tenta desfazer (rollback) o INSERT do item de separação em caso de falha
-  Future<void> _attemptRollback(SeparationItemModel itemToDelete) async {
-    try {
-      await _separationItemRepository.delete(itemToDelete);
-    } catch (e) {
-      // Log da falha no rollback - não pode fazer nada além de logar
-      // Em um sistema ideal, teríamos um mecanismo de retry ou compensação
-      developer.log('WARNING: Failed to rollback separation item after operation failure', error: e);
-    }
-  }
+  bool _matchesScan(SeparationItemModel row, SeparationItemModel expected) =>
+      RegExp(r'^\d{5}$').hasMatch(row.item) &&
+      row.item != '00000' &&
+      row.codEmpresa == expected.codEmpresa &&
+      row.codSepararEstoque == expected.codSepararEstoque &&
+      row.codCarrinhoPercurso == expected.codCarrinhoPercurso &&
+      row.itemCarrinhoPercurso == expected.itemCarrinhoPercurso &&
+      row.codProduto == expected.codProduto &&
+      row.codSeparador == expected.codSeparador &&
+      row.codUnidadeMedida == expected.codUnidadeMedida &&
+      row.sessionId == expected.sessionId &&
+      row.situacao == ExpeditionItemSituation.separado &&
+      row.quantidade == expected.quantidade;
+
+  bool _matchesLine(SeparateItemModel row, SeparateItemModel target) =>
+      row.codEmpresa == target.codEmpresa &&
+      row.codSepararEstoque == target.codSepararEstoque &&
+      row.item == target.item &&
+      row.codProduto == target.codProduto &&
+      row.quantidadeSeparacao == target.quantidadeSeparacao;
 
   /// Busca o item de separação correspondente aos parâmetros
   Future<SeparateItemModel?> _findSeparateItem(AddItemSeparationParams params, {required String operationId}) async {

@@ -1,3 +1,4 @@
+import 'package:data7_expedicao/domain/models/separate_progress_consultation_model.dart';
 import 'package:data7_expedicao/core/config/stock_shortage_feature.dart';
 import 'package:data7_expedicao/data/repositories/cart_cancellation_repository.dart';
 import 'package:data7_expedicao/domain/models/expedition_cart_route_internship_consultation_model.dart';
@@ -26,6 +27,7 @@ import 'package:data7_expedicao/domain/usecases/cancel_cart/cancel_cart_usecase.
 void registerCartModule(GetIt locator) {
   locator.registerLazySingleton<AddCartUseCase>(
     () => AddCartUseCase(
+      progress: locator<BasicConsultationRepository<SeparateProgressConsultationModel>>(),
       cartRepository: locator<BasicRepository<ExpeditionCartModel>>(),
       cartRouteRepository: locator<BasicRepository<ExpeditionCartRouteModel>>(),
       cartRouteInternshipRepository: locator<BasicRepository<ExpeditionCartRouteInternshipModel>>(),

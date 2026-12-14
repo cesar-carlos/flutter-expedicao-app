@@ -33,6 +33,32 @@ Após o sucesso, a tela retorna `save_cart`. O
 [CartItemCard](../../lib/ui/widgets/separate_items/cart_item_card.dart)
 mostra a confirmação e volta à lista de separações.
 
+## Falha ao salvar
+
+Se aparecer um aviso de mudança de situação, volte à lista e consulte
+novamente a separação e o carrinho antes de repetir a operação. O aviso
+sozinho não identifica quem alterou o estado nem confirma o fechamento.
+
+| O que aparece na nova consulta | Como proceder |
+| --- | --- |
+| Documento ou estágio fora de **Separando** | Confira se houve fechamento ou cancelamento em outra sessão. O coletor exige que ambos estejam em **Separando** para iniciar o salvamento. |
+| Documento e estágio em **Separando** | Confira as leituras, a permissão para salvar e as faltas pendentes. Resolva as pendências e verifique se a soma do físico com a falta excede o solicitado. |
+| Itens finalizados com estágio aberto, ou divergência entre estágio e carrinho | Interrompa as tentativas e encaminhe para conferência no servidor. Registre empresa, separação, carrinho, percurso, item do percurso, operador, horário e mensagem exibida. |
+
+### Confirmação pelo servidor
+
+O coletor envia os itens ativos em uma [única operação](../socket.md#salvamento-transacional).
+O servidor finaliza os físicos, mantém as faltas e grava o cadastro do
+carrinho e o estágio na mesma transação. O recibo confirma esse estágio.
+Consulte o documento para saber se a separação terminou.
+
+Se a resposta se perder, o coletor consulta o histórico, o cadastro,
+o progresso e os itens sem reenviar a operação. Para reconhecer o
+salvamento, verifica o estágio original, o autor e a finalização, compara
+os itens e descarta usos posteriores ou simultâneos. Se o resultado
+continuar incerto, reabra o carrinho pela lista e confira os dados.
+O picking bloqueia novas leituras e salvamentos nessa tela até a reabertura.
+
 ## Sinais sonoros
 
 | Evento | Método |
@@ -46,5 +72,5 @@ Ao repetir o mesmo som no Android, o [AudioService](../../lib/core/services/audi
 interrompe a reprodução anterior antes de tocar o arquivo novamente.
 
 Verifique os [testes de conclusão](../../test/ui/widgets/card_picking/components/picking_flow_controller_test.dart),
-os [testes de reversão do salvamento](../../test/domain/usecases/save_separation_cart_rollback_test.dart)
+os [testes de salvamento e recuperação](../../test/domain/usecases/save_separation_cart_rollback_test.dart)
 e o [roteiro de fechamento e conferência](falta-estoque-teste-manual.md#6-fechamento-e-conferência).

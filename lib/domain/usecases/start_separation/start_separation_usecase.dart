@@ -53,6 +53,8 @@ class StartSeparationUseCase {
       }
 
       return await _executeTransactionalOperation(params, separation);
+    } on AppFailure catch (e) {
+      return Failure(e);
     } on DataError catch (e) {
       return failure(AppFailure.fromCaught(e));
     } on Exception catch (e) {
@@ -98,7 +100,10 @@ class StartSeparationUseCase {
         ),
       );
 
-      return cartRoutes.isNotEmpty ? cartRoutes.first : null;
+      if (cartRoutes.length > 1) {
+        throw DataFailure(message: 'Mais de um percurso aberto. Confira a separação antes de continuar.');
+      }
+      return cartRoutes.isNotEmpty ? cartRoutes.single : null;
     } catch (e, stackTrace) {
       AppLogger.error(
         'Erro ao buscar carrinho percurso existente',
@@ -114,60 +119,45 @@ class StartSeparationUseCase {
     StartSeparationParams params,
     SeparateModel separation,
   ) async {
+    ExpeditionCartRouteModel? created;
     try {
-      final newCartRoute = _createCartRoute(params);
-      final createdCartRoutes = await _cartRouteRepository.insert(newCartRoute);
-
-      if (createdCartRoutes.isEmpty) {
-        return failure(StartSeparationFailure.insertCartRouteFailed('Falha ao inserir carrinho percurso'));
+      final routes = await _cartRouteRepository.insert(_createCartRoute(params));
+      if (routes.length != 1 ||
+          routes.single.codCarrinhoPercurso <= 0 ||
+          routes.single.codEmpresa != params.codEmpresa ||
+          routes.single.origem != params.origem ||
+          routes.single.codOrigem != params.codOrigem ||
+          routes.single.situacao != ExpeditionCartSituation.emSeparacao) {
+        throw DataFailure(message: 'Percurso não confirmado.');
       }
-
-      final updatedSeparation = separation.copyWith(situacao: ExpeditionSituation.separando);
-      try {
-        final updatedSeparations = await _separateRepository.update(updatedSeparation);
-
-        if (updatedSeparations.isEmpty) {
-          // Bug I: rollback do cartRoute inserido se update da separacao
-          // falhar — sem isso, ficava uma rota orfa apontando para uma
-          // separacao que ainda esta AGUARDANDO.
-          await _rollbackCartRouteInsertion(createdCartRoutes.first);
-          return failure(StartSeparationFailure.updateSeparateFailed('Falha ao atualizar situação da separação'));
-        }
-
-        return success(
-          StartSeparationSuccess.create(
-            createdCartRoute: createdCartRoutes.first,
-            updatedSeparation: updatedSeparations.first,
-          ),
-        );
-      } catch (e) {
-        // Bug I: rollback se a segunda etapa lancar
-        await _rollbackCartRouteInsertion(createdCartRoutes.first);
-        rethrow;
+      created = routes.single;
+      final updated = await _separateRepository.update(separation.copyWith(situacao: ExpeditionSituation.separando));
+      if (updated.length != 1 ||
+          updated.single.codEmpresa != params.codEmpresa ||
+          updated.single.codSepararEstoque != params.codOrigem ||
+          updated.single.situacao != ExpeditionSituation.separando) {
+        throw DataFailure(message: 'Início de separação não confirmado.');
       }
-    } catch (e, stackTrace) {
-      AppLogger.error(
-        'Erro ao executar operação transacional de início de separação',
-        tag: 'StartSeparationUseCase',
-        error: e,
-        stackTrace: stackTrace,
-      );
-      rethrow;
-    }
-  }
-
-  /// Bug I: rollback best-effort — deleta a rota recém-inserida se a
-  /// atualização da separação para SEPARANDO falhar. Erros silenciados
-  /// (só logam) para não mascarar o erro original.
-  Future<void> _rollbackCartRouteInsertion(ExpeditionCartRouteModel insertedRoute) async {
-    try {
-      await _cartRouteRepository.delete(insertedRoute);
-    } catch (e, stackTrace) {
+      return success(StartSeparationSuccess.create(createdCartRoute: created, updatedSeparation: updated.single));
+    } catch (error, stack) {
       AppLogger.warning(
-        'Falha no rollback da inserção de cartRoute durante startSeparation — estado pode estar inconsistente',
+        'Reconsultando início da separação',
         tag: 'StartSeparationUseCase',
-        error: e,
-        stackTrace: stackTrace,
+        error: error,
+        stackTrace: stack,
+      );
+      final (current, route) = await (_findSeparation(params), _findExistingCartRoute(params)).wait;
+      if (route != null && current != null && current.situacao == ExpeditionSituation.separando) {
+        if (created?.codCarrinhoPercurso == route.codCarrinhoPercurso) {
+          return success(StartSeparationSuccess.create(createdCartRoute: route, updatedSeparation: current));
+        }
+        return failure(StartSeparationFailure.separationAlreadyStarted(route.codCarrinhoPercurso));
+      }
+      return failure(
+        DataFailure(
+          message:
+              'Início não confirmado. Confira o percurso e a separação antes de continuar. ${AppFailure.forUser(error)}',
+        ),
       );
     }
   }

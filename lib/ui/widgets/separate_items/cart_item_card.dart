@@ -336,28 +336,20 @@ class _CartItemCardState extends State<CartItemCard> {
 
     try {
       final params = SaveSeparationCartParams(
+        codCarrinho: currentCart.codCarrinho,
         codEmpresa: currentCart.codEmpresa,
         codCarrinhoPercurso: currentCart.codCarrinhoPercurso,
         itemCarrinhoPercurso: currentCart.item,
         codSepararEstoque: currentCart.codOrigem,
       );
 
-      final outcome = await _coordinator
-          .finalizeCart(params)
-          .timeout(
-            UIConstants.networkTimeout,
-            onTimeout: () {
-              throw TimeoutException(
-                'Operação excedeu o tempo limite de ${UIConstants.networkTimeout.inSeconds} segundos',
-              );
-            },
-          );
-
+      final outcome = await _coordinator.finalizeCart(params);
       if (context.mounted) {
         _ensureLoadingDialogClosed();
       }
 
       if (outcome is FinalizeCartFailure) {
+        if (widget.viewModel != null) unawaited(widget.viewModel!.refresh());
         final failure = outcome.failure;
         if (context.mounted && failure != null) {
           _showErrorDialog(context, failure);
@@ -381,7 +373,7 @@ class _CartItemCardState extends State<CartItemCard> {
       if (context.mounted) {
         ScaffoldMessenger.of(context).showSnackBar(
           SnackBar(
-            content: Text('Tempo esgotado. Verifique sua conexão e tente novamente.'),
+            content: Text('Tempo esgotado. Reabra o carrinho e confira o resultado.'),
             backgroundColor: AppColors.error,
             duration: UIConstants.snackBarMediumDuration,
           ),

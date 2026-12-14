@@ -20,19 +20,31 @@ class CartCancellationEvents {
 
   void add(EventListenerModel listener, {required bool cart}) {
     if (_listeners.isEmpty) {
-      events.subscribe(
-        'separacao.carrinho.cancelar.listen',
-        EventListenerModel(id: _id, event: Event.update, callback: (event) => unawaited(_handle(event))),
-      );
+      for (final (action, status) in [
+        ('cancelar', ExpeditionSituation.cancelada),
+        ('salvar', ExpeditionSituation.separado),
+      ]) {
+        events.subscribe(
+          'separacao.carrinho.$action.listen',
+          EventListenerModel(
+            id: '$_id-$action',
+            event: Event.update,
+            callback: (event) => unawaited(_handle(event, status)),
+          ),
+        );
+      }
     }
     _listeners[listener.id] = (cart: cart, callback: listener.callback);
   }
 
   void remove(String id) {
-    if (_listeners.remove(id) != null && _listeners.isEmpty) events.unsubscribe(_id);
+    if (_listeners.remove(id) != null && _listeners.isEmpty) {
+      events.unsubscribe('$_id-cancelar');
+      events.unsubscribe('$_id-salvar');
+    }
   }
 
-  Future<void> _handle(BasicEventModel event) async {
+  Future<void> _handle(BasicEventModel event, ExpeditionSituation status) async {
     final rows = event.data?['Mutation'];
     final response = event.data?['ResponseIn'];
     if (rows is! List || rows.length != 1 || rows.single is! Map || response is! String || response.isEmpty) return;
@@ -42,7 +54,7 @@ class CartCancellationEvents {
         route = row['CodCarrinhoPercurso'],
         stage = row['ItemCarrinhoPercurso'],
         cart = row['CodCarrinho'];
-    if (row['Situacao'] != 'CANCELADA' ||
+    if (row['Situacao'] != status.code ||
         company is! int ||
         company <= 0 ||
         document is! int ||
@@ -50,12 +62,13 @@ class CartCancellationEvents {
         route is! int ||
         route <= 0 ||
         stage is! String ||
+        stage == '00000' ||
         !RegExp(r'^\d{5}$').hasMatch(stage) ||
         cart is! int ||
         cart <= 0) {
       return;
     }
-    final key = '${event.session}/$response/$company/$document/$route/$stage';
+    final key = '${status.code}/${event.session}/$response/$company/$document/$route/$stage/$cart';
     if (!_seen.add(key)) return;
     if (_seen.length > 128) _seen.remove(_seen.first);
     // O recibo compacto não substitui os modelos completos usados pelas telas.
@@ -78,8 +91,8 @@ class CartCancellationEvents {
                   current.codCarrinhoPercurso != route ||
                   current.item != stage ||
                   current.codCarrinho != cart ||
-                  current.situacao != ExpeditionSituation.cancelada) {
-                throw StateError('Estágio divergente após cancelamento.');
+                  current.situacao != status) {
+                throw StateError('Estágio divergente após alteração do carrinho.');
               }
               freshStage = current.toJson();
             }),
@@ -92,7 +105,7 @@ class CartCancellationEvents {
             .then((values) {
               final current = values.single;
               if (current.codEmpresa != company || current.codSepararEstoque != document) {
-                throw StateError('Separação divergente após cancelamento.');
+                throw StateError('Separação divergente após alteração do carrinho.');
               }
               freshDocument = current.toJson();
             }),
@@ -100,7 +113,7 @@ class CartCancellationEvents {
     } catch (error, stack) {
       _seen.remove(key);
       AppLogger.warning(
-        'Falha ao reler cancelamento remoto',
+        'Falha ao reler alteração remota do carrinho',
         tag: 'CartCancellationEvents',
         error: error,
         stackTrace: stack,
@@ -128,7 +141,7 @@ class CartCancellationEvents {
         listener.callback(update);
       } catch (error, stack) {
         AppLogger.warning(
-          'Falha na atualização da tela após cancelamento',
+          'Falha na atualização da tela após alteração do carrinho',
           tag: 'CartCancellationEvents',
           error: error,
           stackTrace: stack,

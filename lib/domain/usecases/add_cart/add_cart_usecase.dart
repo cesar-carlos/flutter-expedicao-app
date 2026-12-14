@@ -1,3 +1,4 @@
+import 'package:data7_expedicao/domain/models/separate_progress_consultation_model.dart';
 import 'package:data7_expedicao/domain/usecases/base_usecase.dart';
 import 'package:data7_expedicao/domain/models/expedition_cart_model.dart';
 import 'package:data7_expedicao/domain/models/expedition_origem_model.dart';
@@ -29,9 +30,11 @@ class AddCartUseCase extends UseCase<AddCartSuccess, AddCartParams> {
   final BasicConsultationRepository<ExpeditionCartConsultationModel> _cartConsultationRepository;
   final BasicRepository<ExpeditionInternshipModel> _expeditionInternshipRepository;
   final UserSystemRepository _userSystemRepository;
+  final BasicConsultationRepository<SeparateProgressConsultationModel> progress;
   final IUserSessionService _userSessionService;
 
   AddCartUseCase({
+    required this.progress,
     required BasicRepository<ExpeditionCartModel> cartRepository,
     required BasicRepository<ExpeditionCartRouteModel> cartRouteRepository,
     required BasicRepository<ExpeditionCartRouteInternshipModel> cartRouteInternshipRepository,
@@ -55,16 +58,15 @@ class AddCartUseCase extends UseCase<AddCartSuccess, AddCartParams> {
         return failure(AddCartFailure.invalidParameters(errors));
       }
 
-      final hasResolvedRoute =
-          params.origem == ExpeditionOrigem.separacaoEstoque &&
-          params.codCarrinhoPercurso != null &&
-          params.codCarrinhoPercurso! > 0;
-
-      final cartLookup = params.scannedCart != null
-          ? Future.value(success(params.scannedCart!))
-          : _findCartByCode(params.codCarrinho);
-      final routeLookup = hasResolvedRoute ? Future.value(success(params.codCarrinhoPercurso!)) : _findRoute(params);
-
+      if (params.scannedCart != null &&
+          (params.scannedCart?.codEmpresa != params.codEmpresa ||
+              params.scannedCart?.codCarrinho != params.codCarrinho)) {
+        return failure(
+          AddCartFailure.invalidParameters('O carrinho lido não corresponde à empresa ou ao código selecionado.'),
+        );
+      }
+      final cartLookup = _findCartByCode(params.codEmpresa, params.codCarrinho);
+      final routeLookup = _findRoute(params);
       final (user, cartsResult, internshipResult, routeResult) = await (
         _loadAndEnsureUserSystemModel(),
         cartLookup,
@@ -100,7 +102,6 @@ class AddCartUseCase extends UseCase<AddCartSuccess, AddCartParams> {
       }
       final internshipCode = internshipResult.getOrNull()!;
 
-      await _updateCartSituation(cart);
       final cartRouteInternshipModel = _createCartRouteInternship(
         params,
         cart,
@@ -110,10 +111,19 @@ class AddCartUseCase extends UseCase<AddCartSuccess, AddCartParams> {
       );
 
       try {
-        await _cartRouteInternshipRepository.insert(cartRouteInternshipModel);
+        await _updateCartSituation(cart);
+        final inserted = await _cartRouteInternshipRepository.insert(cartRouteInternshipModel);
+        if (inserted.length != 1 ||
+            inserted.single.codCarrinho != cart.codCarrinho ||
+            inserted.single.codEmpresa != params.codEmpresa ||
+            inserted.single.codOrigem != params.codOrigem ||
+            inserted.single.origem != params.origem ||
+            inserted.single.codCarrinhoPercurso != resolvedCodCarrinhoPercurso ||
+            inserted.single.situacao != ExpeditionSituation.separando) {
+          throw DataFailure(message: 'Estágio divergente após inclusão.');
+        }
       } catch (e) {
-        await _rollbackCartSituation(cart);
-        rethrow;
+        return await _reviewOpening(params, resolvedCodCarrinhoPercurso, e);
       }
 
       return success(
@@ -139,17 +149,35 @@ class AddCartUseCase extends UseCase<AddCartSuccess, AddCartParams> {
     return failure(AddCartFailure.repositoryError(error));
   }
 
-  Future<void> _rollbackCartSituation(ExpeditionCartConsultationModel cart) async {
+  Future<Result<AddCartSuccess>> _reviewOpening(AddCartParams p, int route, Object error) async {
+    AppLogger.warning('Inclusão do carrinho sem confirmação', tag: 'AddCartUseCase', error: error);
     try {
-      await _cartRepository.update(cart.toCartModel(situacao: ExpeditionCartSituation.liberado));
-    } catch (e, stackTrace) {
-      AppLogger.warning(
-        'Falha no rollback do cart apos erro na criacao da rota — estado pode estar inconsistente',
-        tag: 'AddCartUseCase',
-        error: e,
-        stackTrace: stackTrace,
-      );
+      final (cart, stages, current) = await (
+        _findCartByCode(p.codEmpresa, p.codCarrinho),
+        _cartRouteInternshipRepository.select(
+          QueryBuilder()
+            ..equals('CodEmpresa', p.codEmpresa)
+            ..equals('CodCarrinhoPercurso', route)
+            ..equals('CodCarrinho', p.codCarrinho)
+            ..equals('Situacao', ExpeditionSituation.separando.code),
+        ),
+        _findRoute(p),
+      ).wait;
+      if (cart.isSuccess() && current.getOrNull() == route && stages.isEmpty) {
+        return failure(
+          AddCartFailure.repositoryError(
+            'Inclusão não confirmada. Confira o cadastro e o percurso antes de tentar novamente.',
+          ),
+        );
+      }
+    } catch (e, stack) {
+      AppLogger.warning('Falha ao reler a abertura', tag: 'AddCartUseCase', error: e, stackTrace: stack);
     }
+    return failure(
+      AddCartFailure.repositoryError(
+        'Confira a separação e o uso atual do carrinho antes de prosseguir. ${AppFailure.forUser(error)}',
+      ),
+    );
   }
 
   Future<AppUser?> _loadAndEnsureUserSystemModel() async {
@@ -192,17 +220,20 @@ class AddCartUseCase extends UseCase<AddCartSuccess, AddCartParams> {
     }
   }
 
-  Future<Result<ExpeditionCartConsultationModel>> _findCartByCode(int codCarrinho) async {
+  Future<Result<ExpeditionCartConsultationModel>> _findCartByCode(int company, int codCarrinho) async {
     try {
       final carts = await _cartConsultationRepository.selectConsultation(
-        QueryBuilder().equals('CodCarrinho', codCarrinho),
+        QueryBuilder().equals('CodEmpresa', company).equals('CodCarrinho', codCarrinho),
       );
 
       if (carts.isEmpty) {
         return failure(AddCartFailure.cartNotFound(codCarrinho.toString()));
       }
 
-      return success(carts.first);
+      if (carts.length != 1 || carts.single.codEmpresa != company || carts.single.codCarrinho != codCarrinho) {
+        return failure(AddCartFailure.invalidParameters('Carrinho divergente. Recarregue a separação.'));
+      }
+      return success(carts.single);
     } catch (e) {
       return failure(AddCartFailure.repositoryError(e));
     }
@@ -218,19 +249,40 @@ class AddCartUseCase extends UseCase<AddCartSuccess, AddCartParams> {
   Future<Result<int>> _findRoute(AddCartParams params) async {
     try {
       if (params.origem == ExpeditionOrigem.separacaoEstoque) {
-        final cartRouteModels = await _cartRouteRepository.select(
-          ExpeditionCartRouteQuery.activeByOrigin(
-            codEmpresa: params.codEmpresa,
-            origem: params.origem,
-            codOrigem: params.codOrigem,
+        final (cartRouteModels, documents) = await (
+          _cartRouteRepository.select(
+            ExpeditionCartRouteQuery.activeByOrigin(
+              codEmpresa: params.codEmpresa,
+              origem: params.origem,
+              codOrigem: params.codOrigem,
+            ),
           ),
-        );
-
+          progress.selectConsultation(
+            QueryBuilder()
+              ..equals('CodEmpresa', params.codEmpresa)
+              ..equals('CodSepararEstoque', params.codOrigem),
+          ),
+        ).wait;
+        if (documents.length != 1 ||
+            documents.single.codEmpresa != params.codEmpresa ||
+            documents.single.codSepararEstoque != params.codOrigem ||
+            documents.single.situacao != ExpeditionSituation.separando) {
+          return failure(AddCartFailure.invalidParameters('A separação não está aberta. Recarregue o documento.'));
+        }
         if (cartRouteModels.isEmpty) {
           return failure(AddCartFailure.routeNotFound('separacaoEstoque'));
         }
 
-        return success(cartRouteModels.first.codCarrinhoPercurso);
+        if (cartRouteModels.length != 1 ||
+            cartRouteModels.single.codEmpresa != params.codEmpresa ||
+            cartRouteModels.single.codOrigem != params.codOrigem ||
+            cartRouteModels.single.origem != params.origem ||
+            cartRouteModels.single.situacao != ExpeditionCartSituation.emSeparacao ||
+            (params.codCarrinhoPercurso != null &&
+                params.codCarrinhoPercurso != cartRouteModels.single.codCarrinhoPercurso)) {
+          return failure(AddCartFailure.invalidParameters('Percurso alterado ou duplicado. Recarregue a separação.'));
+        }
+        return success(cartRouteModels.single.codCarrinhoPercurso);
       }
 
       if (params.origem == ExpeditionOrigem.compraMercadoria) {
@@ -255,7 +307,13 @@ class AddCartUseCase extends UseCase<AddCartSuccess, AddCartParams> {
   }
 
   Future<void> _updateCartSituation(ExpeditionCartConsultationModel cart) async {
-    await _cartRepository.update(cart.toCartModel(situacao: ExpeditionCartSituation.emSeparacao));
+    final updated = await _cartRepository.update(cart.toCartModel(situacao: ExpeditionCartSituation.emSeparacao));
+    if (updated.length != 1 ||
+        updated.single.codEmpresa != cart.codEmpresa ||
+        updated.single.codCarrinho != cart.codCarrinho ||
+        updated.single.situacao != ExpeditionCartSituation.emSeparacao) {
+      throw DataFailure(message: 'Não foi possível confirmar a reserva do carrinho.');
+    }
   }
 
   Future<Result<int>> _findInternship(ExpeditionOrigem origem) async {

@@ -123,6 +123,7 @@ class AddItemSeparationFailure extends AppFailure {
 
   @override
   String get userMessage {
+    if (code == '50092' || code == 'SCAN_UNCONFIRMED') return message;
     switch (type) {
       case AddItemSeparationFailureType.invalidParams:
         return 'Dados inválidos para adicionar item';

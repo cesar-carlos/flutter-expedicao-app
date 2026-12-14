@@ -174,6 +174,19 @@ A situação exibida deve corresponder à persistida pelo servidor. QE não pode
 virar FN, quantidade física ou item de conferência. Sucesso de registro não
 comprova devolução comercial nem entrega de aviso ao lançador.
 
+### Salvamento com duas sessões
+
+1. Use o servidor com [salvamento transacional](../socket.md#salvamento-transacional).
+   Abra o mesmo carrinho em duas sessões autorizadas. Salve na primeira e
+   confirme a atualização do estágio e do documento na segunda.
+2. Altere uma quantidade entre a consulta e o envio. Confira a recusa
+   e a releitura sem gravações parciais. Repita concorrendo com cancelamento.
+3. Interrompa a resposta após o commit. Confira a recuperação pelo histórico,
+   autor, FN e QE, sem segundo envio. Repita com uso posterior do carrinho
+   em um percurso de número menor. O coletor deve pedir revisão.
+4. Confira um fechamento só com QE e outro com físicos e QE. Verifique no
+   servidor que apenas SP passou a FN e que a falta não entrou na conferência.
+
 ## 7. Resposta perdida, reinício e concorrência
 
 Para simular resposta perdida, interromper a conexão após o envio e antes da

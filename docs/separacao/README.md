@@ -9,6 +9,7 @@ para entender a atribuição do documento e a inclusão de carrinhos.
 | Identificar o próximo produto | [Filtros e ordenação](product-ordering-logic.md) |
 | Ler códigos e acompanhar o saldo | [Fluxo de picking](picking-implementation-analysis.md) |
 | Concluir o setor ou salvar o carrinho | [Confirmação de salvamento](auto-save-implementation.md) |
+| Investigar aviso de mudança de situação ou perda de conexão ao salvar | [Falha ao salvar](auto-save-implementation.md#falha-ao-salvar) |
 | Informar ou alterar uma falta | [Contrato da falta de estoque](../socket.md#falta-de-estoque-no-exp) |
 | Excluir uma marca ou cancelar o carrinho | [Cancelamento e reconciliação](../socket.md#cancelamento-no-servidor-1140) |
 

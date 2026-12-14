@@ -12,6 +12,7 @@ class ExpeditionCartRouteQuery {
       ..equals('CodEmpresa', codEmpresa)
       ..equals('Origem', origem.code)
       ..equals('CodOrigem', codOrigem)
-      ..notEquals('Situacao', ExpeditionCartRouterSituation.cancelada.code);
+      ..equals('Situacao', ExpeditionCartRouterSituation.emSeparacao.code)
+      ..allRows(orderField: 'CodCarrinhoPercurso');
   }
 }

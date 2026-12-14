@@ -1,10 +1,12 @@
 class SaveSeparationCartParams {
+  final int codCarrinho;
   final int codEmpresa;
   final int codCarrinhoPercurso;
   final String itemCarrinhoPercurso;
   final int codSepararEstoque;
 
   const SaveSeparationCartParams({
+    required this.codCarrinho,
     required this.codEmpresa,
     required this.codCarrinhoPercurso,
     required this.itemCarrinhoPercurso,
@@ -16,6 +18,7 @@ class SaveSeparationCartParams {
   List<String> get validationErrors {
     final errors = <String>[];
 
+    if (codCarrinho <= 0) errors.add('Carrinho inválido');
     if (codEmpresa <= 0) {
       errors.add('Código da empresa deve ser maior que zero');
     }
@@ -24,12 +27,9 @@ class SaveSeparationCartParams {
       errors.add('Código do carrinho percurso deve ser maior que zero');
     }
 
-    if (itemCarrinhoPercurso.isEmpty) {
-      errors.add('Item carrinho percurso não pode estar vazio');
-    } else if (itemCarrinhoPercurso.length > 5) {
-      errors.add('Item carrinho percurso deve ter no máximo 5 caracteres');
+    if (!RegExp(r'^\d{5}$').hasMatch(itemCarrinhoPercurso) || itemCarrinhoPercurso == '00000') {
+      errors.add('Estágio inválido. Recarregue o carrinho.');
     }
-
     if (codSepararEstoque <= 0) {
       errors.add('Código de separar estoque deve ser maior que zero');
     }

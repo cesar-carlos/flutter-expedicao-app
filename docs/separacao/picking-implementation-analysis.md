@@ -24,9 +24,16 @@ e a [configuração do leitor Android](../scanner-broadcast-android.md).
    O [ScanInputProcessor](../../lib/ui/widgets/card_picking/components/scan_input_processor.dart)
    redefine a quantidade temporária, invalida o cache da leitura e dispara
    a verificação de conclusão do setor.
-4. Se a sincronização falhar, o coletor mostra o erro, restaura a quantidade
-   afetada e recalcula o próximo item. O [salvamento do carrinho](auto-save-implementation.md)
-   é uma etapa posterior.
+4. O coletor processa em ordem as leituras da mesma linha. A gravação da
+   leitura e a atualização da quantidade ainda são chamadas separadas.
+   Se uma resposta falhar, o coletor consulta os registros sem reenviar
+   a leitura nem apagá-la. Só confirma a recuperação quando conhece a
+   chave devolvida pela inclusão e encontra a mesma leitura e o total esperado.
+5. Em conflito `50092` ou resultado incerto, o coletor desfaz a indicação
+   provisória na tela, interrompe as leituras pendentes e bloqueia o
+   [salvamento](auto-save-implementation.md) nessa tela. Reabra o carrinho
+   e confira os itens e o total antes de ler novamente. Se divergirem,
+   interrompa a coleta e solicite a conferência do documento no servidor.
 
 ## Saldo e avanço
 

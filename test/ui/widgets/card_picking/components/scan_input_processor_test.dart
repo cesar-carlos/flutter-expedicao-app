@@ -1,3 +1,4 @@
+import 'package:data7_expedicao/domain/repositories/i_cart_save_repository.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 import 'package:data7_expedicao/core/services/audio_service.dart';
@@ -195,7 +196,7 @@ SaveSeparationCartUseCase _buildSaveCartUseCase(_FakeUserSessionService userSess
     separateProgressRepository: _FakeConsultationRepository<SeparateProgressConsultationModel>(
       onSelect: (_) async => <SeparateProgressConsultationModel>[],
     ),
-    separationItemModelRepository: _FakeBasicRepository<SeparationItemModel>(),
+    repository: _FakeCartSave(),
     cartRepository: _FakeBasicRepository<ExpeditionCartModel>(),
     userSessionService: userSessionService,
   );
@@ -384,3 +385,5 @@ void main() {
     });
   });
 }
+
+class _FakeCartSave extends Fake implements ICartSaveRepository {}

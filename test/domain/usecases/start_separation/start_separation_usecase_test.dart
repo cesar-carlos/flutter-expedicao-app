@@ -234,8 +234,8 @@ bool _matchesStartRoute(ExpeditionCartRouteModel r, QueryBuilder qb) {
       include = include && r.codOrigem == p.value;
     } else if (p.key == 'Origem' && p.operator == '=') {
       include = include && r.origem.code == p.value;
-    } else if (p.key == 'Situacao' && p.operator == '!=') {
-      include = include && r.situacao.code != p.value;
+    } else if (p.key == 'Situacao' && p.operator == '=') {
+      include = include && r.situacao.code == p.value;
     }
   }
   return include;

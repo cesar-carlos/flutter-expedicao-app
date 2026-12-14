@@ -154,24 +154,11 @@ class PickingFlowController {
     // yield one event-loop tick so the dialog builder executes before saveCart starts
     await Future<void>.delayed(Duration.zero);
 
-    AppLogger.progress(
-      'Iniciando salvamento com timeout de ${UIConstants.networkTimeout.inSeconds}s',
-      tag: 'PickingFlowController',
-    );
+    AppLogger.progress('Iniciando salvamento transacional', tag: 'PickingFlowController');
 
     bool savedSuccessfully = false;
     try {
-      final result = await viewModel.saveCart().timeout(
-        UIConstants.networkTimeout,
-        onTimeout: () {
-          AppLogger.error(
-            'Timeout ao salvar carrinho (${UIConstants.networkTimeout.inSeconds}s)',
-            tag: 'PickingFlowController',
-          );
-          throw TimeoutException('Operação excedeu o tempo limite de ${UIConstants.networkTimeout.inSeconds} segundos');
-        },
-      );
-
+      final result = await viewModel.saveCart();
       result.fold(
         (_) {
           savedSuccessfully = true;
@@ -226,10 +213,7 @@ class PickingFlowController {
           if (!navigator.mounted) return;
           _ensureLoadingDialogClosed();
           if (navigator.mounted) {
-            _showErrorDialog(
-              navigator,
-              AppFailure.forUser(e, fallback: 'Erro ao salvar carrinho. Tente novamente.'),
-            );
+            _showErrorDialog(navigator, AppFailure.forUser(e, fallback: 'Erro ao salvar carrinho. Tente novamente.'));
           }
         }
 
@@ -313,8 +297,8 @@ class PickingFlowController {
       _ensureLoadingDialogClosed();
       _showErrorDialog(
         navigator,
-        'A operação demorou muito tempo. Verifique sua conexão e tente novamente.',
-        details: 'Timeout após ${UIConstants.networkTimeout.inSeconds} segundos',
+        'Reabra o carrinho e confira o resultado antes de prosseguir.',
+        details: 'Tempo de resposta esgotado.',
       );
     }
 

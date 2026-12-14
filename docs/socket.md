@@ -3,9 +3,10 @@
 - [Login e usuários](#login-e-usuários)
 - [Consultas e atualizações parciais](#consultas-e-atualizações-parciais)
 - [Erros e emergência](#erros-e-emergência)
+- [Salvamento transacional](#salvamento-transacional)
 - [Falta de estoque](#falta-de-estoque-no-exp) e [cancelamento](#cancelamento-no-servidor-1140)
 
-O contrato de referência fica em `D:\Developer\Node\data7-api-pix Campo\docs`.
+O contrato de referência fica em `D:\Developer\Node\expedicao-server\docs`.
 Consulte `comunicacao.md`, `socket/protecoes-cliente.md` e `expedicao/regras.md`
 para as regras gerais. Confira separadamente a versão implantada e as
 migrações de cada base antes de distribuir o coletor.
@@ -122,6 +123,33 @@ Com `Acao=desconectar`, o coletor bloqueia consultas, gravações e reconexão
 automática. O picking cancela a espera e a fila de ressincronização,
 sem reenviar operações em andamento. O usuário pode reconectar pelo diálogo
 de sessão encerrada. O coletor não chama o endpoint interno de emergência.
+
+## Salvamento transacional
+
+**Implante o servidor com o evento de salvamento antes do coletor.**
+A implementação é posterior à 1.1.40. Confira `docs/socket/salvamento-carrinho.md`
+no servidor. Essa mudança não exige uma migração adicional à cadeia
+já prevista. O coletor não volta às gravações individuais em caso de erro.
+
+O [repositório](../lib/data/repositories/cart_save_repository.dart) envia
+uma única mutação em `separacao.carrinho.salvar` com `CodEmpresa`,
+`CodSepararEstoque`, `CodCarrinho`, `CodCarrinhoPercurso`,
+`ItemCarrinhoPercurso`, `CodUsuario` e `Itens`. A lista inclui todas as
+páginas de SP, FN e QE, sem CA. Cada registro contém `Item` da leitura ou
+marca, `CodProduto`, `Situacao` e `Quantidade` positiva em texto decimal
+com quatro casas. Os itens do estágio e das leituras têm cinco dígitos.
+
+O recibo único deve repetir as cinco chaves do carrinho e indicar
+`Situacao=SEPARADO`. O evento `separacao.carrinho.salvar.listen` dispara
+a releitura do estágio e do documento para as outras sessões. Não deduza
+o encerramento do documento a partir da situação do estágio.
+
+| Retorno | Verificação |
+| --- | --- |
+| 50090 | Operador, vínculo, destino e situação do documento ou percurso |
+| 50091 | Demanda, físicos e faltas do documento |
+| 50092 | Histórico e itens alterados. Reabrir e confirmar novamente |
+| Sem resposta ou recibo divergente | [Recuperação sem reenvio](separacao/auto-save-implementation.md#falha-ao-salvar) |
 
 ## Falta de estoque no exp
 
