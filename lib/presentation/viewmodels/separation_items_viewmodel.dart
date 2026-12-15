@@ -103,6 +103,16 @@ class SeparationItemsViewModel extends ChangeNotifier {
   static const String _cartDeleteListenerId = 'separation_items_viewmodel_cart_delete';
   bool _cartEventListenersRegistered = false;
   bool _isRefreshing = false;
+  bool _loadingCarts = false;
+
+  void _flushQueuedResync() {
+    if (_disposed || !_silentResyncQueued || _silentResyncInFlight || _isRefreshing || isLoading || _loadingCarts) {
+      return;
+    }
+    _silentResyncQueued = false;
+    unawaited(resyncVisibleDataSilently());
+  }
+
   bool _silentResyncInFlight = false;
   bool _silentResyncQueued = false;
 
@@ -188,14 +198,18 @@ class SeparationItemsViewModel extends ChangeNotifier {
     } catch (e) {
       if (_disposed) return;
       _setError('Erro ao carregar itens da separação: ${_getErrorMessage(e)}');
+    } finally {
+      _flushQueuedResync();
     }
   }
 
   Future<void> loadSeparationCarts(SeparateConsultationModel separation) async {
     if (_disposed) return;
 
+    _loadingCarts = true;
     try {
       final queryBuilder = QueryBuilder()
+        ..equals('CodEmpresa', separation.codEmpresa)
         ..equals('CodOrigem', separation.codSepararEstoque.toString())
         ..equals('Origem', ExpeditionOrigem.separacaoEstoque.code)
         ..orderByDesc('Item')
@@ -220,6 +234,9 @@ class SeparationItemsViewModel extends ChangeNotifier {
       AppLogger.warning('Erro ao carregar carrinhos da separacao', tag: 'SeparationItemsVM', error: e, stackTrace: s);
       _cartsLoaded = true;
       _safeNotifyListeners();
+    } finally {
+      _loadingCarts = false;
+      _flushQueuedResync();
     }
   }
 
@@ -236,7 +253,8 @@ class SeparationItemsViewModel extends ChangeNotifier {
         await loadAvailableSectors();
       }
     } finally {
-      if (!_disposed) _isRefreshing = false;
+      _isRefreshing = false;
+      _flushQueuedResync();
     }
   }
 
@@ -255,7 +273,8 @@ class SeparationItemsViewModel extends ChangeNotifier {
         await loadAvailableSectors();
       }
     } finally {
-      if (!_disposed) _isRefreshing = false;
+      _isRefreshing = false;
+      _flushQueuedResync();
     }
   }
 
@@ -267,7 +286,8 @@ class SeparationItemsViewModel extends ChangeNotifier {
       return;
     }
 
-    if (_isRefreshing || isLoading) {
+    if (_isRefreshing || isLoading || _loadingCarts) {
+      _silentResyncQueued = true;
       return;
     }
 

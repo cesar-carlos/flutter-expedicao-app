@@ -404,6 +404,34 @@ void main() {
       expect(viewModel.carts, isEmpty);
     });
 
+    test('aviso durante a consulta de carrinhos relê itens e estágios da empresa', () async {
+      final separation = buildSeparation();
+      await viewModel.loadSeparationItems(separation);
+      viewModel.startCartEventMonitoring();
+      var reads = 0;
+      cartRepository.onSelect = (query) async {
+        expect(query.fetchAllPages, isTrue);
+        expect(query.params.singleWhere((param) => param.key == 'CodEmpresa').value, separation.codEmpresa);
+        if (++reads == 1) {
+          eventRepository.emit(
+            BasicEventModel.create(
+              eventType: Event.update,
+              data: {
+                'Mutation': [buildCart().toJson()],
+              },
+            ),
+          );
+          return [];
+        }
+        return [buildCart()];
+      };
+      await viewModel.loadSeparationCarts(separation);
+      await Future<void>.delayed(Duration.zero);
+      expect(reads, 2);
+      expect(itemRepository.selectCallCount, 2);
+      expect(viewModel.carts, hasLength(1));
+    });
+
     test('cart event ignores unrelated carts from another separation', () async {
       final separation = buildSeparation();
       final item = buildItem();

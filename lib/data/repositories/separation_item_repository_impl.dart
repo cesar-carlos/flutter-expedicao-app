@@ -1,3 +1,5 @@
+import 'package:data7_expedicao/core/errors/app_error.dart';
+import 'package:data7_expedicao/domain/models/situation/expedition_item_situation_model.dart';
 import 'package:data7_expedicao/core/constants/ui_constants.dart';
 import 'package:data7_expedicao/core/network/socket_request_helper.dart';
 import 'package:data7_expedicao/domain/models/pagination/query_builder.dart';
@@ -12,7 +14,6 @@ import 'package:data7_expedicao/domain/repositories/basic_repository.dart';
 class SeparationItemRepositoryImpl implements BasicRepository<SeparationItemModel> {
   static const String _selectEvent = 'separacao.item.select';
   static const String _insertEvent = 'separacao.item.insert';
-  static const String _updateEvent = 'separacao.item.update';
   static const String _deleteEvent = 'separacao.item.delete';
 
   @override
@@ -27,6 +28,7 @@ class SeparationItemRepositoryImpl implements BasicRepository<SeparationItemMode
 
   @override
   Future<List<SeparationItemModel>> insert(SeparationItemModel entity) {
+    _requireScan(entity);
     return SocketRequestHelper.mutation<SeparationItemModel>(
       baseEvent: _insertEvent,
       entityJson: entity.toJson(),
@@ -36,17 +38,19 @@ class SeparationItemRepositoryImpl implements BasicRepository<SeparationItemMode
   }
 
   @override
-  Future<List<SeparationItemModel>> update(SeparationItemModel entity) {
-    return SocketRequestHelper.mutation<SeparationItemModel>(
-      baseEvent: _updateEvent,
-      entityJson: entity.toJson(),
-      fromJson: SeparationItemModel.fromJson,
-      timeout: UIConstants.networkTimeout,
-    );
+  Future<List<SeparationItemModel>> update(SeparationItemModel entity) async {
+    throw DataError(message: 'Use os comandos transacionais de salvamento ou cancelamento do carrinho.');
+  }
+
+  void _requireScan(SeparationItemModel entity) {
+    if (entity.situacao != ExpeditionItemSituation.separado) {
+      throw DataError(message: 'A operação individual exige uma leitura SP.');
+    }
   }
 
   @override
   Future<List<SeparationItemModel>> delete(SeparationItemModel entity) {
+    _requireScan(entity);
     return SocketRequestHelper.mutation<SeparationItemModel>(
       baseEvent: _deleteEvent,
       entityJson: entity.toJson(),

@@ -79,16 +79,23 @@ class InMemorySeparationItemRepository implements BasicRepository<SeparationItem
   }
 }
 
-class FailingSeparateItemUpdateRepository extends InMemorySeparateItemRepository {
-  FailingSeparateItemUpdateRepository(super.rows);
+class ServerBalanceRepository extends InMemorySeparateItemRepository {
+  ServerBalanceRepository(super.rows, this.balance, {this.item = '00001'});
+  final double? balance;
+  final String item;
+  int reads = 0;
+  int writes = 0;
 
   @override
-  Future<List<SeparateItemModel>> update(SeparateItemModel entity) async => <SeparateItemModel>[];
-}
-
-class EmptyUpdateSeparationItemRepository extends InMemorySeparationItemRepository {
-  EmptyUpdateSeparationItemRepository(super.rows);
+  Future<List<SeparateItemModel>> select(QueryBuilder queryBuilder) async {
+    if (++reads == 1) return rows;
+    if (balance == null) return [];
+    return [for (final row in rows) row.item == item ? row.copyWith(quantidadeSeparacao: balance) : row];
+  }
 
   @override
-  Future<List<SeparationItemModel>> update(SeparationItemModel entity) async => <SeparationItemModel>[];
+  Future<List<SeparateItemModel>> update(SeparateItemModel entity) async {
+    writes++;
+    throw StateError('Somente o servidor pode gravar o saldo');
+  }
 }

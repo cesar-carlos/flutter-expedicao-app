@@ -1,4 +1,7 @@
+import 'dart:async';
+
 import 'package:flutter_test/flutter_test.dart';
+import 'package:data7_expedicao/data/repositories/separation_item_repository_impl.dart';
 
 import 'package:data7_expedicao/core/errors/app_error.dart';
 import 'package:data7_expedicao/core/results/index.dart';
@@ -22,6 +25,15 @@ void main() {
   const validParams = DeleteItemSeparationParams(codEmpresa: 1, codSepararEstoque: 100, item: '00001');
 
   group('DeleteItemSeparationUseCase', () {
+    test('recusa gravações genéricas FN e CA antes de acessar o socket', () async {
+      final repository = SeparationItemRepositoryImpl();
+      for (final status in [ExpeditionItemSituation.finalizado, ExpeditionItemSituation.cancelado]) {
+        final scan = _separationRow().copyWith(situacao: status);
+        expect(() => repository.insert(scan), throwsA(isA<DataError>()));
+        expect(() => repository.delete(scan), throwsA(isA<DataError>()));
+        await expectLater(repository.update(scan), throwsA(isA<DataError>()));
+      }
+    });
     test('recusa QE na lixeira física sem contexto versionado', () async {
       final row = _separationRow().copyWith(situacao: ExpeditionItemSituation.quebraEstoque);
       final marks = InMemorySeparationItemRepository([row]);
@@ -143,10 +155,10 @@ void main() {
       expect(result.exceptionOrNull(), isA<BusinessFailure>());
     });
 
-    test('atualiza a linha com o mesmo Item quando o produto se repete', () async {
+    test('relê a linha com o mesmo Item quando o produto se repete', () async {
       final matching = _separateItemRow();
       final otherLine = _separateItemRow().copyWith(item: '00002', quantidadeSeparacao: 8);
-      final separateItemRepo = InMemorySeparateItemRepository([otherLine, matching]);
+      final separateItemRepo = ServerBalanceRepository([otherLine, matching], 4);
       final useCase = DeleteItemSeparationUseCase(
         separateItemRepository: separateItemRepo,
         separationItemRepository: InMemorySeparationItemRepository([_separationRow()]),
@@ -157,13 +169,13 @@ void main() {
       final result = await useCase.call(validParams);
 
       expect(result.isSuccess(), isTrue);
-      expect(separateItemRepo.rows.firstWhere((row) => row.item == '00001').quantidadeSeparacao, 4.0);
+      expect(result.getOrNull()!.updatedSeparateItem!.quantidadeSeparacao, 4.0);
       expect(separateItemRepo.rows.firstWhere((row) => row.item == '00002').quantidadeSeparacao, 8.0);
     });
 
-    test('exclui separation_item e reduz quantidadeSeparacao no separate_item', () async {
+    test('exclui uma vez e usa o saldo concorrente do servidor', () async {
       final separationRepo = InMemorySeparationItemRepository([_separationRow()]);
-      final separateItemRepo = InMemorySeparateItemRepository([_separateItemRow()]);
+      final separateItemRepo = ServerBalanceRepository([_separateItemRow()], 8);
       final useCase = DeleteItemSeparationUseCase(
         separateItemRepository: separateItemRepo,
         separationItemRepository: separationRepo,
@@ -175,7 +187,9 @@ void main() {
 
       expect(result.isSuccess(), isTrue);
       expect(separationRepo.rows, isEmpty);
-      expect(separateItemRepo.rows.single.quantidadeSeparacao, 4.0);
+      expect(separateItemRepo.reads, 2);
+      expect(separateItemRepo.writes, 0);
+      expect(result.getOrNull()!.updatedSeparateItem!.quantidadeSeparacao, 8);
       result.fold((success) {
         expect(success.deletedQuantity, 2.0);
         expect(success.hasUpdatedSeparateItem, isTrue);
@@ -197,10 +211,26 @@ void main() {
       expect(failure.code, 'DELETE_FAILED');
     });
 
-    test('rollback re-insere separation_item quando update do separate_item falha', () async {
+    test('timeout após exclusão relê o saldo sem repetir ou compensar', () async {
+      final scans = _LostDelete([_separationRow()]);
+      final lines = ServerBalanceRepository([_separateItemRow()], 4);
+      final useCase = DeleteItemSeparationUseCase(
+        separateItemRepository: lines,
+        separationItemRepository: scans,
+        separateRepository: InMemorySeparateModelRepository([_headerSeparando()]),
+        userSessionService: FakeUserSessionService(),
+      );
+      expect((await useCase(validParams)).isError(), isTrue);
+      expect(scans.deletes, 1);
+      expect(scans.rows, isEmpty);
+      expect(lines.reads, 2);
+      expect(lines.writes, 0);
+    });
+
+    test('não reinsere leitura quando a releitura do saldo falha', () async {
       final original = _separationRow();
       final separationRepo = InMemorySeparationItemRepository([original]);
-      final separateItemRepo = FailingSeparateItemUpdateRepository([_separateItemRow()]);
+      final separateItemRepo = ServerBalanceRepository([_separateItemRow()], null);
       final useCase = DeleteItemSeparationUseCase(
         separateItemRepository: separateItemRepo,
         separationItemRepository: separationRepo,
@@ -212,9 +242,8 @@ void main() {
 
       expect(result.isError(), isTrue);
       final failure = result.exceptionOrNull() as DataFailure;
-      expect(failure.code, 'UPDATE_FAILED');
-      expect(separationRepo.rows.length, 1);
-      expect(separationRepo.rows.single.item, original.item);
+      expect(failure.code, 'BALANCE_READ_FAILED');
+      expect(separationRepo.rows, isEmpty);
       expect(separateItemRepo.rows.single.quantidadeSeparacao, 6.0);
     });
   });
@@ -334,4 +363,15 @@ class _EmptySeparateRepository implements BasicRepository<SeparateModel> {
 
   @override
   Future<List<SeparateModel>> update(SeparateModel entity) async => [entity];
+}
+
+class _LostDelete extends InMemorySeparationItemRepository {
+  _LostDelete(super.rows);
+  int deletes = 0;
+  @override
+  Future<List<SeparationItemModel>> delete(SeparationItemModel entity) async {
+    deletes++;
+    await super.delete(entity);
+    throw TimeoutException('delete');
+  }
 }

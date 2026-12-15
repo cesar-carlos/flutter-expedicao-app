@@ -47,14 +47,12 @@ class SeparatedProductsViewModel extends ChangeNotifier {
   List<SeparationItemConsultationModel> get items => List.unmodifiable(_items);
   bool get hasItems => _items.isNotEmpty;
 
-  int get totalItems => _items.length;
-  double get totalQuantity => _items
-      .where(
-        (item) =>
-            item.situacao != ExpeditionItemSituation.quebraEstoque &&
-            item.situacao != ExpeditionItemSituation.cancelado,
-      )
-      .fold(0.0, (sum, item) => sum + item.quantidade);
+  bool _isPhysical(SeparationItemConsultationModel item) =>
+      _cartRouteInternshipConsultation?.situacao != ExpeditionSituation.cancelada &&
+      (item.situacao == ExpeditionItemSituation.separado || item.situacao == ExpeditionItemSituation.finalizado);
+
+  int get totalItems => _items.where(_isPhysical).length;
+  double get totalQuantity => _items.where(_isPhysical).fold(0.0, (sum, item) => sum + item.quantidade);
 
   bool get isCartInSeparationStatus =>
       _cartRouteInternshipConsultation?.situacao.code == _cartInSeparationCode ||
@@ -120,9 +118,8 @@ class SeparatedProductsViewModel extends ChangeNotifier {
       _cartStatusChanged = false;
       _safeNotifyListeners();
 
-      _items = await _loadItemsForCart(cart);
-
       startCartEventMonitoring();
+      _items = await _loadItemsForCart(cart);
     } catch (e, s) {
       // Bug QQQQ: antes era `if (kDebugMode) {}` (bloco vazio).
       // Erro era silencioso, dificultando diagnostico em release.
@@ -132,6 +129,10 @@ class SeparatedProductsViewModel extends ChangeNotifier {
     } finally {
       _isLoading = false;
       _safeNotifyListeners();
+      if (_silentResyncQueued && !_silentResyncInFlight) {
+        _silentResyncQueued = false;
+        unawaited(resyncVisibleDataSilently());
+      }
     }
   }
 
@@ -149,6 +150,7 @@ class SeparatedProductsViewModel extends ChangeNotifier {
     }
 
     if (_isLoading) {
+      _silentResyncQueued = true;
       return;
     }
 
@@ -210,9 +212,10 @@ class SeparatedProductsViewModel extends ChangeNotifier {
     final Map<String, Map<String, dynamic>> stats = {};
 
     grouped.forEach((key, items) {
+      final physical = items.where(_isPhysical);
       stats[key] = {
-        'totalItems': items.length,
-        'totalQuantity': items.fold(0.0, (sum, item) => sum + item.quantidade),
+        'totalItems': physical.length,
+        'totalQuantity': physical.fold(0.0, (sum, item) => sum + item.quantidade),
         'items': items,
       };
     });
@@ -279,12 +282,14 @@ class SeparatedProductsViewModel extends ChangeNotifier {
           await refresh();
           return true;
         },
-        (failure) {
+        (failure) async {
+          await resyncVisibleDataSilently();
           _setError(AppFailure.forUser(failure, fallback: _errorDeleteItem));
           return false;
         },
       );
     } catch (e) {
+      await resyncVisibleDataSilently();
       _setError(AppFailure.forUser(e, fallback: _errorDeleteItem));
       return false;
     } finally {

@@ -24,12 +24,16 @@ e a [configuração do leitor Android](../scanner-broadcast-android.md).
    O [ScanInputProcessor](../../lib/ui/widgets/card_picking/components/scan_input_processor.dart)
    redefine a quantidade temporária, invalida o cache da leitura e dispara
    a verificação de conclusão do setor.
-4. O coletor processa em ordem as leituras da mesma linha. A gravação da
-   leitura e a atualização da quantidade ainda são chamadas separadas.
-   Se uma resposta falhar, o coletor consulta os registros sem reenviar
-   a leitura nem apagá-la. Só confirma a recuperação quando conhece a
-   chave devolvida pela inclusão e encontra a mesma leitura e o total esperado.
-5. Em conflito `50092` ou resultado incerto, o coletor desfaz a indicação
+4. O coletor processa em ordem as leituras da mesma linha. Cada bipagem
+   envia uma leitura SP em `separacao.item.insert`. Na mesma transação,
+   o servidor recalcula a quantidade física. O coletor relê a linha e
+   usa o saldo retornado, que pode incluir alterações de outros operadores.
+   Apenas a prévia da tela inclui as leituras locais ainda na fila.
+   A exclusão física também usa uma única mutação seguida de releitura.
+   Consulte o [contrato de gravação](../socket.md#separar-tudo-em-outro-coletor).
+5. Sem recibo ou saldo válido, o coletor consulta as leituras sem reenviar
+   a operação nem tentar compensar a gravação. Em conflito `50092` ou
+   resultado incerto na bipagem, desfaz a indicação
    provisória na tela, interrompe as leituras pendentes e bloqueia o
    [salvamento](auto-save-implementation.md) nessa tela. Reabra o carrinho
    e confira os itens e o total antes de ler novamente. Se divergirem,

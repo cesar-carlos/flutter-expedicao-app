@@ -178,6 +178,39 @@ Os eventos pós-commit `separacao.carrinho.abrir.listen` e
 relê o estágio e o documento para atualizar as telas. Só o desktop envia
 a reabertura por F6.
 
+## Separar tudo em outro coletor
+
+O aplicativo móvel recebe `separacao.carrinho.separarTudo.listen` após o
+commit. A ação existe no desktop. O lote grava leituras SP e mantém o
+estágio aberto. Não há avisos individuais de inserção para esse lote.
+
+O aviso exige `Session`, `ResponseIn` e uma única linha em `Mutation` com
+`CodEmpresa`, `CodSepararEstoque`, `CodCarrinhoPercurso`, `CodCarrinho`,
+`ItemCarrinhoPercurso` (cinco dígitos, diferente de 00000), `CodUsuario`,
+`Operacao` (UUID v4) e `ItensAdicionados` (inteiro positivo). O último campo
+conta linhas, sem indicar a quantidade física. O recibo omite `Situacao` e
+`Itens`. O coletor deduplica por empresa e operação, relê o estágio exato
+e o documento e atualiza os dados visíveis mesmo sem mudança de situação.
+Um aviso durante a carga fica pendente até a releitura. Um encerramento
+posterior prevalece sobre um aviso atrasado.
+
+As listas completas usam `allRows()` com ordenação estável e páginas de 200.
+Na lista de produtos separados, apenas SP e FN de estágio não cancelado
+somam quantidade física. CA e QE continuam visíveis no histórico. O saldo
+do documento depende da consulta do servidor que exclui estágios cancelados.
+
+A bipagem individual envia apenas `separacao.item.insert` com uma leitura SP.
+A exclusão física envia apenas `separacao.item.delete` com a leitura SP.
+O servidor recalcula `QuantidadeSeparacao` sob trava na mesma transação.
+O coletor relê a linha por empresa, documento, produto e unidade e confere
+o item. A tela usa o saldo retornado pelo servidor, preservando na prévia
+as leituras ainda na fila. Não envie `separar.item.update` para ajustar o saldo.
+
+Em falha ou timeout, confira o saldo e as leituras do estágio. Uma leitura
+idêntica sem recibo não comprova sucesso. O aplicativo não repete a mutação
+nem tenta compensá-la. O cancelamento integral usa o comando do carrinho.
+A exclusão de QE continua no fluxo versionado descrito abaixo.
+
 ## Salvamento transacional
 
 **Implante o servidor com o evento de salvamento antes do coletor.**

@@ -164,7 +164,7 @@ void main() {
     test('should freeze all active pages when the operator confirms', () async {
       items.addAll(
         List.generate(
-          200,
+          1500,
           (i) => items.first.copyWith(item: (10000 + i).toString(), situacao: ExpeditionItemSituation.quebraEstoque),
         ),
       );
@@ -172,15 +172,15 @@ void main() {
       final result = await build()(
         params,
         confirm: (physical, shortages) async {
-          expect((physical, shortages), (1, 200));
+          expect((physical, shortages), (1, 1500));
           expect(save.calls, 0);
           items.clear();
           return true;
         },
       );
       expect(result.isSuccess(), isTrue);
-      expect(save.sent, hasLength(201));
-      expect(save.sent.last.item, '10199');
+      expect(save.sent, hasLength(1501));
+      expect(save.sent.last.item, '11499');
       expect(save.sent.clear, throwsUnsupportedError);
     });
 

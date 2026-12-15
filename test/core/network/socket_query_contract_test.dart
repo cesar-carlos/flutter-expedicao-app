@@ -8,6 +8,7 @@ import 'package:data7_expedicao/data/repositories/expedition_check_item_consulta
 import 'package:data7_expedicao/domain/models/pagination/query_builder.dart';
 
 class _Socket {
+  int? scanCount;
   final String id = 'test-session';
   Map<String, dynamic> response = {'Data': <Object>[]};
   final Map<String, void Function(dynamic)> listeners = {};
@@ -18,6 +19,17 @@ class _Socket {
   void emit(String event, dynamic data) {
     final request = jsonDecode(data as String) as Map<String, dynamic>;
     requests.add(request);
+    final count = scanCount;
+    if (count != null) {
+      final page = Uri.splitQueryString(request['Pagination'] as String);
+      final offset = int.parse(page['OFFSET']!);
+      final limit = int.parse(page['LIMIT']!);
+      response = {
+        'Data': [
+          for (var i = offset; i < offset + limit && i < count; i++) {'Item': (i + 1).toString().padLeft(5, '0')},
+        ],
+      };
+    }
     expect(event, startsWith('$id '));
     listeners[request['ResponseIn']]!(jsonEncode(response));
   }
@@ -28,6 +40,24 @@ Future<List<Map<String, dynamic>>> _select(_Socket socket, QueryBuilder query, {
 }
 
 void main() {
+  for (final count in [183, 519, 1501]) {
+    test('lê todas as $count leituras em ordem e sem repetir página', () async {
+      final socket = _Socket()..scanCount = count;
+      final rows = await _select(
+        socket,
+        QueryBuilder()
+            .equals('CodCarrinhoPercurso', 990)
+            .equals('ItemCarrinhoPercurso', '00001')
+            .allRows(thenBy: ['CodProduto']),
+        event: 'separacao.item.consulta',
+      );
+      expect(rows.map((row) => row['Item']), List.generate(count, (i) => (i + 1).toString().padLeft(5, '0')));
+      expect(socket.requests.map((request) => request['Pagination']), [
+        for (var offset = 0; offset < count; offset += 200) 'LIMIT=200&OFFSET=$offset&PAGE=${offset ~/ 200 + 1}',
+      ]);
+      expect(socket.listeners, isEmpty);
+    });
+  }
   for (final mutation in [false, true]) {
     final field = mutation ? 'Mutation' : 'Data';
     test('should fail incomplete $field responses and remove the response listener', () async {

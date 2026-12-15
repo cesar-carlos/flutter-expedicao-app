@@ -137,6 +137,7 @@ void main() {
   });
   for (final (action, status) in [
     ('abrir', 'SEPARANDO'),
+    ('separarTudo', 'SEPARANDO'),
     ('reabrir', 'SEPARANDO'),
     ('salvar', 'SEPARADO'),
     ('cancelar', 'CANCELADA'),
@@ -148,12 +149,18 @@ void main() {
         'CodCarrinho': 5,
         'CodCarrinhoPercurso': 6,
         'ItemCarrinhoPercurso': '00001',
-        'Situacao': status,
+        if (action == 'separarTudo') ...{
+          'CodUsuario': 7,
+          'Operacao': '1b37ae03-588c-4e79-be98-7de14217b8a5',
+          'ItensAdicionados': 519,
+        } else
+          'Situacao': status,
       };
       final events = _Events();
       final stages = _Query(
         ExpeditionCartRouteInternshipConsultationModel.fromJson({
           ...receipt,
+          'Situacao': status,
           'Origem': 'SE',
           'CodOrigem': 20,
           'Item': '00001',
@@ -177,7 +184,7 @@ void main() {
           cart: cart,
         );
       }
-      expect(events.subscriptions, 5);
+      expect(events.subscriptions, 6);
       final remote = BasicEventModel.create(
         session: 'other',
         data: {
@@ -185,8 +192,42 @@ void main() {
           'Mutation': [receipt],
         },
       );
-      events.listeners['separacao.carrinho.$action.listen']!.callback(remote);
-      events.listeners['separacao.carrinho.$action.listen']!.callback(remote);
+      final notify = events.listeners['separacao.carrinho.$action.listen']!.callback;
+      if (action == 'separarTudo') {
+        for (final changes in [
+          {'Operacao': 'abc'},
+          {'ItensAdicionados': 0},
+          {'Situacao': status},
+          {'Itens': []},
+          {'CodUsuario': 0},
+        ]) {
+          notify(
+            BasicEventModel.create(
+              session: 'other',
+              data: {
+                'ResponseIn': 'bad',
+                'Mutation': [
+                  {...receipt, ...changes},
+                ],
+              },
+            ),
+          );
+        }
+        expect(stages.reads, 0);
+        expect(documents.reads, 0);
+      }
+      notify(remote);
+      notify(
+        action == 'separarTudo'
+            ? BasicEventModel.create(
+                session: 'other',
+                data: {
+                  'ResponseIn': 'duplicate',
+                  'Mutation': [receipt],
+                },
+              )
+            : remote,
+      );
       await Future<void>.delayed(Duration.zero);
       expect(updates, unorderedEquals([status, 'SEPARANDO']));
       expect(stages.reads, 1);

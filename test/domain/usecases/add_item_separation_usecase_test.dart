@@ -125,10 +125,10 @@ void main() {
       expect(failure?.type, AddItemSeparationFailureType.insertSeparationItemFailed);
     });
 
-    test('should preserve the scan when the total update is unconfirmed', () async {
+    test('preserva a leitura se o saldo não puder ser relido', () async {
       final separationRepo = _TrackingSeparationRepo();
       final uc = AddItemSeparationUseCase(
-        separateItemRepository: FailingSeparateItemUpdateRepository([separateAvailable()]),
+        separateItemRepository: ServerBalanceRepository([separateAvailable()], null),
         separationItemRepository: separationRepo,
         userSessionService: FakeUserSessionService(),
       );
@@ -137,16 +137,16 @@ void main() {
 
       expect(result.isError(), isTrue);
       final failure = result.exceptionOrNull() as AddItemSeparationFailure?;
-      expect(failure?.type, AddItemSeparationFailureType.updateSeparateItemFailed);
+      expect(failure?.type, AddItemSeparationFailureType.balanceReadFailed);
       expect(failure?.code, 'SCAN_UNCONFIRMED');
       expect(separationRepo.deleteCallCount, 0);
       expect(separationRepo._rows, hasLength(1));
     });
 
-    test('insere separation_item e atualiza quantidadeSeparacao', () async {
+    test('usa o saldo concorrente relido após a bipagem', () async {
       final separationRepo = _TrackingSeparationRepo();
       final uc = AddItemSeparationUseCase(
-        separateItemRepository: InMemorySeparateItemRepository([separateAvailable()]),
+        separateItemRepository: ServerBalanceRepository([separateAvailable()], 9),
         separationItemRepository: separationRepo,
         userSessionService: FakeUserSessionService(),
       );
@@ -156,17 +156,18 @@ void main() {
       expect(result.isSuccess(), isTrue);
       result.fold((success) {
         expect(success.createdSeparationItem.situacao, ExpeditionItemSituation.separado);
-        expect(success.updatedSeparateItem.quantidadeSeparacao, 7.0);
+        expect(success.updatedSeparateItem.quantidadeSeparacao, 9.0);
         expect(success.addedQuantity, 2.0);
       }, (_) => fail('expected success'));
     });
 
-    test('usa o itemSepararEstoque para atualizar a linha correta quando o produto se repete', () async {
+    test('usa o itemSepararEstoque para reler a linha correta quando o produto se repete', () async {
       final separationRepo = _TrackingSeparationRepo();
-      final separateItemRepository = InMemorySeparateItemRepository([
-        separateAvailable(qSep: 1.0),
-        separateAvailable(qSep: 4.0).copyWith(item: '00002'),
-      ]);
+      final separateItemRepository = ServerBalanceRepository(
+        [separateAvailable(qSep: 1.0), separateAvailable(qSep: 4.0).copyWith(item: '00002')],
+        6,
+        item: '00002',
+      );
       final uc = AddItemSeparationUseCase(
         separateItemRepository: separateItemRepository,
         separationItemRepository: separationRepo,
@@ -188,7 +189,7 @@ void main() {
     for (final conflict in [true, false]) {
       test('should not repeat or undo an insert when conflict=$conflict', () async {
         final scans = _LostInsert(conflict);
-        final line = InMemorySeparateItemRepository([separateAvailable()]);
+        final line = ServerBalanceRepository([separateAvailable()], 7);
         final useCase = AddItemSeparationUseCase(
           separateItemRepository: line,
           separationItemRepository: scans,
@@ -199,12 +200,13 @@ void main() {
         expect((result.exceptionOrNull() as AddItemSeparationFailure).userMessage, contains('Reabra'));
         expect(scans.writes, 1);
         expect(scans.deleteCallCount, 0);
-        expect(line.rows.single.quantidadeSeparacao, 5);
+        expect(line.reads, 2);
+        expect(line.writes, 0);
       });
     }
-    test('should recover when both the scan and changed quantity are confirmed after timeout', () async {
+    test('relê o saldo sem update, compensação ou reenvio', () async {
       final scans = _TrackingSeparationRepo();
-      final line = _LostUpdate([separateAvailable()]);
+      final line = ServerBalanceRepository([separateAvailable()], 8);
       final useCase = AddItemSeparationUseCase(
         separateItemRepository: line,
         separationItemRepository: scans,
@@ -212,7 +214,9 @@ void main() {
       );
       final result = await useCase(baseParams(), userSystem: user());
       expect(result.isSuccess(), isTrue);
-      expect(line.writes, 1);
+      expect(line.writes, 0);
+      expect(line.reads, 2);
+      expect(result.getOrNull()!.newTotalSeparationQuantity, 8);
       expect(scans._rows, hasLength(1));
       expect(scans.deleteCallCount, 0);
     });
@@ -319,16 +323,5 @@ class _LostInsert extends _TrackingSeparationRepo {
     if (conflict) throw DataError(message: 'Estágio encerrado', code: '50092');
     await super.insert(entity);
     throw TimeoutException('insert');
-  }
-}
-
-class _LostUpdate extends InMemorySeparateItemRepository {
-  int writes = 0;
-  _LostUpdate(super.rows);
-  @override
-  Future<List<SeparateItemModel>> update(SeparateItemModel entity) async {
-    writes++;
-    await super.update(entity);
-    throw TimeoutException('update');
   }
 }

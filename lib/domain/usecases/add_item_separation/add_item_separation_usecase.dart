@@ -4,7 +4,6 @@ import 'package:data7_expedicao/core/utils/app_logger.dart';
 import 'package:uuid/uuid.dart';
 
 import 'package:data7_expedicao/core/metrics/metrics_collector.dart';
-import 'package:data7_expedicao/core/network/socket_operation_retry.dart';
 import 'package:data7_expedicao/core/utils/app_helper.dart';
 import 'package:data7_expedicao/domain/models/separate_item_model.dart';
 import 'package:data7_expedicao/domain/models/separation_item_model.dart';
@@ -27,14 +26,13 @@ import 'package:data7_expedicao/core/results/index.dart';
 /// - Buscar item de separação disponível
 /// - Validar quantidade disponível
 /// - Inserir item na tabela separation_item
-/// - Atualizar quantidade de separação na tabela separate_item
+/// - Reler a quantidade de separação calculada pelo servidor
 class AddItemSeparationUseCase {
   final StockShortagePendingGuard? shortageGuard;
   final BasicRepository<SeparateItemModel> _separateItemRepository;
   final BasicRepository<SeparationItemModel> _separationItemRepository;
   final IUserSessionService _userSessionService;
   final MetricsCollector? _metricsCollector;
-  final SocketOperationRetry? _socketOperationRetry;
   static const _uuid = Uuid();
 
   AddItemSeparationUseCase({
@@ -43,12 +41,10 @@ class AddItemSeparationUseCase {
     required BasicRepository<SeparationItemModel> separationItemRepository,
     required IUserSessionService userSessionService,
     MetricsCollector? metricsCollector,
-    SocketOperationRetry? socketOperationRetry,
   }) : _separateItemRepository = separateItemRepository,
        _separationItemRepository = separationItemRepository,
        _userSessionService = userSessionService,
-       _metricsCollector = metricsCollector,
-       _socketOperationRetry = socketOperationRetry;
+       _metricsCollector = metricsCollector;
 
   /// Adiciona um item à separação
   ///
@@ -72,8 +68,8 @@ class AddItemSeparationUseCase {
       // 2. Verificar usuário autenticado (usar fornecido ou carregar)
       UserSystemModel user = userSystem ?? await _loadUserSystem();
 
-      // 3. Buscar item de separação disponível (consulta pode retentar)
-      final separateItem = await _findSeparateItem(params, operationId: operationId);
+      // 3. Buscar item de separação disponível
+      final separateItem = await _findSeparateItem(params);
       if (separateItem == null) {
         _recordOperationEnd(operationId, started, false);
         return failure(AddItemSeparationFailure.separateItemNotFound(params.codProduto));
@@ -94,12 +90,12 @@ class AddItemSeparationUseCase {
         );
       }
 
-      // 5. INSERT + UPDATE sem retry: timeout após insert gravado duplicaria item
+      // 5. Uma única inserção. O servidor recalcula o saldo na mesma transação.
       if (user.codEmpresa != null && user.codEmpresa != params.codEmpresa) {
         _recordOperationEnd(operationId, started, false);
         return failure(AddItemSeparationFailure.invalidParams('Empresa da sessão divergente.'));
       }
-      final result = await _writeScan(params, separateItem, operationId);
+      final result = await _writeScan(params);
       final success = result.isSuccess();
       _recordOperationEnd(operationId, started, success);
       return result;
@@ -131,16 +127,9 @@ class AddItemSeparationUseCase {
     return appUser!.userSystemModel!;
   }
 
-  Future<Result<AddItemSeparationSuccess>> _writeScan(
-    AddItemSeparationParams params,
-    SeparateItemModel line,
-    String operationId,
-  ) async {
+  Future<Result<AddItemSeparationSuccess>> _writeScan(AddItemSeparationParams params) async {
     await shortageGuard?.ensureResolved(params.codEmpresa, params.codSepararEstoque, item: params.itemSepararEstoque);
     final scan = _createSeparationItem(params, params.codEmpresa);
-    final target = line.copyWith(
-      quantidadeSeparacao: double.parse((line.quantidadeSeparacao + params.quantidade).toStringAsFixed(4)),
-    );
     SeparationItemModel? inserted;
     try {
       final receipt = await _separationItemRepository.insert(scan);
@@ -148,14 +137,14 @@ class AddItemSeparationUseCase {
         throw DataFailure(message: 'Recibo da leitura inválido.');
       }
       inserted = receipt.single;
-      final updated = await _separateItemRepository.update(target);
-      if (updated.length != 1 || !_matchesLine(updated.single, target)) {
-        throw DataFailure(message: 'Atualização da quantidade sem confirmação.');
+      final current = await _findSeparateItem(params);
+      if (current == null) {
+        throw DataFailure(message: 'Saldo da leitura sem confirmação.');
       }
       return success(
         AddItemSeparationSuccess.create(
           createdSeparationItem: inserted,
-          updatedSeparateItem: updated.single,
+          updatedSeparateItem: current,
           addedQuantity: params.quantidade,
         ),
       );
@@ -175,26 +164,11 @@ class AddItemSeparationUseCase {
           ..equals('ItemCarrinhoPercurso', params.itemCarrinhoPercurso)
           ..equals('CodProduto', params.codProduto);
         if (inserted != null) query.equals('Item', inserted.item);
-        final (current, rows) = await (
-          _findSeparateItem(params, operationId: operationId),
+        // Sem recibo, nem mesmo uma leitura idêntica prova qual operação foi gravada.
+        await Future.wait<Object?>([
+          if (inserted == null) _findSeparateItem(params),
           _separationItemRepository.select(query..allRows()),
-        ).wait;
-        // A sessão pode ter várias leituras iguais. Só o item devolvido no INSERT identifica esta leitura.
-        if (!conflict &&
-            inserted != null &&
-            rows.length == 1 &&
-            rows.single.item == inserted.item &&
-            _matchesScan(rows.single, scan) &&
-            current != null &&
-            _matchesLine(current, target)) {
-          return success(
-            AddItemSeparationSuccess.create(
-              createdSeparationItem: rows.single,
-              updatedSeparateItem: current,
-              addedQuantity: params.quantidade,
-            ),
-          );
-        }
+        ]);
       } catch (readError, readStack) {
         AppLogger.warning(
           'Falha ao conferir a leitura',
@@ -207,7 +181,7 @@ class AddItemSeparationUseCase {
         AddItemSeparationFailure(
           type: inserted == null
               ? AddItemSeparationFailureType.insertSeparationItemFailed
-              : AddItemSeparationFailureType.updateSeparateItemFailed,
+              : AddItemSeparationFailureType.balanceReadFailed,
           code: conflict ? '50092' : 'SCAN_UNCONFIRMED',
           exception: error,
           message: conflict
@@ -232,40 +206,26 @@ class AddItemSeparationUseCase {
       row.situacao == ExpeditionItemSituation.separado &&
       row.quantidade == expected.quantidade;
 
-  bool _matchesLine(SeparateItemModel row, SeparateItemModel target) =>
-      row.codEmpresa == target.codEmpresa &&
-      row.codSepararEstoque == target.codSepararEstoque &&
-      row.item == target.item &&
-      row.codProduto == target.codProduto &&
-      row.quantidadeSeparacao == target.quantidadeSeparacao;
-
-  /// Busca o item de separação correspondente aos parâmetros
-  Future<SeparateItemModel?> _findSeparateItem(AddItemSeparationParams params, {required String operationId}) async {
-    Future<SeparateItemModel?> lookup() async {
-      final separateItems = await _separateItemRepository.select(
-        QueryBuilder()
-            .equals('CodEmpresa', params.codEmpresa)
-            .equals('CodSepararEstoque', params.codSepararEstoque)
-            .equals('CodProduto', params.codProduto)
-            .equals('Item', params.itemSepararEstoque),
-      );
-
-      for (final item in separateItems) {
-        if (item.codEmpresa == params.codEmpresa &&
-            item.codSepararEstoque == params.codSepararEstoque &&
-            item.codProduto == params.codProduto &&
-            item.item == params.itemSepararEstoque) {
-          return item;
-        }
-      }
-
-      return null;
-    }
-
-    if (_socketOperationRetry != null) {
-      return _socketOperationRetry.execute(lookup, operationId: operationId);
-    }
-    return lookup();
+  Future<SeparateItemModel?> _findSeparateItem(AddItemSeparationParams params) async {
+    final rows = await _separateItemRepository.select(
+      QueryBuilder()
+        ..equals('CodEmpresa', params.codEmpresa)
+        ..equals('CodSepararEstoque', params.codSepararEstoque)
+        ..equals('CodProduto', params.codProduto)
+        ..equals('Item', params.itemSepararEstoque),
+    );
+    final matches = rows.where(
+      (item) =>
+          item.codEmpresa == params.codEmpresa &&
+          item.codSepararEstoque == params.codSepararEstoque &&
+          item.codProduto == params.codProduto &&
+          item.codUnidadeMedida == params.codUnidadeMedida &&
+          item.item == params.itemSepararEstoque,
+    );
+    if (matches.length != 1) return null;
+    final current = matches.single;
+    if (!current.quantidadeSeparacao.isFinite || current.quantidadeSeparacao < 0) return null;
+    return current;
   }
 
   /// Cria um novo item de separação

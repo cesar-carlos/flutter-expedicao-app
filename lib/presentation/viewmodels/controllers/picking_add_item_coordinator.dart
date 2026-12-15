@@ -105,6 +105,16 @@ class PickingAddItemCoordinator {
 
       await result.fold(
         (success) async {
+          if (!_isDisposed()) {
+            final state = _stateManager.pickingState.getItemState(itemId);
+            if (state != null && state.pendingOperations.any((op) => op.timestamp == timestamp)) {
+              // Só a prévia inclui as leituras ainda na fila. O total persistido vem do servidor.
+              final queued = state.pendingOperations
+                  .where((op) => op.status == PendingOperationStatus.pending)
+                  .fold<int>(0, (sum, op) => sum + op.quantity);
+              _stateManager.updateItemQuantity(itemId, success.newTotalSeparationQuantity.toInt() + queued);
+            }
+          }
           _updateOperationStatus(itemId, timestamp, PendingOperationStatus.synced);
 
           unawaited(

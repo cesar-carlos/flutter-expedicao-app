@@ -1,8 +1,8 @@
+import 'package:data7_expedicao/core/utils/app_logger.dart';
 import 'package:data7_expedicao/domain/services/stock_shortage_pending_guard.dart';
 import 'package:data7_expedicao/domain/models/situation/expedition_item_situation_model.dart';
 import 'package:data7_expedicao/core/results/index.dart';
 import 'package:data7_expedicao/core/errors/app_error.dart';
-import 'package:data7_expedicao/core/utils/app_logger.dart';
 import 'package:data7_expedicao/domain/models/separate_item_model.dart';
 import 'package:data7_expedicao/domain/models/separation_item_model.dart';
 import 'package:data7_expedicao/domain/models/situation/expedition_situation_model.dart';
@@ -16,7 +16,7 @@ import 'package:data7_expedicao/domain/services/i_user_session_service.dart';
 class DeleteItemSeparationUseCase {
   final StockShortagePendingGuard? shortageGuard;
   static const String _deleteFailedCode = 'DELETE_FAILED';
-  static const String _updateFailedCode = 'UPDATE_FAILED';
+  static const String _balanceFailedCode = 'BALANCE_READ_FAILED';
 
   final BasicRepository<SeparateItemModel> _separateItemRepository;
   final BasicRepository<SeparationItemModel> _separationItemRepository;
@@ -48,6 +48,9 @@ class DeleteItemSeparationUseCase {
       if (separationItem.situacao == ExpeditionItemSituation.quebraEstoque) {
         return businessFailure('A falta exige confirmação com a versão atual da marca.');
       }
+      if (separationItem.situacao != ExpeditionItemSituation.separado) {
+        return businessFailure('Somente leituras SP podem ser excluídas.');
+      }
       final separateItem = await _findSeparateItem(separationItem);
       if (separateItem == null) {
         return failure(DataFailure.notFound('Item base para o produto ${separationItem.codProduto}'));
@@ -62,7 +65,7 @@ class DeleteItemSeparationUseCase {
         return failure(BusinessFailure.invalidState('Separação não está em situação de separando'));
       }
 
-      return await _executeTransactionalOperation(params, separationItem, separateItem);
+      return await _deleteScan(separationItem, separateItem);
     } on DataError catch (e) {
       return failure(AppFailure.fromCaught(e));
     } on Exception catch (e) {
@@ -87,61 +90,61 @@ class DeleteItemSeparationUseCase {
     return null;
   }
 
-  Future<Result<DeleteItemSeparationSuccess>> _executeTransactionalOperation(
-    DeleteItemSeparationParams params,
-    SeparationItemModel separationItem,
-    SeparateItemModel separateItem,
-  ) async {
+  Future<Result<DeleteItemSeparationSuccess>> _deleteScan(SeparationItemModel scan, SeparateItemModel line) async {
+    // O servidor exclui e recalcula o saldo em uma única transação.
+    SeparationItemModel? receipt;
+    Object? error;
     try {
-      final deletedItems = await _separationItemRepository.delete(separationItem);
-      if (deletedItems.isEmpty) {
-        return failure(DataFailure(message: 'Falha ao excluir item de separação', code: _deleteFailedCode));
+      final deleted = await _separationItemRepository.delete(scan);
+      if (deleted.length == 1 &&
+          deleted.single.item == scan.item &&
+          deleted.single.codEmpresa == scan.codEmpresa &&
+          deleted.single.codSepararEstoque == scan.codSepararEstoque) {
+        receipt = deleted.single;
       }
-
-      final newQuantity = separateItem.quantidadeSeparacao - separationItem.quantidade;
-      final clampedQuantity = newQuantity.clamp(0.0, separateItem.quantidade);
-      final updatedItem = separateItem.copyWith(quantidadeSeparacao: clampedQuantity);
-
-      try {
-        final updatedItems = await _separateItemRepository.update(updatedItem);
-        if (updatedItems.isEmpty) {
-          // Bug G: rollback do delete (re-insert) se update da quantidade
-          // falhar. Sem isso, o item ficava deletado mas o separateItem
-          // mantinha quantidade antiga, gerando inconsistencia.
-          await _rollbackSeparationItemDeletion(originalItem: separationItem);
-          return failure(DataFailure(message: 'Falha ao atualizar quantidade de separação', code: _updateFailedCode));
-        }
-
-        return success(
-          DeleteItemSeparationSuccess.create(
-            deletedSeparationItem: deletedItems.first,
-            updatedSeparateItem: updatedItems.first,
-            deletedQuantity: separationItem.quantidade,
-          ),
-        );
-      } catch (e) {
-        // Bug G: rollback do delete se a segunda etapa lancar
-        await _rollbackSeparationItemDeletion(originalItem: separationItem);
-        rethrow;
-      }
-    } catch (e) {
-      rethrow;
+    } catch (e, stack) {
+      AppLogger.warning('Exclusão sem confirmação', tag: 'DeleteItemSeparationUseCase', error: e, stackTrace: stack);
+      error = e;
     }
-  }
 
-  /// Bug G: rollback best-effort — re-insere o item deletado se a
-  /// atualizacao da quantidade falhar. Erros silenciados (so logam).
-  Future<void> _rollbackSeparationItemDeletion({required SeparationItemModel originalItem}) async {
+    SeparateItemModel? current;
     try {
-      await _separationItemRepository.insert(originalItem);
-    } catch (e, stackTrace) {
+      current = await _findSeparateItem(scan);
+    } catch (e, stack) {
       AppLogger.warning(
-        'Falha no rollback do delete de item de separacao — estado pode estar inconsistente',
+        'Falha ao reler saldo após exclusão',
         tag: 'DeleteItemSeparationUseCase',
         error: e,
-        stackTrace: stackTrace,
+        stackTrace: stack,
       );
     }
+    if (receipt == null) {
+      if (error != null) {
+        final cause = AppFailure.fromCaught(error);
+        return failure(
+          DataFailure(
+            message: 'Exclusão sem confirmação. Confira o carrinho. ${AppFailure.forUser(cause)}',
+            code: cause.code ?? _deleteFailedCode,
+          ),
+        );
+      }
+      return failure(DataFailure(message: 'Exclusão sem confirmação. Confira o carrinho.', code: _deleteFailedCode));
+    }
+    if (current == null ||
+        current.item != line.item ||
+        !current.quantidadeSeparacao.isFinite ||
+        current.quantidadeSeparacao < 0) {
+      return failure(
+        DataFailure(message: 'Exclusão confirmada. Confira o saldo antes de continuar.', code: _balanceFailedCode),
+      );
+    }
+    return success(
+      DeleteItemSeparationSuccess.create(
+        deletedSeparationItem: receipt,
+        updatedSeparateItem: current,
+        deletedQuantity: scan.quantidade,
+      ),
+    );
   }
 
   Future<SeparationItemModel?> _findSeparationItem(DeleteItemSeparationParams params) async {
@@ -153,7 +156,7 @@ class DeleteItemSeparationUseCase {
             .equals('Item', params.item),
       );
 
-      return separationItems.isNotEmpty ? separationItems.first : null;
+      return separationItems.length == 1 ? separationItems.single : null;
     } catch (e) {
       rethrow;
     }
@@ -164,10 +167,23 @@ class DeleteItemSeparationUseCase {
       QueryBuilder()
           .equals('CodEmpresa', separationItem.codEmpresa)
           .equals('CodSepararEstoque', separationItem.codSepararEstoque)
-          .equals('CodProduto', separationItem.codProduto),
+          .equals('CodProduto', separationItem.codProduto)
+          .equals('CodUnidadeMedida', separationItem.codUnidadeMedida)
+          .allRows(),
     );
 
-    return _pickSeparateItem(separateItems, separationItem);
+    return _pickSeparateItem(
+      separateItems
+          .where(
+            (line) =>
+                line.codEmpresa == separationItem.codEmpresa &&
+                line.codSepararEstoque == separationItem.codSepararEstoque &&
+                line.codProduto == separationItem.codProduto &&
+                line.codUnidadeMedida == separationItem.codUnidadeMedida,
+          )
+          .toList(),
+      separationItem,
+    );
   }
 
   SeparateItemModel? _pickSeparateItem(List<SeparateItemModel> separateItems, SeparationItemModel separationItem) {
@@ -179,7 +195,7 @@ class DeleteItemSeparationUseCase {
         return item;
       }
     }
-    return separateItems.first;
+    return separateItems.length == 1 ? separateItems.single : null;
   }
 
   Future<SeparateModel?> _findSeparate(DeleteItemSeparationParams params) async {

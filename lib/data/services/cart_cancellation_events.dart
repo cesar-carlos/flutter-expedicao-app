@@ -35,6 +35,7 @@ class CartCancellationEvents {
       for (final (action, status) in [
         ('abrir', ExpeditionSituation.separando),
         ('reabrir', ExpeditionSituation.separando),
+        ('separarTudo', ExpeditionSituation.separando),
         ('cancelar', ExpeditionSituation.cancelada),
         ('salvar', ExpeditionSituation.separado),
       ]) {
@@ -43,7 +44,7 @@ class CartCancellationEvents {
           EventListenerModel(
             id: '$_id-$action',
             event: Event.update,
-            callback: (event) => unawaited(_handle(event, status)),
+            callback: (event) => unawaited(_handle(event, status, bulk: action == 'separarTudo')),
           ),
         );
       }
@@ -55,26 +56,27 @@ class CartCancellationEvents {
     if (_listeners.remove(id) != null && _listeners.isEmpty) {
       events.unsubscribe('$_id-abrir');
       events.unsubscribe('$_id-reabrir');
+      events.unsubscribe('$_id-separarTudo');
       events.unsubscribe('$_id-cancelar');
       events.unsubscribe('$_id-salvar');
       events.unsubscribe('$_id-conferencia');
     }
   }
 
-  Future<void> _handle(BasicEventModel event, ExpeditionSituation status) async {
+  Future<void> _handle(BasicEventModel event, ExpeditionSituation status, {bool bulk = false}) async {
     final rows = event.data?['Mutation'];
     final response = event.data?['ResponseIn'];
     if (rows is! List || rows.length != 1 || rows.single is! Map || response is! String || response.isEmpty) return;
     final row = rows.single as Map;
     final conference = status == ExpeditionSituation.conferido;
-    if (conference) {
+    if (conference || bulk) {
       final user = row['CodUsuario'];
-      final count = row['ItensFinalizados'];
+      final count = row[bulk ? 'ItensAdicionados' : 'ItensFinalizados'];
       final operation = row['Operacao'];
-      if (!_listeners.values.any((listener) => listener.cart) ||
+      if ((conference && !_listeners.values.any((listener) => listener.cart)) ||
           (event.session?.trim().isEmpty ?? true) ||
           event.data?['Error'] != null ||
-          row.length != 9 ||
+          row.length != (bulk ? 8 : 9) ||
           user is! int ||
           user <= 0 ||
           count is! int ||
@@ -89,7 +91,7 @@ class CartCancellationEvents {
         route = row['CodCarrinhoPercurso'],
         stage = row['ItemCarrinhoPercurso'],
         cart = row['CodCarrinho'];
-    if (row['Situacao'] != status.code ||
+    if ((!bulk && row['Situacao'] != status.code) ||
         company is! int ||
         company <= 0 ||
         document is! int ||
@@ -103,8 +105,8 @@ class CartCancellationEvents {
         cart <= 0) {
       return;
     }
-    final key = conference
-        ? 'CO/$company/${row['Operacao']}'
+    final key = conference || bulk
+        ? '${bulk ? "SE" : "CO"}/$company/${row['Operacao']}'
         : '${status.code}/${event.session}/$response/$company/$document/$route/$stage/$cart';
     if (!_seen.add(key)) return;
     if (_seen.length > 128) _seen.remove(_seen.first);
@@ -128,7 +130,7 @@ class CartCancellationEvents {
                   current.codCarrinhoPercurso != route ||
                   current.item != stage ||
                   current.codCarrinho != cart ||
-                  current.situacao != status) {
+                  (!bulk && current.situacao != status)) {
                 throw StateError('Estágio divergente após alteração do carrinho.');
               }
               freshStage = current.toJson();

@@ -193,6 +193,20 @@ void main() {
       eventRepository.dispose();
     });
 
+    test('histórico de estágio cancelado permanece visível sem somar saldo físico', () async {
+      repository.onSelect = (query) async {
+        expect(query.fetchAllPages, isTrue);
+        return [buildSeparatedItem()];
+      };
+      await viewModel.loadSeparatedProducts(buildCart());
+      expect(viewModel.totalQuantity, 2);
+      await viewModel.loadSeparatedProducts(buildCart(situacao: ExpeditionSituation.cancelada));
+      expect(viewModel.items, hasLength(1));
+      expect(viewModel.totalItems, 0);
+      expect(viewModel.totalQuantity, 0);
+      expect(viewModel.getStatsBySeparador().values.single['totalQuantity'], 0);
+    });
+
     test('resyncVisibleDataSilently updates items without entering loading state', () async {
       final cart = buildCart();
       final firstItem = buildSeparatedItem(item: '1', horaSeparacao: '10:00:00');
@@ -251,6 +265,29 @@ void main() {
       expect(viewModel.items.first.item, '2');
       expect(viewModel.hasCartStatusChanged, isFalse);
       expect(repository.selectCallCount, 2);
+    });
+
+    test('aviso durante a primeira página provoca uma releitura após a carga', () async {
+      final cart = buildCart();
+      var reads = 0;
+      repository.onSelect = (_) async {
+        if (++reads == 1) {
+          eventRepository.emit(
+            BasicEventModel.create(
+              eventType: Event.update,
+              data: {
+                'Mutation': [cart.toJson()],
+              },
+            ),
+          );
+          return [];
+        }
+        return [buildSeparatedItem()];
+      };
+      await viewModel.loadSeparatedProducts(cart);
+      await Future<void>.delayed(Duration.zero);
+      expect(reads, 2);
+      expect(viewModel.totalQuantity, 2);
     });
 
     test('cart event ignores unrelated carts', () async {

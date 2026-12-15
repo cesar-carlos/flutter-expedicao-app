@@ -238,7 +238,7 @@ class QueuedAddItemSeparationUseCase extends AddItemSeparationUseCase {
     return pendingResponses.removeAt(0).future;
   }
 
-  Result<AddItemSeparationSuccess> buildSuccess(AddItemSeparationParams params) {
+  Result<AddItemSeparationSuccess> buildSuccess(AddItemSeparationParams params, {double? serverBalance}) {
     return Success(
       AddItemSeparationSuccess.create(
         createdSeparationItem: SeparationItemModel(
@@ -269,7 +269,7 @@ class QueuedAddItemSeparationUseCase extends AddItemSeparationUseCase {
           quantidade: 10,
           quantidadeInterna: 10,
           quantidadeExterna: 0,
-          quantidadeSeparacao: params.quantidade,
+          quantidadeSeparacao: serverBalance ?? params.quantidade,
         ),
         addedQuantity: params.quantidade,
       ),
@@ -600,8 +600,8 @@ void main() {
       expect(viewModel.items, hasLength(1));
     });
 
-    for (final failSync in [false, true]) {
-      test('avança em 7 físicos + 3 faltantes e restaura após falha: $failSync', () async {
+    for (final balance in [7.0, 5.0, null]) {
+      test('reconcilia prévia de 7 físicos e 3 faltantes com saldo do servidor $balance', () async {
         final queuedAddUseCase = QueuedAddItemSeparationUseCase();
         final response = Completer<Result<AddItemSeparationSuccess>>();
         queuedAddUseCase.pendingResponses.add(response);
@@ -653,14 +653,14 @@ void main() {
         expect(queuedAddUseCase.callCount, 1);
 
         response.complete(
-          failSync
+          balance == null
               ? Failure(DataFailure(message: 'Falha de sincronização'))
-              : queuedAddUseCase.buildSuccess(_buildAddParamsForItem(first)),
+              : queuedAddUseCase.buildSuccess(_buildAddParamsForItem(first), serverBalance: balance),
         );
         await Future<void>.delayed(Duration.zero);
-        expect(viewModel.getPickedQuantity(first.item), failSync ? 6 : 7);
-        expect(viewModel.isItemCompleted(first.item), !failSync);
-        expect(viewModel.nextItem?.item, failSync ? first.item : second.item);
+        expect(viewModel.getPickedQuantity(first.item), balance?.toInt() ?? 6);
+        expect(viewModel.isItemCompleted(first.item), balance == 7);
+        expect(viewModel.nextItem?.item, balance == 7 ? second.item : first.item);
       });
     }
 

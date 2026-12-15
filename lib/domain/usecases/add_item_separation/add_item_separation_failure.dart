@@ -6,7 +6,7 @@ enum AddItemSeparationFailureType {
   separateItemNotFound('Item de separação não encontrado'),
   insufficientQuantity('Quantidade insuficiente disponível'),
   insertSeparationItemFailed('Falha ao inserir item de separação'),
-  updateSeparateItemFailed('Falha ao atualizar separate_item'),
+  balanceReadFailed('Falha ao consultar o saldo'),
   networkError('Erro de rede'),
   unknownError('Erro desconhecido');
 
@@ -76,12 +76,12 @@ class AddItemSeparationFailure extends AppFailure {
     );
   }
 
-  factory AddItemSeparationFailure.updateSeparateItemFailed(String details, [Exception? originalException]) {
+  factory AddItemSeparationFailure.balanceReadFailed(String details, [Exception? originalException]) {
     return AddItemSeparationFailure(
-      type: AddItemSeparationFailureType.updateSeparateItemFailed,
-      message: 'Falha ao atualizar quantidades de separação',
+      type: AddItemSeparationFailureType.balanceReadFailed,
+      message: 'Falha ao consultar quantidades de separação',
       details: details,
-      code: 'ADD_ITEM_SEPARATION_UPDATE_FAILED',
+      code: 'ADD_ITEM_SEPARATION_BALANCE_READ_FAILED',
       exception: originalException,
     );
   }
@@ -118,7 +118,7 @@ class AddItemSeparationFailure extends AppFailure {
 
   bool get isOperationError => [
     AddItemSeparationFailureType.insertSeparationItemFailed,
-    AddItemSeparationFailureType.updateSeparateItemFailed,
+    AddItemSeparationFailureType.balanceReadFailed,
   ].contains(type);
 
   @override
@@ -135,8 +135,8 @@ class AddItemSeparationFailure extends AppFailure {
         return 'Quantidade de separação excedida';
       case AddItemSeparationFailureType.insertSeparationItemFailed:
         return UserFacingMessage.prefer(details, 'Falha ao registrar item na separação');
-      case AddItemSeparationFailureType.updateSeparateItemFailed:
-        return UserFacingMessage.prefer(details, 'Falha ao atualizar quantidades');
+      case AddItemSeparationFailureType.balanceReadFailed:
+        return UserFacingMessage.prefer(details, 'Falha ao consultar quantidades');
       case AddItemSeparationFailureType.networkError:
         return UserFacingMessage.prefer(details, 'Não foi possível conectar ao servidor. Tente novamente.');
       case AddItemSeparationFailureType.unknownError:
