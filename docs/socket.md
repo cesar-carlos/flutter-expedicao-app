@@ -132,9 +132,11 @@ compartilha com a conferência o limite de 16 contextos recentes em memória.
 
 ### F12 do documento de conferência em outro coletor
 
-O móvel acompanha o F12 pelas telas de separação. Não envia
-`conferencia.finalizar` nem usa `conferir.update` ou
-`carrinho.percurso.update` para fechar a conferência.
+O móvel acompanha o F12 pelas telas de separação. O fechamento é
+exclusivo de `conferencia.finalizar`, comando que o móvel não envia.
+Os repositórios de documento de conferência e de percurso rejeitam
+`insert` e `update` com situação `CONFERIDO` antes de acessar o socket,
+com o erro `CONFERENCE_FINALIZATION_REQUIRED`.
 
 O primeiro commit emite `conferencia.finalizar.listen` com a sessão
 do socket de origem, `ResponseIn` e um único objeto em `Mutation`.

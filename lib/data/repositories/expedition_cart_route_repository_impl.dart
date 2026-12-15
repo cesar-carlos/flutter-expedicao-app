@@ -1,4 +1,5 @@
 import 'package:data7_expedicao/core/network/socket_request_helper.dart';
+import 'package:data7_expedicao/data/repositories/conference_finalization_guard.dart';
 import 'package:data7_expedicao/data/repositories/separation_finalization_guard.dart';
 import 'package:data7_expedicao/domain/models/expedition_origem_model.dart';
 import 'package:data7_expedicao/domain/models/expedition_cart_route_model.dart';
@@ -30,6 +31,7 @@ class ExpeditionCartRouteRepositoryImpl implements BasicRepository<ExpeditionCar
   Future<List<ExpeditionCartRouteModel>> update(ExpeditionCartRouteModel entity) => _write(_updateEvent, entity);
 
   Future<List<ExpeditionCartRouteModel>> _write(String event, ExpeditionCartRouteModel entity) async {
+    rejectDirectConferenceFinalization(entity.situacao.code);
     if (entity.origem == ExpeditionOrigem.separacaoEstoque) {
       rejectDirectSeparationFinalization(entity.situacao.code);
     }

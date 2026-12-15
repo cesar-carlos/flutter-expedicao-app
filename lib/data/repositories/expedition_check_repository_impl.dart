@@ -1,4 +1,5 @@
 import 'package:data7_expedicao/core/network/socket_request_helper.dart';
+import 'package:data7_expedicao/data/repositories/conference_finalization_guard.dart';
 import 'package:data7_expedicao/domain/models/expedition_check.dart';
 import 'package:data7_expedicao/domain/models/pagination/query_builder.dart';
 import 'package:data7_expedicao/domain/repositories/basic_repository.dart';
@@ -22,18 +23,15 @@ class ExpeditionCheckRepositoryImpl implements BasicRepository<ExpeditionCheckMo
   }
 
   @override
-  Future<List<ExpeditionCheckModel>> insert(ExpeditionCheckModel entity) {
-    return SocketRequestHelper.mutation<ExpeditionCheckModel>(
-      baseEvent: _insertEvent,
-      entityJson: entity.toJson(),
-      fromJson: ExpeditionCheckModel.fromJson,
-    );
-  }
+  Future<List<ExpeditionCheckModel>> insert(ExpeditionCheckModel entity) => _write(_insertEvent, entity);
 
   @override
-  Future<List<ExpeditionCheckModel>> update(ExpeditionCheckModel entity) {
+  Future<List<ExpeditionCheckModel>> update(ExpeditionCheckModel entity) => _write(_updateEvent, entity);
+
+  Future<List<ExpeditionCheckModel>> _write(String event, ExpeditionCheckModel entity) async {
+    rejectDirectConferenceFinalization(entity.situacao.code);
     return SocketRequestHelper.mutation<ExpeditionCheckModel>(
-      baseEvent: _updateEvent,
+      baseEvent: event,
       entityJson: entity.toJson(),
       fromJson: ExpeditionCheckModel.fromJson,
     );
