@@ -244,7 +244,18 @@ A exclusão física envia apenas `separacao.item.delete` com a leitura SP.
 O servidor recalcula `QuantidadeSeparacao` sob trava na mesma transação.
 O coletor relê a linha por empresa, documento, produto e unidade e confere
 o item. A tela usa o saldo retornado pelo servidor, preservando na prévia
-as leituras ainda na fila. Não envie `separar.item.update` para ajustar o saldo.
+as leituras ainda na fila. O `SeparateItemRepositoryImpl` permite apenas
+`separar.item.select`. Inserir, atualizar ou excluir a linha do pedido
+falha com `READ_ONLY` antes de acessar o socket, inclusive para saldo zero.
+
+Os testes de integração usam uma linha já preparada no servidor isolado
+de teste (empresa 1, separação 999999, item 00001, produto 1, unidade UN).
+O destino padrão é `localhost:3001`. Use `--dart-define=TEST_SOCKET_PORT=<porta>`
+para apontar para outra porta local. Reserve a linha para a suíte, sem
+bipagens concorrentes. O teste do repositório usa o estágio SE 00001 do
+percurso 1 aberto para o separador 1. Os cenários de bipagem do caso de
+uso também usam 00005, 00011 e 00012. Os testes consultam o saldo após
+inserir e excluir SP. A limpeza exclui apenas as leituras do próprio teste.
 
 Em falha ou timeout, confira o saldo e as leituras do estágio. Uma leitura
 idêntica sem recibo não comprova sucesso. O aplicativo não repete a mutação

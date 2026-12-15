@@ -1,4 +1,3 @@
-import 'package:flutter/foundation.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 import 'package:data7_expedicao/core/network/socket_config.dart';
@@ -7,14 +6,13 @@ import 'package:data7_expedicao/domain/usecases/add_item_separation/add_item_sep
 import 'package:data7_expedicao/domain/usecases/add_item_separation/add_item_separation_failure.dart';
 import 'package:data7_expedicao/data/repositories/separation_item_repository_impl.dart';
 import 'package:data7_expedicao/data/repositories/separate_item_repository_impl.dart';
-import 'package:data7_expedicao/domain/models/pagination/query_builder.dart';
 import 'package:data7_expedicao/data/services/user_session_service.dart';
 
 import '../../../test/mocks/separate_item_model_mock.dart';
 import '../../../test/mocks/user_session_service_mock.dart';
-import '../../../test/mocks/test_data_cleanup_helper.dart';
 import '../../../test/mocks/add_item_separation_params_mock.dart';
 import '../../../test/core/usecase_integration_test_base.dart';
+import '../../../test/core/socket_integration_test_base.dart';
 
 void main() {
   group('AddItemSeparationUseCase Integration Tests', () {
@@ -24,15 +22,12 @@ void main() {
     late UserSessionService userSessionService;
     late String sessionId;
 
-    setUpAll(() async {
-      await UseCaseIntegrationTestBase.setupUseCaseTest();
-      sessionId = SocketConfig.sessionId!;
-    });
+    setUpAll(SocketIntegrationTestBase.setupSocket);
 
     setUp(() async {
       await UseCaseIntegrationTestBase.ensureSocketConnection();
 
-      // Inicializar repositórios e serviços
+      sessionId = SocketConfig.sessionId!;
       separateItemRepository = SeparateItemRepositoryImpl();
       separationItemRepository = SeparationItemRepositoryImpl();
       userSessionService = MockUserSessionService();
@@ -44,30 +39,10 @@ void main() {
         userSessionService: userSessionService,
       );
 
-      // Preparar dados de teste
-      try {
-        final testSeparateItem = createDefaultTestItem();
-        final insertResult = await separateItemRepository.insert(testSeparateItem);
-
-        if (insertResult.isEmpty) {
-          throw Exception('Falha ao inserir item de teste');
-        }
-
-        await UseCaseIntegrationTestBase.waitForOperation('Preparação dos dados');
-      } catch (e) {
-        if (e.toString().contains('PRIMARY KEY constraint')) {
-          debugPrint('⚠️ Item já existe no banco - continuando teste...');
-        } else {
-          UseCaseIntegrationTestBase.logUnexpectedError('Preparação dos dados', e);
-          rethrow;
-        }
-      }
+      await readTestLine(separateItemRepository);
     });
 
-    tearDownAll(() async {
-      await TestDataCleanupHelper.cleanupTestData();
-      await UseCaseIntegrationTestBase.tearDownSocket();
-    });
+    tearDownAll(SocketIntegrationTestBase.tearDownSocket);
 
     group('Teste de Sucesso', () {
       test('deve adicionar item à separação com sucesso', () async {
@@ -75,15 +50,8 @@ void main() {
         UseCaseIntegrationTestBase.validateSocketState();
 
         // Arrange
-        final params = createDefaultTestAddItemSeparationParams();
-        final separateBeforeSuccess = await separateItemRepository.select(
-          QueryBuilder()
-              .equals('CodEmpresa', params.codEmpresa)
-              .equals('CodSepararEstoque', params.codSepararEstoque)
-              .equals('CodProduto', params.codProduto),
-        );
-        expect(separateBeforeSuccess, isNotEmpty, reason: 'Item de teste deve existir no repositório');
-        final quantidadeSeparacaoAntes = separateBeforeSuccess.first.quantidadeSeparacao;
+        final params = createTestAddItemSeparationParamsWithSessionId(sessionId);
+        final quantidadeSeparacaoAntes = (await readTestLine(separateItemRepository)).quantidadeSeparacao;
 
         // Act
         final result = await useCase.call(params);
@@ -93,7 +61,12 @@ void main() {
           fail('❌ Teste falhou inesperadamente: ${error.toString()}');
         });
 
-        // Validações detalhadas
+        addTearDown(() async {
+          await separationItemRepository.delete(success.createdSeparationItem);
+          expect((await readTestLine(separateItemRepository)).quantidadeSeparacao, quantidadeSeparacaoAntes);
+        });
+        expect(success.newTotalSeparationQuantity, (await readTestLine(separateItemRepository)).quantidadeSeparacao);
+
         expect(success.codProduto, equals(params.codProduto), reason: 'Código do produto deve coincidir');
         expect(success.addedQuantity, equals(params.quantidade), reason: 'Quantidade adicionada deve coincidir');
         expect(success.createdSeparationItem.sessionId, equals(params.sessionId), reason: 'SessionId deve coincidir');
@@ -142,14 +115,7 @@ void main() {
       test('deve adicionar múltiplos itens e atualizar quantidade corretamente', () async {
         UseCaseIntegrationTestBase.logTestStart('Múltiplas separações');
 
-        // Verificar estado inicial
-        final initialSeparateItems = await separateItemRepository.select(
-          QueryBuilder().equals('CodEmpresa', 1).equals('CodSepararEstoque', 999999).equals('CodProduto', 1),
-        );
-
-        final initialQuantitySeparated = initialSeparateItems.isNotEmpty
-            ? initialSeparateItems.first.quantidadeSeparacao
-            : 0.0;
+        final initialQuantitySeparated = (await readTestLine(separateItemRepository)).quantidadeSeparacao;
 
         // Criar parâmetros para duas separações
         final params1 = createTestAddItemSeparationParamsForMultiple1(sessionId);
@@ -157,27 +123,24 @@ void main() {
 
         // Executar separações
         final result1 = await useCase.call(params1);
-        await UseCaseIntegrationTestBase.waitForOperation('Primeira separação');
-
+        final success1 = result1.getOrElse((error) => fail(error.toString()));
+        addTearDown(() async {
+          await separationItemRepository.delete(success1.createdSeparationItem);
+          expect((await readTestLine(separateItemRepository)).quantidadeSeparacao, initialQuantitySeparated);
+        });
         final result2 = await useCase.call(params2);
-        await UseCaseIntegrationTestBase.waitForOperation('Segunda separação');
-
-        // Verificar resultados
-        expect(result1.isSuccess(), isTrue, reason: 'Primeira separação deveria ter sucesso');
-        expect(
-          result2.isSuccess(),
-          isTrue,
-          reason: 'Segunda separação deveria ter sucesso; falha: ${result2.exceptionOrNull()}',
-        );
-
-        final success1 = result1.getOrNull()!;
-        final success2 = result2.getOrNull()!;
+        final success2 = result2.getOrElse((error) => fail(error.toString()));
+        addTearDown(() async {
+          await separationItemRepository.delete(success2.createdSeparationItem);
+          expect((await readTestLine(separateItemRepository)).quantidadeSeparacao, success1.newTotalSeparationQuantity);
+        });
+        expect(success2.newTotalSeparationQuantity, (await readTestLine(separateItemRepository)).quantidadeSeparacao);
 
         // Verificar quantidade total
         final expectedTotal = initialQuantitySeparated + success1.addedQuantity + success2.addedQuantity;
         expect(
           success2.newTotalSeparationQuantity,
-          equals(expectedTotal),
+          closeTo(expectedTotal, 0.00001),
           reason:
               'Quantidade total deve ser: inicial ($initialQuantitySeparated) + '
               'primeira (${success1.addedQuantity}) + segunda (${success2.addedQuantity}) = $expectedTotal',
@@ -186,7 +149,7 @@ void main() {
         // Verificar incrementos individuais
         expect(
           success1.newTotalSeparationQuantity,
-          equals(initialQuantitySeparated + success1.addedQuantity),
+          closeTo(initialQuantitySeparated + success1.addedQuantity, 0.00001),
           reason: 'Primeira separação deve incrementar corretamente',
         );
 

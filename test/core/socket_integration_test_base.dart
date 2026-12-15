@@ -6,21 +6,19 @@ import 'package:data7_expedicao/domain/models/api_config.dart';
 /// Classe base para testes de integração que usam Socket.IO
 abstract class SocketIntegrationTestBase {
   /// Configuração padrão para testes
-  static ApiConfig get testConfig =>
-      ApiConfig(apiUrl: 'localhost', apiPort: 3001, useHttps: false, lastUpdated: DateTime.now());
+  static ApiConfig get testConfig => ApiConfig(
+    apiUrl: 'localhost',
+    apiPort: const int.fromEnvironment('TEST_SOCKET_PORT', defaultValue: 3001),
+    useHttps: false,
+    lastUpdated: DateTime.now(),
+  );
 
   /// Inicializa o ambiente de teste com Socket.IO
   static Future<void> setupSocket() async {
     // Inicializa o socket
     SocketConfig.initialize(testConfig);
 
-    // Aguarda a conexão ser estabelecida
-    await Future.delayed(const Duration(seconds: 2));
-
-    // Verifica se o socket está conectado
-    if (!SocketConfig.isConnected) {
-      throw Exception('Falha ao conectar ao servidor de teste');
-    }
+    await SocketConfig.connect();
   }
 
   /// Limpa recursos do socket após os testes
