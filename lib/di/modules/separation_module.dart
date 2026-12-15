@@ -1,3 +1,4 @@
+import 'package:data7_expedicao/data/services/document_finalization_events.dart';
 import 'package:data7_expedicao/data/repositories/separation_finalization_repository.dart';
 import 'package:data7_expedicao/domain/repositories/i_separation_finalization_repository.dart';
 import 'package:data7_expedicao/domain/repositories/i_cart_save_repository.dart';
@@ -176,7 +177,9 @@ void registerSeparationModule(GetIt locator) {
   locator.registerLazySingleton<FiltersStorageService>(() => FiltersStorageService());
   locator.registerLazySingleton<IFiltersStorageService>(() => locator<FiltersStorageService>());
 
-  locator.registerLazySingleton<ICartSaveRepository>(() => const CartSaveRepository());
+  locator.registerLazySingleton<ICartSaveRepository>(
+    () => CartSaveRepository(afterCart: locator<DocumentFinalizationEvents>().afterCart),
+  );
   locator.registerLazySingleton<SaveSeparationCartUseCase>(
     () => SaveSeparationCartUseCase(
       shortageGuard: locator<StockShortagePendingGuard>(),

@@ -1,3 +1,4 @@
+import 'package:data7_expedicao/data/services/document_finalization_events.dart';
 import 'package:data7_expedicao/data/repositories/cart_opening_repository.dart';
 import 'package:data7_expedicao/domain/repositories/i_cart_opening_repository.dart';
 import 'package:data7_expedicao/domain/models/separate_progress_consultation_model.dart';
@@ -47,7 +48,9 @@ void registerCartModule(GetIt locator) {
     () => ExpeditionCancellationRepositoryImpl(),
   );
 
-  locator.registerLazySingleton<ICartCancellationRepository>(() => CartCancellationRepository());
+  locator.registerLazySingleton<ICartCancellationRepository>(
+    () => CartCancellationRepository(afterCart: locator<DocumentFinalizationEvents>().afterCart),
+  );
   locator.registerLazySingleton<CancelCartUseCase>(
     () => CancelCartUseCase(
       stages: locator<BasicConsultationRepository<ExpeditionCartRouteInternshipConsultationModel>>(),

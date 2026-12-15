@@ -80,6 +80,9 @@ class SaveSeparationUseCase {
         );
       }
 
+      if (separateProgress.origem != separateModel.origem || separateProgress.codOrigem != separateModel.codOrigem) {
+        return failure(DataFailure(message: 'Origem divergente no progresso da separação.'));
+      }
       final validationResult = _validateSeparationProgress(separateProgress);
       if (validationResult != null) {
         return failure(BusinessFailure.invalidState(validationResult.message));
@@ -185,8 +188,8 @@ class SaveSeparationUseCase {
   }
 
   SaveSeparationFailure? _validateSeparationProgress(SeparateProgressConsultationModel separateProgress) {
-    if (separateProgress.processoSeparacao != ExpeditionSituation.separando) {
-      return SaveSeparationFailure.processoSeparacaoNotN(separateProgress.processoSeparacao.code);
+    if (!separateProgress.processoSeparacao) {
+      return SaveSeparationFailure.processoInativo();
     }
 
     if (separateProgress.situacao != ExpeditionSituation.separando) {
@@ -241,10 +244,14 @@ class SaveSeparationUseCase {
     }
     final route = paths.single;
     if (receipt != null &&
-        receipt.command == command &&
-        command.user == params.codUsuario &&
+        receipt.command.route == command.route &&
         receipt.matches(doc.codEmpresa, doc.codSepararEstoque, doc.situacao.code, doc.origem.code, route)) {
       _pending.remove(key);
+      if (receipt.command != command || command.user != params.codUsuario) {
+        return failure(
+          BusinessFailure.invalidState('Separação já finalizada por outra operação. Recarregue o documento.'),
+        );
+      }
       return success(SaveSeparationSuccess.create(updatedCartRoute: route, message: doc.situacao.description));
     }
     if (receipt == null &&

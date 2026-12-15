@@ -58,6 +58,11 @@ class SeparationFinalization {
         route.codOrigem != document) {
       return false;
     }
+    return compatibleRoute(origin, status, route);
+  }
+
+  static bool compatibleRoute(String origin, String status, ExpeditionCartRouteModel route) {
+    if (!statuses.contains(status) || !const {'OB', 'CP'}.contains(origin)) return false;
     if (route.situacao.code == status) return true;
     return origin == 'OB' &&
         status != 'PENDENCIA ESTOQUE' &&

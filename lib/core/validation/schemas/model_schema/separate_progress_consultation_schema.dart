@@ -13,7 +13,7 @@ class SeparateProgressConsultationSchema {
     'Origem': EnumSchemas.expeditionOrigemSchema,
     'CodOrigem': CommonSchemas.integerSchema,
     'Situacao': EnumSchemas.expeditionSituationSchema,
-    'ProcessoSeparacao': CommonSchemas.nonEmptyStringSchema,
+    'ProcessoSeparacao': CommonSchemas.enumSchema(['S', 'N'], 'ProcessoSeparacao'),
   });
 
   static Map<String, dynamic> validate(Map<String, dynamic> data) {

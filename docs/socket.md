@@ -105,6 +105,12 @@ com um único objeto. Os campos são `CodEmpresa`, `CodSepararEstoque`,
 `separacao.finalizar.listen` acrescentam apenas `Situacao`, com valor
 `SEPARADO`, `SEPARADO PARCIAL` ou `PENDENCIA ESTOQUE`.
 
+A consulta `separar.progresso.consulta` retorna `ProcessoSeparacao` como
+`S` ou `N`. O F12 manual exige `S`, `Situacao=SEPARANDO` no documento e
+no progresso, a mesma origem e código de origem e percurso SE em
+`EM SEPARACAO` sem encerramento. Um recibo de outra operação, inclusive
+do mesmo usuário, não confirma o comando local.
+
 Os repositórios de documento e de percurso de origem SE rejeitam
 `insert` e `update` com essas três situações antes de acessar o socket.
 O erro local `SEPARATION_FINALIZATION_REQUIRED` indica o comando
@@ -120,11 +126,22 @@ O fechamento automático com QE e os documentos legados continuam
 visíveis pelas consultas normais, mesmo sem recibo. Não há reenvio
 automático, compensação ou fechamento por CRUD.
 
-Ao receber aviso remoto, o coletor compara o recibo atual com o aviso,
+Depois de tentar salvar ou cancelar um carrinho SE, mesmo com erro de
+resposta, o móvel relê o documento, o percurso exato e o recibo. Também
+processa os avisos da própria sessão e das demais. A partir da V26,
+quando o último carrinho encerra a separação, o servidor registra o autor
+e gera o UUID do fechamento automático. O móvel não gera um segundo F12
+nem atribui o fechamento ao operador local. Sem recibo e sem aviso de
+F12, aceita para exibição apenas o par aberto ou histórico coerente.
+
+Ao receber `separacao.finalizar.listen`, o coletor compara o recibo atual com o aviso,
 confere empresa, documento, percurso, origem SE e situação e atualiza
 lista e detalhe com a releitura. Em CP ou em `PENDENCIA ESTOQUE`,
 o percurso deve manter a situação do recibo, mesmo com data e hora
-preenchidas pelo servidor. Em OB separado total ou parcialmente, aceita
+preenchidas pelo servidor. Em CP com físico, a armazenagem pode liberar
+o cadastro do carrinho (`LIBERADO`) e manter o estágio SE em `SEPARADO`.
+A recuperação ainda verifica o último uso, operador e leituras FN.
+Em OB separado total ou parcialmente, aceita
 também `EM CONFERENCIA`, `EM ANDAMENTO`, `EM PAUSA`, `CONFERIDO`,
 `EM EMBALAGEM`, `EMBALANDO`, `EMBALADO`, `EM ENTREGA`, `ENTREGUE`
 ou `FINALIZADA` no percurso sem alterar o documento. A recuperação após reconexão
@@ -333,7 +350,7 @@ interrompa a operação e confira o histórico. A reabertura por F6 é do deskto
 
 O recibo único deve repetir as cinco chaves do carrinho e indicar
 `Situacao=SEPARADO`. O evento `separacao.carrinho.salvar.listen` dispara
-a releitura do estágio e do documento para as outras sessões. Não deduza
+a releitura do estágio, documento, percurso e recibo em todas as sessões. Não deduza
 o encerramento do documento a partir da situação do estágio.
 
 | Retorno | Verificação |
@@ -439,7 +456,7 @@ Para cada leitura SP ou FN anterior à confirmação, confira a mesma chave
 em CA, com produto, unidade, separador e quantidade preservados. A ausência
 de itens ativos por si só não comprova o cancelamento. Uma leitura ausente
 ou divergente exige revisão mesmo com auditoria.
-Na outra sessão, [CartCancellationEvents](../lib/data/services/cart_cancellation_events.dart)
+Em todas as sessões, [CartCancellationEvents](../lib/data/services/cart_cancellation_events.dart)
 deduplica `separacao.carrinho.cancelar.listen` por sessão, resposta, empresa,
 documento, percurso e estágio. A atualização das telas usa os dados relidos.
 

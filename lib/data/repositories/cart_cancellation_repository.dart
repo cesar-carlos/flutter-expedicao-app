@@ -5,7 +5,8 @@ import 'package:data7_expedicao/domain/repositories/i_cart_cancellation_reposito
 
 class CartCancellationRepository implements ICartCancellationRepository {
   final dynamic socket;
-  CartCancellationRepository({this.socket});
+  CartCancellationRepository({this.socket, this.afterCart});
+  final Future<void> Function(int company, int document, int route)? afterCart;
 
   @override
   Future<void> cancelCart(CartCancellation request) async {
@@ -17,18 +18,22 @@ class CartCancellationRepository implements ICartCancellationRepository {
       'CodCarrinhoPercurso': stage.codCarrinhoPercurso,
       'ItemCarrinhoPercurso': stage.item,
     };
-    await _send(
-      'separacao.carrinho.cancelar',
-      {
-        ...key,
-        'CodUsuario': request.operatorId,
-        'Quebras': [
-          for (final mark in request.marks)
-            {'ItemMarca': mark.row.item, 'CodProduto': mark.row.codProduto, 'VersaoQuebra': mark.version},
-        ],
-      },
-      {...key, 'Situacao': 'CANCELADA'},
-    );
+    try {
+      await _send(
+        'separacao.carrinho.cancelar',
+        {
+          ...key,
+          'CodUsuario': request.operatorId,
+          'Quebras': [
+            for (final mark in request.marks)
+              {'ItemMarca': mark.row.item, 'CodProduto': mark.row.codProduto, 'VersaoQuebra': mark.version},
+          ],
+        },
+        {...key, 'Situacao': 'CANCELADA'},
+      );
+    } finally {
+      await afterCart?.call(stage.codEmpresa, stage.codOrigem, stage.codCarrinhoPercurso);
+    }
   }
 
   @override

@@ -62,13 +62,19 @@ documento original. O coletor não presume o estado do estágio nessa situação
 O coletor envia os itens ativos em uma [única operação](../socket.md#salvamento-transacional).
 O servidor finaliza os físicos, mantém as faltas e grava o cadastro do
 carrinho e o estágio na mesma transação. O recibo confirma esse estágio.
-Consulte o documento para saber se a separação terminou.
+O móvel relê o documento, o percurso SE e o recibo de finalização
+após salvar ou cancelar o carrinho. Se o servidor fechar a separação
+automaticamente, o coletor atualiza lista e detalhe sem enviar outro F12.
+Consulte o [contrato de finalização](../socket.md#f12-do-documento-de-separação)
+para conferir os estados aceitos na reconexão.
 
 Se a resposta se perder, o coletor consulta o histórico, o cadastro,
 o progresso e os itens sem reenviar a operação. Para reconhecer o
 salvamento, verifica o estágio original, o autor e a finalização, compara
 os itens e descarta usos posteriores ou simultâneos. Se o resultado
 continuar incerto, reabra o carrinho pela lista e confira os dados.
+Em compras com físico, a armazenagem pode deixar o cadastro do carrinho
+em **Liberado** e manter o estágio original em **Separado** com leituras FN.
 O picking bloqueia novas leituras e salvamentos nessa tela até a reabertura.
 
 ## Sinais sonoros

@@ -43,18 +43,21 @@ void registerSocketModule(GetIt locator) {
   );
 
   locator.registerLazySingleton(
+    () => DocumentFinalizationEvents(
+      locator<EventService>(),
+      locator<ISocketConnectionPort>(),
+      locator<BasicConsultationRepository<ExpeditionCheckConsultationModel>>(),
+      locator<BasicRepository<ExpeditionCartRouteModel>>(),
+      locator<BasicConsultationRepository<SeparateConsultationModel>>(),
+      locator<ISeparationFinalizationRepository>(),
+    ),
+  );
+  locator.registerLazySingleton(
     () => CartCancellationEvents(
       locator<EventService>(),
       locator<BasicConsultationRepository<ExpeditionCartRouteInternshipConsultationModel>>(),
       locator<BasicConsultationRepository<SeparateConsultationModel>>(),
-      finalizations: DocumentFinalizationEvents(
-        locator<EventService>(),
-        locator<ISocketConnectionPort>(),
-        locator<BasicConsultationRepository<ExpeditionCheckConsultationModel>>(),
-        locator<BasicRepository<ExpeditionCartRouteModel>>(),
-        locator<BasicConsultationRepository<SeparateConsultationModel>>(),
-        locator<ISeparationFinalizationRepository>(),
-      ),
+      finalizations: locator<DocumentFinalizationEvents>(),
     ),
   );
   locator.registerLazySingleton<EventGenericRepositoryImpl<SeparateConsultationModel>>(

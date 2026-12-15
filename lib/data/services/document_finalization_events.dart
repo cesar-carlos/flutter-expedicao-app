@@ -16,8 +16,8 @@ import 'package:data7_expedicao/domain/services/event_service.dart';
 import 'package:data7_expedicao/domain/services/i_socket_connection_port.dart';
 
 typedef _Key = ({int company, int? check, String? operation, int separation, int route});
-typedef _Notice = ({String session, String operation, SeparationFinalization? receipt});
-typedef DocumentRefresh = void Function(SeparateConsultationModel document, int route, String session);
+typedef _Notice = ({String? session, String operation, SeparationFinalization? receipt});
+typedef DocumentRefresh = void Function(SeparateConsultationModel document, int route, String? session);
 
 /// O F12 não altera os estágios nem transforma a separação em CONFERIDO.
 class DocumentFinalizationEvents {
@@ -35,7 +35,9 @@ class DocumentFinalizationEvents {
     caseSensitive: false,
   );
   final _known = <_Key, _Notice>{};
-  final _reading = <_Key, Object>{};
+  final _reading = <_Key, int>{};
+  int _sequence = 0;
+  final _published = <(int, String)>{};
   final _seen = <(int, bool, String)>{};
   DocumentRefresh? _publish;
   String? _user;
@@ -53,6 +55,7 @@ class DocumentFinalizationEvents {
       'separacao.finalizar.listen',
       EventListenerModel(
         id: '$_id-se',
+        allEvent: true,
         event: Event.update,
         callback: (event) => _receive(event, separationEvent: true),
       ),
@@ -74,11 +77,13 @@ class DocumentFinalizationEvents {
     if (_user != socket.userId) {
       _user = socket.userId;
       _known.clear();
+      _published.clear();
       _seen.clear();
       _generation++;
     }
     if (_connected == socket.isConnected) return;
     _connected = socket.isConnected;
+    _published.clear();
     _generation++;
     if (_connected) unawaited(_recover(_generation));
   }
@@ -89,6 +94,24 @@ class DocumentFinalizationEvents {
       if (generation != _generation) return;
       if (_known[entry.key] != entry.value) continue;
       await _read(entry.key, entry.value, recovery: true);
+    }
+  }
+
+  // A resposta do carrinho não identifica o autor nem a operação do fechamento do documento.
+  Future<void> afterCart(int company, int document, int route) async {
+    if (_publish == null && _user != socket.userId) {
+      _known.clear();
+      _seen.clear();
+      _user = socket.userId;
+    }
+    final key = (company: company, check: null, operation: null, separation: document, route: route);
+    const notice = (session: null, operation: '', receipt: null);
+    _known.remove(key);
+    _known[key] = notice;
+    if (_connected) {
+      await _read(key, notice, recovery: false);
+    } else {
+      _trim();
     }
   }
 
@@ -157,12 +180,12 @@ class DocumentFinalizationEvents {
 
   Future<void> _read(_Key key, _Notice notice, {required bool recovery}) async {
     final generation = _generation;
-    final request = Object();
+    final request = ++_sequence;
     _reading[key] = request;
-    bool current() => generation == _generation && _known[key] == notice && _connected;
+    bool current() => generation == _generation && _reading[key] == request && _known[key] == notice && _connected;
     try {
       final expected = notice.receipt;
-      if (expected != null) {
+      if (key.check == null) {
         final (receipt, paths, rows) = await (
           separations.receipt(key.company, key.separation),
           routes.select(
@@ -178,16 +201,33 @@ class DocumentFinalizationEvents {
         ).wait;
         if (!current()) return;
         final document = rows.single;
+        final route = paths.single;
+        if (document.codEmpresa != key.company ||
+            document.codSepararEstoque != key.separation ||
+            !const {'OB', 'CP'}.contains(document.origem.code) ||
+            route.codEmpresa != key.company ||
+            route.codCarrinhoPercurso != key.route ||
+            route.origem.code != 'SE' ||
+            route.codOrigem != key.separation) {
+          throw StateError('Documento ou percurso divergente após alteração da separação.');
+        }
+        final status = document.situacao.code;
+        final origin = document.origem.code;
+        if (receipt == null && expected == null) {
+          final open =
+              status == 'SEPARANDO' &&
+              route.situacao == ExpeditionCartSituation.emSeparacao &&
+              route.dataFinalizacao == null &&
+              (route.horaFinalizacao?.trim().isEmpty ?? true);
+          if (!open && !SeparationFinalization.compatibleRoute(origin, status, route)) {
+            throw StateError('Separação e percurso incompatíveis sem recibo.');
+          }
+          _publish?.call(document, key.route, null);
+          return;
+        }
         if (receipt == null ||
-            receipt.command != expected.command ||
-            receipt.status != expected.status ||
-            !receipt.matches(
-              document.codEmpresa,
-              document.codSepararEstoque,
-              document.situacao.code,
-              document.origem.code,
-              paths.single,
-            )) {
+            (expected != null && (receipt.command != expected.command || receipt.status != expected.status)) ||
+            !receipt.matches(key.company, key.separation, status, origin, route)) {
           throw StateError('Recibo ou estado divergente da finalização da separação.');
         }
         _known.removeWhere(
@@ -196,8 +236,24 @@ class DocumentFinalizationEvents {
               k.check == null &&
               k.company == key.company &&
               k.separation == key.separation &&
-              !_reading.containsKey(k),
+              (_reading[k] ?? 0) < request,
         );
+        // Um recibo encontrado pela consulta do carrinho também deve ser
+        // conferido na reconexão, mesmo que o aviso de F12 tenha se perdido.
+        if (expected == null) {
+          _known.remove(key);
+          final command = receipt.command;
+          final verified = (
+            company: key.company,
+            check: null,
+            operation: command.operation,
+            separation: key.separation,
+            route: key.route,
+          );
+          _known.putIfAbsent(verified, () => (session: null, operation: command.operation, receipt: receipt));
+        }
+        if (!_published.add((key.company, receipt.command.operation))) return;
+        if (_published.length > 128) _published.remove(_published.first);
         _publish?.call(document, key.route, notice.session);
         return;
       }
@@ -267,11 +323,15 @@ class DocumentFinalizationEvents {
       );
     } finally {
       if (_reading[key] == request) _reading.remove(key);
-      if (_known.length > 16) {
-        final expired = _known.keys.where((k) => !_reading.containsKey(k)).take(_known.length - 16).toList();
-        for (final old in expired) {
-          _known.remove(old);
-        }
+      _trim();
+    }
+  }
+
+  void _trim() {
+    if (_known.length > 16) {
+      final expired = _known.keys.where((k) => !_reading.containsKey(k)).take(_known.length - 16).toList();
+      for (final old in expired) {
+        _known.remove(old);
       }
     }
   }

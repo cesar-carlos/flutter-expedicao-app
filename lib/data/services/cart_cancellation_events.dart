@@ -55,6 +55,7 @@ class CartCancellationEvents {
           'separacao.carrinho.$action.listen',
           EventListenerModel(
             id: '$_id-$action',
+            allEvent: action == 'salvar' || action == 'cancelar',
             event: Event.update,
             callback: (event) => unawaited(_handle(event, status, bulk: action == 'separarTudo')),
           ),
@@ -127,6 +128,12 @@ class CartCancellationEvents {
         cart <= 0) {
       return;
     }
+    final monitor = finalizations;
+    final reconcile =
+        !conference &&
+        monitor != null &&
+        (status == ExpeditionSituation.separado || status == ExpeditionSituation.cancelada);
+    if (reconcile && ((event.session?.trim().isEmpty ?? true) || event.data?['Error'] != null)) return;
     final key = conference || bulk
         ? '${bulk ? "SE" : "CO"}/${status.code}/$company/${row['Operacao']}'
         : '${status.code}/${event.session}/$response/$company/$document/$route/$stage/$cart';
@@ -157,7 +164,8 @@ class CartCancellationEvents {
               }
               freshStage = current.toJson();
             }),
-        if (!conference)
+        if (reconcile) monitor.afterCart(company, document, route),
+        if (!conference && !reconcile)
           documents
               .selectConsultation(
                 QueryBuilder()

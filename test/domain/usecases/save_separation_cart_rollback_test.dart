@@ -80,7 +80,9 @@ void main() {
           },
         ],
       });
+      final reads = <(int, int, int)>[];
       final request = CartSaveRepository(
+        afterCart: (company, document, route) async => reads.add((company, document, route)),
         socket: socket,
       ).save(_buildCartRoute(), 7, [_buildSeparationItemConsultation()]);
       if (valid) {
@@ -88,6 +90,7 @@ void main() {
       } else {
         await expectLater(request, throwsA(isA<DataFailure>()));
       }
+      expect(reads, [(1, 100, 200)]);
       expect(socket.event, 'socket-id separacao.carrinho.salvar');
       expect(socket.sent!['Mutation'], [
         {
@@ -117,10 +120,23 @@ void main() {
     );
     Future<bool> accept(int physical, int shortages) async => true;
     late _Save save;
+    late _InMemoryCartRepository carts;
+    late _FakeProgressRepository progress;
     late _InMemoryCartRouteRepository stages;
     late List<SeparationItemConsultationModel> items;
     setUp(() {
       save = _Save();
+      carts = _InMemoryCartRepository(item: _buildCart());
+      progress = _FakeProgressRepository(
+        item: SeparateProgressConsultationModel.fromJson({
+          'CodEmpresa': 1,
+          'CodSepararEstoque': 100,
+          'Origem': 'OB',
+          'CodOrigem': 100,
+          'Situacao': 'SEPARANDO',
+          'ProcessoSeparacao': 'S',
+        }),
+      );
       stages = _InMemoryCartRouteRepository(item: _buildCartRoute());
       save.onSave = (user) {
         stages.item = stages.item.copyWith(situacao: ExpeditionSituation.separado, codUsuarioFinalizacao: user);
@@ -133,18 +149,8 @@ void main() {
           cartRouteInternshipRepository: stages,
           separationItemConsultationRepository: _FakeSeparationItemConsultationRepository(items: items),
           separateItemRepository: demand ?? _FakeSeparateItemConsultationRepository(items: [_buildSeparateItem()]),
-          separateProgressRepository: _FakeProgressRepository(
-            item: const SeparateProgressConsultationModel(
-              codEmpresa: 1,
-              codSepararEstoque: 100,
-              origem: ExpeditionOrigem.separacaoEstoque,
-              codOrigem: 100,
-              situacao: ExpeditionSituation.separando,
-              processoSeparacao: ExpeditionSituation.separando,
-            ),
-          ),
-
-          cartRepository: _InMemoryCartRepository(item: _buildCart()),
+          separateProgressRepository: progress,
+          cartRepository: carts,
           userSessionService: FakeUserSessionService(),
         );
     test('should flag an inconsistent stage when a valid receipt arrives', () async {
@@ -302,6 +308,29 @@ void main() {
       expect(results.where((r) => r.isSuccess()), hasLength(1));
       expect(save.calls, 1);
     });
+    test('CP após queda aceita cadastro LIBERADO pela armazenagem com estágio SEPARADO e físico FN', () async {
+      progress.item = SeparateProgressConsultationModel.fromJson({...progress.item.toJson(), 'Origem': 'CP'});
+      save.onSave = (user) {
+        stages.item = stages.item.copyWith(
+          situacao: ExpeditionSituation.separado,
+          codUsuarioFinalizacao: user,
+          nomeUsuarioFinalizacao: 'Teste',
+          dataFinalizacao: DateTime(2026),
+          horaFinalizacao: '10:20:00',
+        );
+        carts.item = carts.item.copyWith(situacao: ExpeditionCartSituation.liberado);
+        progress.item = SeparateProgressConsultationModel.fromJson({
+          ...progress.item.toJson(),
+          'Situacao': 'SEPARADO',
+          'ProcessoSeparacao': 'N',
+        });
+        items[0] = items.single.copyWith(situacao: ExpeditionItemSituation.finalizado);
+        throw TimeoutException('timeout');
+      };
+      final result = await build()(params, confirm: accept);
+      expect(result.isSuccess(), isTrue);
+      expect(save.calls, 1);
+    });
     for (final committed in [true, false]) {
       test('should verify a lost receipt when committed=$committed', () async {
         save.onSave = (user) {
@@ -426,7 +455,7 @@ class _FakeSeparateItemConsultationRepository implements BasicConsultationReposi
 class _FakeProgressRepository implements BasicConsultationRepository<SeparateProgressConsultationModel> {
   _FakeProgressRepository({required this.item});
 
-  final SeparateProgressConsultationModel item;
+  SeparateProgressConsultationModel item;
 
   @override
   Future<List<SeparateProgressConsultationModel>> selectConsultation(QueryBuilder queryBuilder) async => [item];

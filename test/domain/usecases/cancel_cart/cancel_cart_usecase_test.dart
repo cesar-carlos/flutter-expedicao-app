@@ -178,6 +178,7 @@ void main() {
   late _Rows<SeparateItemModel> lines;
   late _Guard guard;
   late CancelCartUseCase cancel;
+  final reads = <(int, int, int)>[];
   CancelCartUseCase build({bool enabled = true, bool supervisor = false, bool paged = false}) {
     final session = FakeUserSessionService.defaultLoggedInAppUser();
     final user = UserSystemModel.fromJson({
@@ -190,13 +191,17 @@ void main() {
       lines: lines,
       users: FakeUserSessionService(session: session.copyWith(userSystemModel: user)),
       shortages: StockShortageRepository(socket: socket),
-      repository: CartCancellationRepository(socket: socket),
+      repository: CartCancellationRepository(
+        socket: socket,
+        afterCart: (company, document, route) async => reads.add((company, document, route)),
+      ),
       guard: guard,
       shortageEnabled: enabled,
     );
   }
 
   setUp(() {
+    reads.clear();
     socket = _Socket();
     stages = _Rows([_cart]);
     scans = _Rows([
@@ -256,6 +261,7 @@ void main() {
     final request = (await cancel.prepare(_cart)).getOrThrow();
     socket.response = {'Error': 'Resposta perdida'};
     expect((await cancel(request)).isError(), isTrue);
+    expect(reads, [(1, 20, 6)]);
     stages.rows[0] = CartStage.fromJson({..._cart.toJson(), 'Situacao': 'CANCELADA', 'CodUsuarioFinalizacao': 1});
     scans.rows.clear();
     final audit = _Rows([

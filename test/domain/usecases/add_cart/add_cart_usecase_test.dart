@@ -665,7 +665,7 @@ class _Progress implements BasicConsultationRepository<SeparateProgressConsultat
       origem: ExpeditionOrigem.separacaoEstoque,
       codOrigem: 100,
       situacao: ExpeditionSituation.separando,
-      processoSeparacao: ExpeditionSituation.separando,
+      processoSeparacao: true,
     ),
   ];
 }

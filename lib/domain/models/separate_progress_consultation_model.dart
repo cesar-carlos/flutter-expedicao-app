@@ -9,7 +9,7 @@ class SeparateProgressConsultationModel {
   final ExpeditionOrigem origem;
   final int codOrigem;
   final ExpeditionSituation situacao;
-  final ExpeditionSituation processoSeparacao;
+  final bool processoSeparacao;
 
   const SeparateProgressConsultationModel({
     required this.codEmpresa,
@@ -28,10 +28,13 @@ class SeparateProgressConsultationModel {
       codSepararEstoque: JsonParse.parseIntOr(json['CodSepararEstoque'], 0),
       origem: ExpeditionOrigem.fromCodeWithFallback(JsonParse.parseStringOr(json['Origem'], '')),
       codOrigem: JsonParse.parseIntOr(json['CodOrigem'], 0),
-      situacao: ExpeditionSituation.fromCode(JsonParse.parseStringOr(json['Situacao'], '')) ??
-          ExpeditionSituation.aguardando,
-      processoSeparacao: ExpeditionSituation.fromCode(JsonParse.parseStringOr(json['ProcessoSeparacao'], '')) ??
-          ExpeditionSituation.aguardando,
+      situacao:
+          ExpeditionSituation.fromCode(JsonParse.parseStringOr(json['Situacao'], '')) ?? ExpeditionSituation.aguardando,
+      processoSeparacao: switch (json['ProcessoSeparacao']) {
+        'S' => true,
+        'N' => false,
+        _ => throw const FormatException('ProcessoSeparacao deve ser S ou N.'),
+      },
     );
   }
 
@@ -42,7 +45,7 @@ class SeparateProgressConsultationModel {
       'Origem': origem.code,
       'CodOrigem': codOrigem,
       'Situacao': situacao.code,
-      'ProcessoSeparacao': processoSeparacao.code,
+      'ProcessoSeparacao': processoSeparacao ? 'S' : 'N',
     };
   }
 

@@ -61,10 +61,32 @@ void main() {
       expect(result.exceptionOrNull(), isA<BusinessFailure>());
     });
 
-    test('retorna BusinessFailure quando processoSeparacao nao e SEPARANDO', () async {
+    test('progresso S/N é distinto da situação do documento', () {
+      for (final flag in ['S', 'N']) {
+        expect(_progress(processoSeparacao: flag).toJson()['ProcessoSeparacao'], flag);
+      }
+      expect(() => _progress(processoSeparacao: 'SEPARANDO'), throwsFormatException);
+    });
+
+    test('impede envio com origem divergente no progresso', () async {
+      final api = _Finish();
+      final uc = SaveSeparationUseCase(
+        finalizations: api,
+        separateProgressRepository: _MemProgress([_progress(origin: 999)]),
+        cartRouteRepository: _MemCartRoute([_cart()]),
+        separateRepository: _MemSeparate([_separate()]),
+      );
+      expect(
+        (await uc(const SaveSeparationParams(codUsuario: 7, codEmpresa: 1, codSepararEstoque: 100))).isError(),
+        isTrue,
+      );
+      expect(api.calls, 0);
+    });
+
+    test('retorna BusinessFailure quando ProcessoSeparacao é N', () async {
       final uc = SaveSeparationUseCase(
         finalizations: _Finish(),
-        separateProgressRepository: _MemProgress([_progress(processoSeparacao: ExpeditionSituation.aguardando)]),
+        separateProgressRepository: _MemProgress([_progress(processoSeparacao: 'N')]),
         cartRouteRepository: _MemCartRoute([_cart()]),
         separateRepository: _MemSeparate([_separate()]),
       );
@@ -169,6 +191,12 @@ void main() {
         expect(api.reads, ['lost', 'missing', 'different'].contains(mode) ? 1 : 0);
         expect(routes.lastQuery!.params.last.value, 200);
         expect(routes.writes + docs.writes, 0);
+        if (mode == 'different') {
+          expect(result.exceptionOrNull(), isA<BusinessFailure>());
+          expect((await uc(params)).isError(), isTrue);
+          expect(api.calls, 1);
+          expect(api.reads, 1);
+        }
         if (mode == 'missing') {
           expect((await uc(params)).isError(), isTrue);
           expect(api.calls, 1);
@@ -195,16 +223,21 @@ void main() {
 
 SeparateProgressConsultationModel _progress({
   ExpeditionSituation situacao = ExpeditionSituation.separando,
-  ExpeditionSituation processoSeparacao = ExpeditionSituation.separando,
+  String processoSeparacao = 'S',
+  int origin = 100,
 }) {
-  return SeparateProgressConsultationModel(
-    codEmpresa: 1,
-    codSepararEstoque: 100,
-    origem: ExpeditionOrigem.separacaoEstoque,
-    codOrigem: 100,
-    situacao: situacao,
-    processoSeparacao: processoSeparacao,
-  );
+  return SeparateProgressConsultationModel.fromJson({
+    'CodEmpresa': 1,
+    'CodSepararEstoque': 100,
+    'Origem': 'OB',
+    'CodOrigem': origin,
+    'Situacao': situacao.code,
+    'ProcessoSeparacao': processoSeparacao,
+    'QuantidadeItens': 2,
+    'QuantidadeItensSeparado': 2,
+    'QuantidadeItensFaltaEstoque': 0,
+    'QuantidadeItensRestante': 0,
+  });
 }
 
 SeparateModel _separate({ExpeditionSituation situacao = ExpeditionSituation.separando}) {
@@ -340,7 +373,7 @@ class _Finish extends Fake implements ISeparationFinalizationRepository {
         document: document,
         route: 200,
         user: 7,
-        operation: 'outra',
+        operation: '1b37ae03-588c-4e79-be98-7de14217b8a5',
       ), result.status);
     }
     return result;

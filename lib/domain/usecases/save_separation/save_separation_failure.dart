@@ -9,7 +9,7 @@ abstract class SaveSeparationFailure {
   static SaveSeparationFailure separationNotFound(int codEmpresa, int codSepararEstoque) =>
       _SeparationNotFound(codEmpresa, codSepararEstoque);
 
-  static SaveSeparationFailure processoSeparacaoNotN(String currentValue) => _ProcessoSeparacaoNotN(currentValue);
+  static SaveSeparationFailure processoInativo() => const _ProcessoInativo();
 
   static SaveSeparationFailure situacaoNotSeparando(String currentSituacao) => _SituacaoNotSeparando(currentSituacao);
 
@@ -35,9 +35,8 @@ class _SeparationNotFound extends SaveSeparationFailure {
     : super('Separação não encontrada para CodEmpresa: $codEmpresa, CodSepararEstoque: $codSepararEstoque');
 }
 
-class _ProcessoSeparacaoNotN extends SaveSeparationFailure {
-  const _ProcessoSeparacaoNotN(String currentValue)
-    : super('Processo de separação deve estar SEPARANDO, mas está: $currentValue');
+class _ProcessoInativo extends SaveSeparationFailure {
+  const _ProcessoInativo() : super('Processo de separação inativo. Recarregue o documento.');
 }
 
 class _SituacaoNotSeparando extends SaveSeparationFailure {

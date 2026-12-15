@@ -46,7 +46,14 @@ class _Events extends Fake implements EventService {
   int subscriptions = 0;
   @override
   void subscribe(String eventName, EventListenerModel listener) {
-    expect(listener.allEvent, isFalse);
+    expect(
+      listener.allEvent,
+      const {
+        'separacao.finalizar.listen',
+        'separacao.carrinho.salvar.listen',
+        'separacao.carrinho.cancelar.listen',
+      }.contains(eventName),
+    );
     listeners[eventName] = listener;
     subscriptions++;
   }
@@ -283,6 +290,123 @@ void main() {
         ),
       );
     }
+
+    final automatic = {...receipt, 'Situacao': 'SEPARADO', 'CodUsuario': 81}..remove('CodConferir');
+
+    void cartNotice(String action, String session) {
+      final status = action == 'salvar' ? 'SEPARADO' : 'CANCELADA';
+      final stage = {...context, 'Situacao': status, 'Item': '00001', 'CodCarrinho': 3};
+      (service.stages as _Query<ExpeditionCartRouteInternshipConsultationModel>).row =
+          ExpeditionCartRouteInternshipConsultationModel.fromJson(stage);
+      events.listeners['separacao.carrinho.$action.listen']!.callback(
+        BasicEventModel.create(
+          session: session,
+          data: {
+            'ResponseIn': 'cart',
+            'Mutation': [
+              {
+                'CodEmpresa': 1,
+                'CodSepararEstoque': 12,
+                'CodCarrinhoPercurso': 6,
+                'ItemCarrinhoPercurso': '00001',
+                'CodCarrinho': 3,
+                'Situacao': status,
+              },
+            ],
+          },
+        ),
+      );
+    }
+
+    for (final action in ['salvar', 'cancelar']) {
+      for (final session in ['local', 'desktop']) {
+        test('$action $session e aviso F12 concorrente publicam um único fechamento', () async {
+          receipts.row = SeparationFinalization.parse(automatic);
+          cartNotice(action, session);
+          cartNotice(action, session);
+          emitSe(automatic);
+          emitSe(automatic);
+          await Future<void>.delayed(Duration.zero);
+          expect(receipts.reads, 2);
+          expect(list.single.data!['Mutation'], [documents.row.toJson()]);
+          expect(detail.where((e) => e.data!['FinalizationRoute'] == 6), hasLength(1));
+          expect(detail.where((e) => (e.data!['Mutation'] as List).isNotEmpty), hasLength(1));
+        });
+      }
+    }
+
+    test('queda sem aviso recupera operação do servidor sem atribuir autoria local', () async {
+      socket.connectState(false);
+      await service.finalizations!.afterCart(1, 12, 6);
+      expect(receipts.reads, 0);
+      receipts.row = SeparationFinalization.parse(automatic);
+      socket.connectState(true);
+      await Future<void>.delayed(Duration.zero);
+      expect(list.single.session, isNull);
+      expect(detail.single.data!['FinalizationRoute'], 6);
+      expect(routes.query!.params.map((p) => p.value), [1, 6]);
+      expect(documents.lastQuery!.params.map((p) => p.value), [1, 12]);
+      emitSe(automatic);
+      await Future<void>.delayed(Duration.zero);
+      expect(list, hasLength(1));
+    });
+
+    test('reconexão exige o mesmo recibo descoberto após salvar sem aviso', () async {
+      receipts.row = SeparationFinalization.parse(automatic);
+      await service.finalizations!.afterCart(1, 12, 6);
+      socket.connectState(false);
+      receipts.row = SeparationFinalization.parse({...automatic, 'CodUsuario': 98});
+      socket.connectState(true);
+      await Future<void>.delayed(Duration.zero);
+      expect(receipts.reads, 2);
+      expect(list, hasLength(1));
+    });
+
+    test('queda durante a releitura do carrinho descarta o resultado antigo', () async {
+      receipts.row = SeparationFinalization.parse(automatic);
+      final pending = service.finalizations!.afterCart(1, 12, 6);
+      socket.connectState(false);
+      await pending;
+      expect(list, isEmpty);
+      socket.connectState(true);
+      await Future<void>.delayed(Duration.zero);
+      expect(list, hasLength(1));
+      expect(receipts.reads, 2);
+    });
+
+    test('recuperação descarta contexto de outro operador', () async {
+      socket.connectState(false);
+      await service.finalizations!.afterCart(1, 12, 6);
+      socket.userId = 'novo';
+      socket.connectState(true);
+      await Future<void>.delayed(Duration.zero);
+      expect(receipts.reads, 0);
+      expect(list, isEmpty);
+    });
+
+    test('sem recibo preserva histórico coerente e rejeita fechamento parcial', () async {
+      final monitor = service.finalizations!;
+      await monitor.afterCart(1, 12, 6);
+      expect(list.single.session, isNull);
+      routes.row = ExpeditionCartRouteModel.fromJson({...context, 'Situacao': 'EM SEPARACAO'});
+      await monitor.afterCart(1, 12, 6);
+      expect(list, hasLength(1));
+      documents.row = SeparateConsultationModel.fromJson({...documents.row.toJson(), 'Situacao': 'SEPARANDO'});
+      await monitor.afterCart(1, 12, 6);
+      expect(list, hasLength(2));
+    });
+
+    test('não publica documento com recibo de outro percurso ou situação', () async {
+      for (final field in [
+        {'CodCarrinhoPercurso': 9},
+        {'Situacao': 'PENDENCIA ESTOQUE'},
+      ]) {
+        receipts.row = SeparationFinalization.parse({...automatic, ...field});
+        await service.finalizations!.afterCart(1, 12, 6);
+      }
+      expect(list, isEmpty);
+      expect(detail, isEmpty);
+    });
 
     for (final status in SeparationFinalization.statuses) {
       test('SE $status valida recibo, ignora repetição e relê na reconexão', () async {
