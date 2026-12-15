@@ -68,6 +68,20 @@ void main() {
       expect(() => _progress(processoSeparacao: 'SEPARANDO'), throwsFormatException);
     });
 
+    test('pendência do carrinho impede novo F12 do documento', () async {
+      final api = _Finish();
+      final uc = SaveSeparationUseCase(
+        finalizations: api,
+        checkPending: (company, document) async => throw DataFailure(message: 'Recarregue', code: 'CART_PENDING'),
+        separateProgressRepository: _MemProgress([_progress()]),
+        cartRouteRepository: _MemCartRoute([_cart()]),
+        separateRepository: _MemSeparate([_separate()]),
+      );
+      final result = await uc(const SaveSeparationParams(codUsuario: 7, codEmpresa: 1, codSepararEstoque: 100));
+      expect(result.exceptionOrNull(), isA<DataFailure>().having((e) => e.code, 'code', 'CART_PENDING'));
+      expect(api.calls, 0);
+    });
+
     test('impede envio com origem divergente no progresso', () async {
       final api = _Finish();
       final uc = SaveSeparationUseCase(

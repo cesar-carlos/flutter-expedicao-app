@@ -1,0 +1,143 @@
+import 'package:data7_expedicao/data/services/document_finalization_events.dart';
+import 'package:data7_expedicao/domain/models/expedition_cart_model.dart';
+import 'package:data7_expedicao/domain/models/expedition_cart_route_internship_consultation_model.dart';
+import 'package:data7_expedicao/domain/models/expedition_cancellation_model.dart';
+import 'package:data7_expedicao/domain/models/pagination/query_builder.dart';
+import 'package:data7_expedicao/domain/models/separate_progress_consultation_model.dart';
+import 'package:data7_expedicao/domain/models/separation_item_model.dart';
+import 'package:data7_expedicao/domain/models/situation/expedition_cart_situation_model.dart';
+import 'package:data7_expedicao/domain/repositories/basic_repository.dart';
+import 'package:data7_expedicao/domain/repositories/basic_consultation_repository.dart';
+import 'package:data7_expedicao/domain/services/cart_registration.dart';
+import 'package:data7_expedicao/domain/services/cart_stage_history.dart';
+
+class PendingCartReview {
+  PendingCartReview(this.documents, this.stages, this.carts, this.scans, this.progress, this.audit);
+  final DocumentFinalizationEvents documents;
+  final BasicConsultationRepository<ExpeditionCartRouteInternshipConsultationModel> stages;
+  final BasicRepository<ExpeditionCartModel> carts;
+  final BasicRepository<SeparationItemModel> scans;
+  final BasicConsultationRepository<SeparateProgressConsultationModel> progress;
+  final BasicRepository<ExpeditionCancellationModel> audit;
+
+  Future<bool> check(Map<String, dynamic> row, {required bool confirmed}) async {
+    final company = row['CodEmpresa'] as int;
+    final id = row['CodSepararEstoque'] as int;
+    final route = row['CodCarrinhoPercurso'] as int;
+    final cart = row['CodCarrinho'] as int;
+    final item = row['ItemCarrinhoPercurso'] as String;
+    final cancel = row['cancel'] as bool;
+    final user = row['CodUsuario'] as int;
+    QueryBuilder query() => QueryBuilder()..equals('CodEmpresa', company);
+    final (stage, physical, rows, states, entries) = await (
+      CartStageHistory.latest<ExpeditionCartRouteInternshipConsultationModel>(
+        company: company,
+        cart: cart,
+        load: stages.selectConsultation,
+        matches: (s) =>
+            s.codOrigem == id &&
+            s.origem.code == 'SE' &&
+            s.codCarrinhoPercurso == route &&
+            s.item == item &&
+            s.codUsuarioInicio == row['CodUsuarioInicio'],
+      ),
+      carts.select(query()..equals('CodCarrinho', cart)),
+      scans.select(
+        query()
+          ..equals('CodSepararEstoque', id)
+          ..equals('CodCarrinhoPercurso', route)
+          ..equals('ItemCarrinhoPercurso', item)
+          ..allRows(thenBy: ['CodProduto']),
+      ),
+      progress.selectConsultation(query()..equals('CodSepararEstoque', id)),
+      cancel
+          ? audit.select(
+              query()
+                ..equals('Origem', 'CP')
+                ..equals('CodOrigem', route)
+                ..equals('ItemOrigem', item),
+            )
+          : Future.value(<ExpeditionCancellationModel>[]),
+    ).wait;
+    final state = states.single;
+    if (!await documents.afterCart(company, id, route, progress: state)) return false;
+    if (stage == null ||
+        physical.length != 1 ||
+        physical.single.codEmpresa != company ||
+        physical.single.codCarrinho != cart) {
+      return false;
+    }
+    final registration = physical.single.situacao;
+    final open = stage.situacao.code == 'SEPARANDO';
+    if (open) {
+      if (confirmed ||
+          state.situacao.code != 'SEPARANDO' ||
+          registration != ExpeditionCartSituation.emSeparacao ||
+          entries.isNotEmpty ||
+          stage.dataFinalizacao != null ||
+          stage.codUsuarioFinalizacao != null) {
+        return false;
+      }
+    } else {
+      if (stage.codUsuarioFinalizacao != user ||
+          stage.dataFinalizacao == null ||
+          (stage.horaFinalizacao?.trim().isEmpty ?? true)) {
+        return false;
+      }
+      if (cancel) {
+        if (stage.situacao.code != 'CANCELADA' ||
+            registration != ExpeditionCartSituation.liberado ||
+            entries.length != 1) {
+          return false;
+        }
+        final entry = entries.single;
+        if (entry.codEmpresa != company ||
+            entry.origem.code != 'CP' ||
+            entry.codOrigem != route ||
+            entry.itemOrigem != item ||
+            entry.codUsuarioCancelamento != user ||
+            entry.codMotivoCancelamento != 1) {
+          return false;
+        }
+      } else if (stage.situacao.code != 'SEPARADO' || !savedRegistration(registration, state)) {
+        return false;
+      }
+    }
+    final current = {for (final r in rows) r.item: r};
+    if (current.length != rows.length ||
+        rows.any(
+          (r) =>
+              r.codEmpresa != company ||
+              r.codSepararEstoque != id ||
+              r.codCarrinhoPercurso != route ||
+              r.itemCarrinhoPercurso != item,
+        )) {
+      return false;
+    }
+    final originals = (row['items'] as List).cast<Map<String, dynamic>>().map(SeparationItemModel.fromJson);
+    for (final original in originals) {
+      final scan = current.remove(original.item);
+      final shortage = original.situacao.code == 'QE';
+      if (!open && cancel && shortage) {
+        if (scan != null) return false;
+        continue;
+      }
+      final status = open
+          ? original.situacao.code
+          : cancel
+          ? 'CA'
+          : shortage
+          ? 'QE'
+          : 'FN';
+      if (scan == null ||
+          scan.situacao.code != status ||
+          scan.codProduto != original.codProduto ||
+          scan.codUnidadeMedida != original.codUnidadeMedida ||
+          scan.quantidade != original.quantidade ||
+          scan.codSeparador != original.codSeparador) {
+        return false;
+      }
+    }
+    return current.values.every((r) => r.situacao.code == 'CA');
+  }
+}

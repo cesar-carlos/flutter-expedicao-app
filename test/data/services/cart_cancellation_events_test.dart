@@ -1,3 +1,10 @@
+import 'package:data7_expedicao/domain/models/situation/expedition_cart_situation_model.dart';
+import 'package:data7_expedicao/domain/services/cart_registration.dart';
+import 'package:data7_expedicao/domain/models/separation_item_model.dart';
+import 'package:data7_expedicao/domain/models/separate_progress_consultation_model.dart';
+import 'package:data7_expedicao/domain/models/expedition_cancellation_model.dart';
+import 'package:data7_expedicao/domain/models/expedition_cart_model.dart';
+import 'package:data7_expedicao/data/services/pending_cart_review.dart';
 import 'package:data7_expedicao/domain/models/separation_finalization.dart';
 import 'package:data7_expedicao/domain/repositories/i_separation_finalization_repository.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -28,6 +35,16 @@ class _Socket extends Fake implements ISocketConnectionPort {
   void connectState(bool connected) {
     isConnected = connected;
     callback?.call();
+  }
+}
+
+class _Table<T> extends Fake implements BasicRepository<T> {
+  _Table(this.rows);
+  final List<T> rows;
+  @override
+  Future<List<T>> select(QueryBuilder queryBuilder) async {
+    if (T == SeparationItemModel) expect(queryBuilder.shouldFetchAllPages, isTrue);
+    return rows;
   }
 }
 
@@ -423,9 +440,126 @@ void main() {
       expect(list, isEmpty);
     });
 
+    for (final action in ['salvar', 'cancelar']) {
+      test('$action exige V26 mesmo sem aviso de F12', () async {
+        cartNotice(action, 'local');
+        await Future<void>.delayed(Duration.zero);
+        expect(list, isEmpty);
+        receipts.row = SeparationFinalization.parse(automatic);
+        cartNotice(action, 'local');
+        await Future<void>.delayed(Duration.zero);
+        expect(list, hasLength(1));
+      });
+    }
+
+    for (final cancel in [false, true]) {
+      test('pendência cancel=$cancel exige cadastro, estágio, físico, recibo e auditoria aplicável', () async {
+        final key = {...automatic, 'CodCarrinho': 3, 'ItemCarrinhoPercurso': '00001', 'CodUsuarioInicio': 5};
+        final scan = {
+          ...key,
+          'Item': '00002',
+          'CodProduto': 7,
+          'CodUnidadeMedida': 'UN',
+          'CodSeparador': 5,
+          'Quantidade': '1.0000',
+          'Situacao': 'SP',
+          'DataSeparacao': '2026-12-12',
+        };
+        final pending = {
+          ...key,
+          'cancel': cancel,
+          'items': [scan],
+        };
+        final stages = _Query(
+          ExpeditionCartRouteInternshipConsultationModel.fromJson({
+            ...key,
+            'Item': '00001',
+            'Origem': 'SE',
+            'CodOrigem': 12,
+            'DataInicio': '2026-12-12',
+            'HoraInicio': '12:00:00',
+            'Situacao': cancel ? 'CANCELADA' : 'SEPARADO',
+            'CodUsuarioFinalizacao': 81,
+            'DataFinalizacao': '2026-12-12',
+            'HoraFinalizacao': '13:00:00',
+          }),
+        );
+        final physical = _Table([
+          ExpeditionCartModel.fromJson({...key, 'Situacao': 'EM SEPARACAO'}),
+        ]);
+        final audit = _Table(<ExpeditionCancellationModel>[]);
+        final scans = _Table([
+          SeparationItemModel.fromJson({...scan, 'Situacao': cancel ? 'CA' : 'FN'}),
+        ]);
+        final progress = _Query(
+          SeparateProgressConsultationModel.fromJson({...key, 'Origem': 'OB', 'ProcessoSeparacao': 'N'}),
+        );
+        final review = PendingCartReview(service.finalizations!, stages, physical, scans, progress, audit);
+        Future<bool> verify() => review.check(pending, confirmed: false);
+        receipts.row = SeparationFinalization.parse(automatic);
+        expect(await verify(), isFalse);
+        physical.rows[0] = ExpeditionCartModel.fromJson({...key, 'Situacao': cancel ? 'LIBERADO' : 'SEPARADO'});
+        if (cancel) {
+          expect(await verify(), isFalse);
+          audit.rows.add(
+            ExpeditionCancellationModel.fromJson({
+              ...key,
+              'CodCancelamento': 2,
+              'Origem': 'CP',
+              'CodOrigem': 6,
+              'ItemOrigem': '00001',
+              'CodUsuarioCancelamento': 81,
+              'CodMotivoCancelamento': 1,
+            }),
+          );
+        }
+        expect(await verify(), isTrue);
+        receipts.row = null;
+        expect(await verify(), isFalse);
+        receipts.row = SeparationFinalization.parse(automatic);
+        scans.rows.clear();
+        expect(await verify(), isFalse);
+      });
+    }
+
+    for (final status in ['SEPARADO', 'SEPARADO PARCIAL']) {
+      test('CP $status exige LIBERADO inclusive quando o físico está em outro estágio', () {
+        final state = SeparateProgressConsultationModel.fromJson({
+          ...automatic,
+          'Origem': 'CP',
+          'Situacao': status,
+          'ProcessoSeparacao': 'S',
+        });
+        expect(savedRegistration(ExpeditionCartSituation.liberado, state), isTrue);
+        expect(savedRegistration(ExpeditionCartSituation.separado, state), isFalse);
+      });
+    }
+    test('reconecta documento ativo sem aviso fora dos 16 recentes e exige V26', () async {
+      final monitor = service.finalizations!;
+      final open = SeparateConsultationModel.fromJson({...documents.row.toJson(), 'Situacao': 'SEPARANDO'});
+      monitor.active.watch(service, () => [open]);
+      socket.connectState(false);
+      for (var i = 20; i < 38; i++) {
+        await monitor.afterCart(1, i, i);
+      }
+      socket.connectState(true);
+      await Future<void>.delayed(Duration.zero);
+      expect(list, isEmpty);
+      receipts.row = SeparationFinalization.parse(automatic);
+      socket.connectState(false);
+      socket.connectState(true);
+      await Future<void>.delayed(Duration.zero);
+      expect(list, hasLength(1));
+      monitor.active.remove(service);
+      expect(monitor.active.snapshot(), isEmpty);
+    });
+
     test('sem recibo preserva histórico coerente e rejeita fechamento parcial', () async {
       final monitor = service.finalizations!;
-      await monitor.afterCart(1, 12, 6);
+      monitor.active.watch(service, () => [documents.row]);
+      socket.connectState(false);
+      socket.connectState(true);
+      await Future<void>.delayed(Duration.zero);
       expect(list.single.session, isNull);
       routes.row = ExpeditionCartRouteModel.fromJson({...context, 'Situacao': 'EM SEPARACAO'});
       await monitor.afterCart(1, 12, 6);

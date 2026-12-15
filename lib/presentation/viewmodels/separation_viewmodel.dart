@@ -1,3 +1,4 @@
+import 'package:data7_expedicao/domain/services/active_separations.dart';
 import 'dart:async';
 
 import 'package:flutter/foundation.dart';
@@ -53,7 +54,12 @@ class SeparationViewModel extends ChangeNotifier {
   late final SeparationEventCoordinator _eventCoordinator;
   late final SeparationFiltersController _filtersController;
 
+  ActiveSeparations? _active;
+
   void _initControllers() {
+    if (locator.isRegistered<ActiveSeparations>()) {
+      _active = locator<ActiveSeparations>()..watch(this, () => _separations);
+    }
     _filtersController = SeparationFiltersController(storage: _filtersStorage);
     _eventCoordinator = SeparationEventCoordinator(
       eventRepository: _eventRepository,
@@ -356,6 +362,7 @@ class SeparationViewModel extends ChangeNotifier {
 
   @override
   void dispose() {
+    _active?.remove(this);
     _notificationDebounce?.cancel();
     _disposed = true;
     super.dispose();

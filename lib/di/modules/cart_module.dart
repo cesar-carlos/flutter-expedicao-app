@@ -1,3 +1,4 @@
+import 'package:data7_expedicao/data/datasources/pending_cart_store.dart';
 import 'package:data7_expedicao/data/services/document_finalization_events.dart';
 import 'package:data7_expedicao/data/repositories/cart_opening_repository.dart';
 import 'package:data7_expedicao/domain/repositories/i_cart_opening_repository.dart';
@@ -49,7 +50,10 @@ void registerCartModule(GetIt locator) {
   );
 
   locator.registerLazySingleton<ICartCancellationRepository>(
-    () => CartCancellationRepository(afterCart: locator<DocumentFinalizationEvents>().afterCart),
+    () => CartCancellationRepository(
+      pending: locator<PendingCartStore>(),
+      afterCart: locator<DocumentFinalizationEvents>().afterCart,
+    ),
   );
   locator.registerLazySingleton<CancelCartUseCase>(
     () => CancelCartUseCase(
@@ -59,6 +63,7 @@ void registerCartModule(GetIt locator) {
       users: locator<IUserSessionService>(),
       shortages: locator<IStockShortageRepository>(),
       guard: locator<StockShortagePendingGuard>(),
+      checkPending: locator<PendingCartStore>().ensureResolved,
       repository: locator<ICartCancellationRepository>(),
       shortageEnabled: StockShortageFeature.isEnabled,
     ),

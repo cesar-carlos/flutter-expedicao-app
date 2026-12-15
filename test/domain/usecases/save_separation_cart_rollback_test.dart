@@ -308,6 +308,22 @@ void main() {
       expect((await build()(params, confirm: accept)).isError(), isTrue);
       expect(save.calls, 0);
     });
+    test('CART_PENDING não atribui sucesso a uma chamada bloqueada', () async {
+      save.onSave = (user) {
+        stages.item = stages.item.copyWith(
+          situacao: ExpeditionSituation.separado,
+          codUsuarioFinalizacao: user,
+          nomeUsuarioFinalizacao: 'Teste',
+          dataFinalizacao: DateTime(2026),
+          horaFinalizacao: '10:20:00',
+        );
+        carts.item = carts.item.copyWith(situacao: ExpeditionCartSituation.separado);
+        items[0] = items.single.copyWith(situacao: ExpeditionItemSituation.finalizado);
+        throw DataFailure(message: 'Pendente', code: 'CART_PENDING');
+      };
+      final result = await build()(params, confirm: accept);
+      expect((result.exceptionOrNull() as SaveSeparationCartFailure).code, 'CART_PENDING');
+    });
     for (final code in ['50090', '50091', '50092']) {
       test('should preserve conflict $code without retrying', () async {
         save.onSave = (_) => throw DataFailure(message: 'Conflito', code: code);
@@ -362,6 +378,25 @@ void main() {
       expect(result.isSuccess(), isTrue);
       expect(save.calls, 1);
     });
+    for (final status in [ExpeditionCartSituation.liberado, ExpeditionCartSituation.emSeparacao]) {
+      test('OB não aceita cadastro ${status.code} após queda', () async {
+        progress.item = SeparateProgressConsultationModel.fromJson({...progress.item.toJson(), 'Origem': 'OB'});
+        save.onSave = (user) {
+          stages.item = stages.item.copyWith(
+            situacao: ExpeditionSituation.separado,
+            codUsuarioFinalizacao: user,
+            nomeUsuarioFinalizacao: 'Teste',
+            dataFinalizacao: DateTime(2026),
+            horaFinalizacao: '10:20:00',
+          );
+          carts.item = carts.item.copyWith(situacao: status);
+          items[0] = items.single.copyWith(situacao: ExpeditionItemSituation.finalizado);
+          throw TimeoutException('timeout');
+        };
+        expect((await build()(params, confirm: accept)).isError(), isTrue);
+        expect(save.calls, 1);
+      });
+    }
     test('estágio e físicos confirmados não ocultam documento incerto', () async {
       save.onSave = (user) {
         stages.item = stages.item.copyWith(
@@ -385,6 +420,7 @@ void main() {
       test('should verify a lost receipt when committed=$committed', () async {
         save.onSave = (user) {
           if (committed) {
+            carts.item = carts.item.copyWith(situacao: ExpeditionCartSituation.separado);
             stages.item = stages.item.copyWith(
               situacao: ExpeditionSituation.separado,
               codUsuarioFinalizacao: user,

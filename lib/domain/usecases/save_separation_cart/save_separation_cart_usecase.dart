@@ -1,3 +1,4 @@
+import 'package:data7_expedicao/domain/services/cart_registration.dart';
 import 'package:data7_expedicao/domain/models/cart_reconciliation_failure.dart';
 import 'package:data7_expedicao/domain/services/cart_stage_history.dart';
 import 'package:data7_expedicao/domain/models/stock_shortage_quantity.dart';
@@ -22,6 +23,7 @@ import 'package:data7_expedicao/domain/models/pagination/query_builder.dart';
 import 'package:data7_expedicao/domain/repositories/basic_repository.dart';
 
 class SaveSeparationCartUseCase {
+  final CheckPendingCart? checkPending;
   final ICartSaveRepository repository;
   final _saving = <(int, int, String)>{};
   final StockShortagePendingGuard? shortageGuard;
@@ -33,6 +35,7 @@ class SaveSeparationCartUseCase {
   final IUserSessionService _userSessionService;
 
   SaveSeparationCartUseCase({
+    this.checkPending,
     required this.repository,
     this.shortageGuard,
     required BasicRepository<ExpeditionCartRouteInternshipModel> cartRouteInternshipRepository,
@@ -81,6 +84,7 @@ class SaveSeparationCartUseCase {
       }
 
       await shortageGuard?.ensureResolved(params.codEmpresa, params.codSepararEstoque);
+      await checkPending?.call(params.codEmpresa, params.codSepararEstoque);
       final (separateProgress, itemsSeparation, cartRouteInternship) = await _wait3(
         _findSeparateProgress(params),
         _findItemsSeparation(params.codEmpresa, params.codCarrinhoPercurso, params.itemCarrinhoPercurso),
@@ -254,6 +258,9 @@ class SaveSeparationCartUseCase {
         ),
       );
     } catch (e, stackTrace) {
+      if (e is AppFailure && e.code == 'CART_PENDING') {
+        return Failure(SaveSeparationCartFailure(code: e.code, message: e.message));
+      }
       AppLogger.error(
         'Erro inesperado ao salvar carrinho',
         tag: 'SaveSeparationCartUseCase',
@@ -340,6 +347,7 @@ class SaveSeparationCartUseCase {
     final reason = switch (failure) {
       CartReconciliationFailure() => failure.message,
       _ => switch (failure.code) {
+        'CART_PENDING' => failure.message,
         'INVALID_PAYLOAD' => 'Confira os itens e quantidades enviados ao servidor.',
         '50090' => 'Confira o vínculo, a situação e a autorização do carrinho.',
         '50091' => 'Confira as quantidades físicas e as faltas.',
@@ -360,6 +368,7 @@ class SaveSeparationCartUseCase {
       if (reason == null &&
           cart?.codEmpresa == p.codEmpresa &&
           cart?.codCarrinho == p.codCarrinho &&
+          savedRegistration(cart?.situacao, progress) &&
           stage != null &&
           stage.situacao == ExpeditionSituation.separado &&
           stage.codUsuarioFinalizacao == user &&

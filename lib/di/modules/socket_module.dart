@@ -1,3 +1,12 @@
+import 'package:data7_expedicao/core/network/socket_config.dart';
+import 'package:data7_expedicao/data/datasources/pending_cart_store.dart';
+import 'package:data7_expedicao/data/services/pending_cart_review.dart';
+import 'package:data7_expedicao/domain/services/active_separations.dart';
+import 'package:data7_expedicao/domain/services/i_user_session_service.dart';
+import 'package:data7_expedicao/domain/models/expedition_cart_model.dart';
+import 'package:data7_expedicao/domain/models/expedition_cancellation_model.dart';
+import 'package:data7_expedicao/domain/models/separate_progress_consultation_model.dart';
+import 'package:data7_expedicao/domain/models/separation_item_model.dart';
 import 'package:data7_expedicao/domain/repositories/i_separation_finalization_repository.dart';
 import 'package:data7_expedicao/data/services/cart_cancellation_events.dart';
 import 'package:data7_expedicao/data/services/document_finalization_events.dart';
@@ -42,6 +51,27 @@ void registerSocketModule(GetIt locator) {
     ),
   );
 
+  locator.registerLazySingleton(ActiveSeparations.new);
+  locator.registerLazySingleton(
+    () => PendingCartStore(
+      () async {
+        final user = (await locator<IUserSessionService>().loadUserSession())?.userSystemModel?.codUsuario;
+        final session = SocketConfig.sessionId;
+        if (user == null || user <= 0 || session == null || session.isEmpty || !SocketConfig.isConnected) {
+          throw StateError('Sessão indisponível para validar o carrinho.');
+        }
+        return (server: SocketConfig.socketUrl, user: user, session: session);
+      },
+      PendingCartReview(
+        locator<DocumentFinalizationEvents>(),
+        locator<BasicConsultationRepository<ExpeditionCartRouteInternshipConsultationModel>>(),
+        locator<BasicRepository<ExpeditionCartModel>>(),
+        locator<BasicRepository<SeparationItemModel>>(),
+        locator<BasicConsultationRepository<SeparateProgressConsultationModel>>(),
+        locator<BasicRepository<ExpeditionCancellationModel>>(),
+      ).check,
+    ),
+  );
   locator.registerLazySingleton(
     () => DocumentFinalizationEvents(
       locator<EventService>(),
@@ -50,6 +80,8 @@ void registerSocketModule(GetIt locator) {
       locator<BasicRepository<ExpeditionCartRouteModel>>(),
       locator<BasicConsultationRepository<SeparateConsultationModel>>(),
       locator<ISeparationFinalizationRepository>(),
+      active: locator<ActiveSeparations>(),
+      recoverPending: () => locator<PendingCartStore>().recover(),
     ),
   );
   locator.registerLazySingleton(

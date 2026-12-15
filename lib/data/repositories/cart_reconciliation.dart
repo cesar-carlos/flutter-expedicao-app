@@ -1,3 +1,4 @@
+import 'package:data7_expedicao/data/datasources/pending_cart_store.dart';
 import 'package:data7_expedicao/domain/models/cart_reconciliation_failure.dart';
 import 'package:data7_expedicao/core/results/index.dart';
 
@@ -9,12 +10,23 @@ Future<void> reconcileCartMutation({
   required Future<bool> Function() verify,
   required String confirmedMessage,
   required String pendingCode,
+  required PendingCartStore? store,
+  required Map<String, dynamic> snapshot,
 }) async {
+  bool verified = false;
+  Future<bool> valid() async => store == null ? await verify() : verified;
   try {
-    await send();
+    if (store == null) {
+      await send();
+    } else {
+      await store.run(snapshot, send, (result) {
+        verified = result;
+      });
+    }
   } catch (error) {
-    if (await verify()) rethrow;
+    if (await valid()) rethrow;
     final cause = AppFailure.fromCaught(error);
+    if (cause.code == 'CART_PENDING') rethrow;
     final conflict = const {'50090', '50091', '50092', 'INVALID_PAYLOAD', 'NOT_FOUND'}.contains(cause.code);
     throw CartReconciliationFailure(
       cartConfirmed: false,
@@ -23,7 +35,12 @@ Future<void> reconcileCartMutation({
       exception: error,
     );
   }
-  if (!await verify()) {
+  if (!await valid()) {
     throw CartReconciliationFailure(cartConfirmed: true, code: pendingCode, outcome: confirmedMessage);
   }
 }
+
+Map<String, dynamic> cartScanSnapshot(Map<String, dynamic> row) => {
+  for (final field in const ['Item', 'Situacao', 'CodProduto', 'CodUnidadeMedida', 'Quantidade', 'CodSeparador'])
+    field: row[field],
+};

@@ -1,3 +1,4 @@
+import 'package:data7_expedicao/domain/services/cart_registration.dart';
 import 'package:uuid/uuid.dart';
 import 'package:data7_expedicao/domain/models/separation_finalization.dart';
 import 'package:data7_expedicao/domain/repositories/i_separation_finalization_repository.dart';
@@ -23,11 +24,13 @@ class SaveSeparationUseCase {
   final BasicRepository<ExpeditionCartRouteModel> _cartRouteRepository;
   final BasicRepository<SeparateModel> _separateRepository;
 
+  final CheckPendingCart? checkPending;
   final ISeparationFinalizationRepository finalizations;
   final _busy = <(int, int)>{};
   final _pending = <(int, int), SeparationCommand>{};
 
   SaveSeparationUseCase({
+    this.checkPending,
     required this.finalizations,
     required BasicConsultationRepository<SeparateProgressConsultationModel> separateProgressRepository,
     required BasicRepository<ExpeditionCartRouteModel> cartRouteRepository,
@@ -106,6 +109,7 @@ class SaveSeparationUseCase {
           (cartRoute.horaFinalizacao?.trim().isNotEmpty ?? false)) {
         return failure(BusinessFailure.invalidState('Percurso divergente ou encerrado.'));
       }
+      await checkPending?.call(key.$1, key.$2);
       final command = (
         company: key.$1,
         document: key.$2,

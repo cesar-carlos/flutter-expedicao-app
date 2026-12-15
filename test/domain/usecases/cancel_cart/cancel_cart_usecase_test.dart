@@ -309,6 +309,8 @@ void main() {
     scans.rows.add(cancelled.copyWith(quantidade: 1));
     await expectLater(review.check(request, confirmed: true), throwsA(isA<AppFailure>()));
     scans.rows[1] = cancelled;
+    await expectLater(review.check(request, confirmed: false), throwsA(isA<AppFailure>()));
+    carts.rows[0] = ExpeditionCartModel.fromJson({..._key, 'Situacao': 'LIBERADO'});
     expect(await review.check(request, confirmed: false), contains('Não repita'));
     audit.rows.clear();
     await expectLater(review.check(request, confirmed: false), throwsA(isA<AppFailure>()));

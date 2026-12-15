@@ -1,3 +1,4 @@
+import 'package:data7_expedicao/domain/services/cart_registration.dart';
 import 'package:data7_expedicao/core/results/index.dart';
 import 'package:data7_expedicao/domain/models/cart_cancellation.dart';
 import 'package:data7_expedicao/domain/models/expedition_cart_route_internship_consultation_model.dart';
@@ -28,6 +29,7 @@ class CancelCartUseCase {
   final BasicRepository<SeparateItemModel> lines;
   final IUserSessionService users;
   final IStockShortageRepository shortages;
+  final CheckPendingCart? checkPending;
   final ICartCancellationRepository repository;
   final StockShortagePendingGuard guard;
   final bool shortageEnabled;
@@ -39,6 +41,7 @@ class CancelCartUseCase {
     required this.lines,
     required this.users,
     required this.shortages,
+    this.checkPending,
     required this.repository,
     required this.guard,
     required this.shortageEnabled,
@@ -91,6 +94,7 @@ class CancelCartUseCase {
           throw const StockShortageFailure('Selecione um estágio de separação aberto.');
         }
         final user = await _operator(cart);
+        await checkPending?.call(cart.codEmpresa, cart.codOrigem);
         final stage = selected != null
             ? await readStage(cart)
             : await CartStageHistory.latest<CartStage>(

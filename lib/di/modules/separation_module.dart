@@ -1,3 +1,4 @@
+import 'package:data7_expedicao/data/datasources/pending_cart_store.dart';
 import 'package:data7_expedicao/data/services/document_finalization_events.dart';
 import 'package:data7_expedicao/data/repositories/separation_finalization_repository.dart';
 import 'package:data7_expedicao/domain/repositories/i_separation_finalization_repository.dart';
@@ -178,7 +179,10 @@ void registerSeparationModule(GetIt locator) {
   locator.registerLazySingleton<IFiltersStorageService>(() => locator<FiltersStorageService>());
 
   locator.registerLazySingleton<ICartSaveRepository>(
-    () => CartSaveRepository(afterCart: locator<DocumentFinalizationEvents>().afterCart),
+    () => CartSaveRepository(
+      pending: locator<PendingCartStore>(),
+      afterCart: locator<DocumentFinalizationEvents>().afterCart,
+    ),
   );
   locator.registerLazySingleton<SaveSeparationCartUseCase>(
     () => SaveSeparationCartUseCase(
@@ -187,6 +191,7 @@ void registerSeparationModule(GetIt locator) {
       separationItemConsultationRepository: locator<BasicConsultationRepository<SeparationItemConsultationModel>>(),
       separateItemRepository: locator<BasicConsultationRepository<SeparateItemConsultationModel>>(),
       separateProgressRepository: locator<BasicConsultationRepository<SeparateProgressConsultationModel>>(),
+      checkPending: locator<PendingCartStore>().ensureResolved,
       repository: locator<ICartSaveRepository>(),
       cartRepository: locator<BasicRepository<ExpeditionCartModel>>(),
       userSessionService: locator<IUserSessionService>(),
@@ -196,6 +201,7 @@ void registerSeparationModule(GetIt locator) {
   locator.registerLazySingleton<ISeparationFinalizationRepository>(SeparationFinalizationRepository.new);
   locator.registerLazySingleton<SaveSeparationUseCase>(
     () => SaveSeparationUseCase(
+      checkPending: locator<PendingCartStore>().ensureResolved,
       finalizations: locator<ISeparationFinalizationRepository>(),
       separateProgressRepository: locator<BasicConsultationRepository<SeparateProgressConsultationModel>>(),
       separateRepository: locator<BasicRepository<SeparateModel>>(),

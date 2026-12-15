@@ -1,3 +1,4 @@
+import 'package:data7_expedicao/data/datasources/pending_cart_store.dart';
 import 'package:data7_expedicao/core/network/socket_request_helper.dart';
 import 'package:data7_expedicao/core/results/index.dart';
 import 'package:data7_expedicao/data/repositories/cart_reconciliation.dart';
@@ -8,7 +9,8 @@ import 'package:data7_expedicao/domain/repositories/i_cart_save_repository.dart'
 
 class CartSaveRepository implements ICartSaveRepository {
   final Object? socket;
-  const CartSaveRepository({this.socket, required this.afterCart});
+  const CartSaveRepository({this.socket, this.pending, required this.afterCart});
+  final PendingCartStore? pending;
   final CartReconciliation afterCart;
 
   @override
@@ -26,6 +28,14 @@ class CartSaveRepository implements ICartSaveRepository {
     };
     final expected = {...key, 'Situacao': 'SEPARADO'};
     await reconcileCartMutation(
+      store: pending,
+      snapshot: {
+        ...key,
+        'CodUsuarioInicio': stage.codUsuarioInicio,
+        'CodUsuario': operatorId,
+        'cancel': false,
+        'items': [for (final item in items) cartScanSnapshot(item.toJson())],
+      },
       confirmedMessage: 'Carrinho salvo.',
       pendingCode: 'SAVE_UNCONFIRMED',
       verify: () => afterCart(stage.codEmpresa, stage.codOrigem, stage.codCarrinhoPercurso),

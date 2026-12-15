@@ -1,3 +1,4 @@
+import 'package:data7_expedicao/data/datasources/pending_cart_store.dart';
 import 'package:data7_expedicao/core/network/socket_request_helper.dart';
 import 'package:data7_expedicao/core/results/index.dart';
 import 'package:data7_expedicao/data/repositories/cart_reconciliation.dart';
@@ -6,7 +7,8 @@ import 'package:data7_expedicao/domain/repositories/i_cart_cancellation_reposito
 
 class CartCancellationRepository implements ICartCancellationRepository {
   final dynamic socket;
-  CartCancellationRepository({this.socket, required this.afterCart});
+  CartCancellationRepository({this.socket, this.pending, required this.afterCart});
+  final PendingCartStore? pending;
   final CartReconciliation afterCart;
 
   @override
@@ -20,6 +22,17 @@ class CartCancellationRepository implements ICartCancellationRepository {
       'ItemCarrinhoPercurso': stage.item,
     };
     await reconcileCartMutation(
+      store: pending,
+      snapshot: {
+        ...key,
+        'CodUsuarioInicio': stage.codUsuarioInicio,
+        'CodUsuario': request.operatorId,
+        'cancel': true,
+        'items': [
+          for (final item in request.physicalScans) cartScanSnapshot(item.toJson()),
+          for (final mark in request.marks) cartScanSnapshot(mark.row.toJson()),
+        ],
+      },
       confirmedMessage: 'Carrinho cancelado.',
       pendingCode: 'CANCEL_UNCONFIRMED',
       verify: () => afterCart(stage.codEmpresa, stage.codOrigem, stage.codCarrinhoPercurso),

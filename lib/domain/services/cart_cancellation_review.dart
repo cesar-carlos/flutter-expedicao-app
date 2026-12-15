@@ -1,4 +1,5 @@
 import 'package:data7_expedicao/domain/models/cart_cancellation.dart';
+import 'package:data7_expedicao/domain/models/situation/expedition_cart_situation_model.dart';
 import 'package:data7_expedicao/domain/models/expedition_cancellation_model.dart';
 import 'package:data7_expedicao/domain/models/expedition_cart_model.dart';
 import 'package:data7_expedicao/domain/models/pagination/query_builder.dart';
@@ -49,6 +50,9 @@ class CartCancellationReview {
               scan.itemCarrinhoPercurso == cart.item,
         );
     final open = stage.situacao == ExpeditionSituation.separando;
+    if (physical.single.situacao != (open ? ExpeditionCartSituation.emSeparacao : ExpeditionCartSituation.liberado)) {
+      throw const StockShortageFailure('Situação do cadastro incompatível com o cancelamento.');
+    }
     if (!validScans ||
         !request.physicalScans.every((original) {
           final current = byItem[original.item];

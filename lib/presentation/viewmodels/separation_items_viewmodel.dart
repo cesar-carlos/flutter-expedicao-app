@@ -1,3 +1,4 @@
+import 'package:data7_expedicao/domain/services/active_separations.dart';
 import 'package:data7_expedicao/domain/models/cart_reconciliation_failure.dart';
 import 'package:data7_expedicao/domain/models/cart_cancellation.dart';
 import 'package:data7_expedicao/domain/services/cart_cancellation_review.dart';
@@ -76,7 +77,12 @@ class SeparationItemsViewModel extends ChangeNotifier {
     _initControllers();
   }
 
+  ActiveSeparations? _active;
+
   void _initControllers() {
+    if (locator.isRegistered<ActiveSeparations>()) {
+      _active = locator<ActiveSeparations>()..watch(this, () => [?_separation]);
+    }
     _itemsFiltersController = SeparationItemsFiltersController(storage: _filtersStorage);
     _cartsFiltersController = SeparationCartsFiltersController(storage: _filtersStorage);
   }
@@ -443,6 +449,7 @@ class SeparationItemsViewModel extends ChangeNotifier {
 
   @override
   void dispose() {
+    _active?.remove(this);
     stopCartEventMonitoring();
     _disposed = true;
     super.dispose();

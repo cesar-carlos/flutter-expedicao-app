@@ -68,7 +68,10 @@ automaticamente, o coletor atualiza lista e detalhe sem enviar outro F12.
 Consulte o [contrato de finalização](../socket.md#f12-do-documento-de-separação)
 para conferir os estados aceitos na reconexão.
 
-Se a resposta se perder, o coletor consulta o histórico, o cadastro,
+Antes do envio, o coletor persiste a pendência local por operador e servidor.
+Após reiniciar ou reconectar, exige recibo V26 para o fechamento automático
+e relê as separações ativas mesmo sem aviso. Se a resposta se perder,
+o coletor consulta o histórico, o cadastro,
 o progresso e os itens sem reenviar a operação. Para reconhecer o
 salvamento, verifica o estágio original, o autor e a finalização, compara
 os itens e descarta usos posteriores ou simultâneos. Se o resultado

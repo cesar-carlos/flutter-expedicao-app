@@ -1,3 +1,5 @@
+import 'package:data7_expedicao/domain/models/separate_progress_consultation_model.dart';
+import 'package:data7_expedicao/domain/services/active_separations.dart';
 import 'dart:async';
 import 'package:data7_expedicao/domain/models/separation_finalization.dart';
 import 'package:data7_expedicao/domain/repositories/i_separation_finalization_repository.dart';
@@ -21,7 +23,18 @@ typedef DocumentRefresh = void Function(SeparateConsultationModel document, int 
 
 /// O F12 não altera os estágios nem transforma a separação em CONFERIDO.
 class DocumentFinalizationEvents {
-  DocumentFinalizationEvents(this.events, this.socket, this.checks, this.routes, this.documents, this.separations);
+  DocumentFinalizationEvents(
+    this.events,
+    this.socket,
+    this.checks,
+    this.routes,
+    this.documents,
+    this.separations, {
+    this.recoverPending,
+    ActiveSeparations? active,
+  }) : active = active ?? ActiveSeparations();
+  final ActiveSeparations active;
+  final Future<void> Function()? recoverPending;
   final ISeparationFinalizationRepository separations;
 
   final EventService events;
@@ -92,18 +105,71 @@ class DocumentFinalizationEvents {
   }
 
   Future<void> _recover(int generation) async {
-    // Revalida primeiro os documentos mais recentes sem disparar uma rajada de consultas.
-    for (final entry in _known.entries.toList().reversed) {
+    final recent = _known.entries.toList().reversed;
+    try {
+      if (recoverPending != null) await recoverPending!();
+    } catch (error, stack) {
+      AppLogger.warning(
+        'Falha ao recuperar pendências de carrinho',
+        tag: 'DocumentFinalizationEvents',
+        error: error,
+        stackTrace: stack,
+      );
+    }
+    final refreshed = <_Key>{};
+    for (final document in active.snapshot()) {
       if (generation != _generation) return;
-      if (_known[entry.key] != entry.value) continue;
+      final company = document.codEmpresa;
+      final id = document.codSepararEstoque;
+      try {
+        final route = (await routes.select(
+          QueryBuilder()
+            ..equals('CodEmpresa', company)
+            ..equals('Origem', 'SE')
+            ..equals('CodOrigem', id)
+            ..allRows(orderField: 'CodCarrinhoPercurso'),
+        )).single;
+        if (generation != _generation) return;
+        if (route.codEmpresa != company ||
+            route.origem.code != 'SE' ||
+            route.codOrigem != id ||
+            route.codCarrinhoPercurso <= 0) {
+          throw StateError('Percurso divergente na reconexão.');
+        }
+        final key = (company: company, check: null, operation: null, separation: id, route: route.codCarrinhoPercurso);
+        refreshed.add(key);
+        if (_pending.containsKey(key)) continue;
+        if (SeparationFinalization.statuses.contains(document.situacao.code) &&
+            (!_known.containsKey(key) || _known[key]?.operation == 'history')) {
+          const history = (session: null, operation: 'history', receipt: null);
+          _known[key] = history;
+          await _read(key, history, recovery: true);
+        } else {
+          await afterCart(company, id, route.codCarrinhoPercurso);
+        }
+      } catch (error, stack) {
+        AppLogger.warning(
+          'Falha ao recuperar separação ativa',
+          tag: 'DocumentFinalizationEvents',
+          error: error,
+          stackTrace: stack,
+        );
+      }
+    }
+    // Revalida primeiro os documentos mais recentes sem disparar uma rajada de consultas.
+    for (final entry in recent) {
+      if (generation != _generation) return;
+      if (refreshed.contains(entry.key) || _pending.containsKey(entry.key) || _known[entry.key] != entry.value) {
+        continue;
+      }
       await _read(entry.key, entry.value, recovery: true);
     }
   }
 
-  final _pending = <_Key, Completer<bool>>{};
+  final _pending = <_Key, Completer<SeparateConsultationModel?>>{};
 
   // A resposta do carrinho não identifica o autor nem a operação do fechamento do documento.
-  Future<bool> afterCart(int company, int document, int route) async {
+  Future<bool> afterCart(int company, int document, int route, {SeparateProgressConsultationModel? progress}) async {
     if (_publish == null && _user != socket.userId) {
       _pending.clear();
       _known.clear();
@@ -120,12 +186,21 @@ class DocumentFinalizationEvents {
     }
     // Resposta local e eco podem se sobrepor. Ambos aguardam a leitura mais recente.
     final previous = _pending[key];
-    final pending = _pending[key] = Completer<bool>();
+    final pending = _pending[key] = Completer<SeparateConsultationModel?>();
     previous?.complete(pending.future);
     final valid = await _read(key, notice, recovery: false);
     if (_pending[key] == pending) _pending.remove(key);
     if (!pending.isCompleted) pending.complete(valid);
-    return pending.future;
+    final current = await pending.future;
+    if (current == null || !_connected) return false;
+    if (progress == null) return true;
+    return progress.codEmpresa == company &&
+        progress.codSepararEstoque == document &&
+        current.codEmpresa == company &&
+        current.codSepararEstoque == document &&
+        current.situacao == progress.situacao &&
+        current.origem == progress.origem &&
+        current.codOrigem == progress.codOrigem;
   }
 
   void _receive(BasicEventModel event, {bool separationEvent = false}) {
@@ -191,7 +266,7 @@ class DocumentFinalizationEvents {
     unawaited(_read(key, notice, recovery: false));
   }
 
-  Future<bool> _read(_Key key, _Notice notice, {required bool recovery}) async {
+  Future<SeparateConsultationModel?> _read(_Key key, _Notice notice, {required bool recovery}) async {
     final generation = _generation;
     final request = ++_sequence;
     _reading[key] = request;
@@ -212,7 +287,7 @@ class DocumentFinalizationEvents {
               ..equals('CodSepararEstoque', key.separation),
           ),
         ).wait;
-        if (!current()) return false;
+        if (!current()) return null;
         final document = rows.single;
         final route = paths.single;
         if (document.codEmpresa != key.company ||
@@ -249,11 +324,12 @@ class DocumentFinalizationEvents {
               route.situacao == ExpeditionCartSituation.emSeparacao &&
               route.dataFinalizacao == null &&
               (route.horaFinalizacao?.trim().isEmpty ?? true);
-          if (!open && !SeparationFinalization.compatibleRoute(origin, status, route)) {
+          if (!open &&
+              (notice.operation != 'history' || !SeparationFinalization.compatibleRoute(origin, status, route))) {
             throw StateError('Separação e percurso incompatíveis sem recibo.');
           }
           _publish?.call(document, key.route, null);
-          return true;
+          return document;
         }
         if (receipt == null ||
             (expected != null && (receipt.command != expected.command || receipt.status != expected.status)) ||
@@ -283,10 +359,10 @@ class DocumentFinalizationEvents {
           );
           _known.putIfAbsent(verified, () => (session: null, operation: command.operation, receipt: receipt));
         }
-        if (!_published.add((key.company, receipt.command.operation))) return true;
+        if (!_published.add((key.company, receipt.command.operation))) return document;
         if (_published.length > 128) _published.remove(_published.first);
         _publish?.call(document, key.route, notice.session);
-        return true;
+        return document;
       }
       final (conferences, paths) = await (
         checks.selectConsultation(
@@ -300,7 +376,7 @@ class DocumentFinalizationEvents {
             ..equals('CodCarrinhoPercurso', key.route),
         ),
       ).wait;
-      if (!current()) return false;
+      if (!current()) return null;
       final check = conferences.single;
       final route = paths.single;
       const open = {'EM CONFERENCIA', 'EM ANDAMENTO'};
@@ -338,14 +414,14 @@ class DocumentFinalizationEvents {
           ..equals('CodEmpresa', key.company)
           ..equals('CodSepararEstoque', key.separation),
       )).single;
-      if (!current()) return false;
+      if (!current()) return null;
       if (document.codEmpresa != key.company || document.codSepararEstoque != key.separation) {
         throw StateError('Separação divergente após F12 de conferência.');
       }
       _publish?.call(document, key.route, notice.session);
-      return true;
+      return document;
     } catch (error, stack) {
-      if (!current()) return false;
+      if (!current()) return null;
       _seen.remove((key.company, key.check == null, notice.operation));
       AppLogger.warning(
         'Falha ao reler o F12 do documento',
@@ -353,7 +429,7 @@ class DocumentFinalizationEvents {
         error: error,
         stackTrace: stack,
       );
-      return false;
+      return null;
     } finally {
       if (_reading[key] == request) _reading.remove(key);
       _trim();

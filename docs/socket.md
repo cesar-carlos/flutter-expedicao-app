@@ -131,8 +131,10 @@ resposta, o móvel relê o documento, o percurso exato e o recibo. Também
 processa os avisos da própria sessão e das demais. A partir da V26,
 quando o último carrinho encerra a separação, o servidor registra o autor
 e gera o UUID do fechamento automático. O móvel não gera um segundo F12
-nem atribui o fechamento ao operador local. Sem recibo e sem aviso de
-F12, aceita para exibição apenas o par aberto ou histórico coerente.
+nem atribui o fechamento ao operador local. Ao salvar ou cancelar, exige
+o recibo V26 se o documento fechar, mesmo sem aviso de F12. Sem recibo,
+aceita o par aberto ou, na consulta de histórico, um fechamento coerente
+já conhecido como encerrado antes da reconexão.
 Se um aviso de F12 chegar antes ou durante a leitura do mesmo documento
 e percurso, o recibo deve corresponder à operação, ao autor e à situação
 anunciados. A resposta local e o eco do carrinho aguardam o resultado
@@ -148,14 +150,30 @@ Ao receber `separacao.finalizar.listen`, o coletor compara o recibo atual com o 
 confere empresa, documento, percurso, origem SE e situação e atualiza
 lista e detalhe com a releitura. Em CP ou em `PENDENCIA ESTOQUE`,
 o percurso deve manter a situação do recibo, mesmo com data e hora
-preenchidas pelo servidor. Em CP com físico, a armazenagem pode liberar
-o cadastro do carrinho (`LIBERADO`) e manter o estágio SE em `SEPARADO`.
-A recuperação ainda verifica o último uso, operador e leituras FN.
+preenchidas pelo servidor. O salvamento exige cadastro `SEPARADO`.
+Em CP com documento `SEPARADO` ou `SEPARADO PARCIAL`, a armazenagem
+exige cadastro `LIBERADO` para todos os estágios SE separados do percurso,
+inclusive aquele só com QE. O cancelamento exige cadastro `LIBERADO`,
+estágio `CANCELADA`, físicos CA, ausência das marcas e uma auditoria CP.
 Em OB separado total ou parcialmente, aceita
 também `EM CONFERENCIA`, `EM ANDAMENTO`, `EM PAUSA`, `CONFERIDO`,
 `EM EMBALAGEM`, `EMBALANDO`, `EMBALADO`, `EM ENTREGA`, `ENTREGUE`
 ou `FINALIZADA` no percurso sem alterar o documento. A recuperação após reconexão
-compartilha com a conferência o limite de 16 contextos recentes em memória.
+relê os documentos da lista e do detalhe pelo percurso SE único, mesmo
+quando nenhum aviso chegou. O limite de 16 contextos em memória vale
+apenas para avisos recentes.
+
+Antes de enviar o salvamento ou cancelamento SE, o coletor grava no Hive
+uma pendência por servidor, operador, empresa e documento. Ao iniciar o
+monitoramento, reconectar ou preparar nova confirmação, confere por leitura
+o último uso do carrinho, cadastro, leituras de todas as páginas, progresso,
+documento, percurso, recibo e auditoria aplicável. A recuperação não envia
+mutações. Uma resposta perdida com estágio ainda aberto só libera uma nova
+confirmação manual se o estado permanecer coerente. Uma rejeição definitiva
+como `50090` ou `50092` descarta a pendência e dispara releitura. Se a
+pendência continuar incerta, `CART_PENDING` impede outra gravação.
+Os dados ficam no dispositivo e não sobrevivem à limpeza do armazenamento
+local.
 
 ### F12 do documento de conferência em outro coletor
 
