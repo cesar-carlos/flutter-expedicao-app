@@ -173,6 +173,22 @@ void main() {
       expect(separateItemRepo.rows.firstWhere((row) => row.item == '00002').quantidadeSeparacao, 8.0);
     });
 
+    test('pendência de carrinho impede exclusão', () async {
+      final separationRepo = InMemorySeparationItemRepository([_separationRow()]);
+      final separateItemRepo = ServerBalanceRepository([_separateItemRow()], 8);
+      final useCase = DeleteItemSeparationUseCase(
+        guardItems: <T>(company, document, edit) async => throw DataFailure(code: 'CART_PENDING', message: 'Pendente'),
+        separateItemRepository: separateItemRepo,
+        separationItemRepository: separationRepo,
+        separateRepository: InMemorySeparateModelRepository([_headerSeparando()]),
+        userSessionService: FakeUserSessionService(),
+      );
+
+      final result = await useCase.call(validParams);
+
+      expect(result.exceptionOrNull(), isA<DataFailure>().having((e) => e.code, 'code', 'CART_PENDING'));
+      expect(separationRepo.rows, hasLength(1));
+    });
     test('exclui uma vez e usa o saldo concorrente do servidor', () async {
       final separationRepo = InMemorySeparationItemRepository([_separationRow()]);
       final separateItemRepo = ServerBalanceRepository([_separateItemRow()], 8);

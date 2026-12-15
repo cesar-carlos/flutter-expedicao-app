@@ -29,8 +29,9 @@ class PendingCartReview {
     final cancel = row['cancel'] as bool;
     final user = row['CodUsuario'] as int;
     QueryBuilder query() => QueryBuilder()..equals('CodEmpresa', company);
-    final (stage, physical, rows, states, entries) = await (
-      CartStageHistory.latest<ExpeditionCartRouteInternshipConsultationModel>(
+    final generation = documents.generation;
+    final (history, physical, rows, states, entries) = await (
+      CartStageHistory.recover(
         company: company,
         cart: cart,
         load: stages.selectConsultation,
@@ -59,15 +60,16 @@ class PendingCartReview {
             )
           : Future.value(<ExpeditionCancellationModel>[]),
     ).wait;
+    if (generation != documents.generation || history == null) return false;
+    final stage = history.original;
+    final reused = !identical(stage, history.latest);
     final state = states.single;
     if (!await documents.afterCart(company, id, route, progress: state)) return false;
-    if (stage == null ||
-        physical.length != 1 ||
-        physical.single.codEmpresa != company ||
-        physical.single.codCarrinho != cart) {
+    if (physical.length != 1 || physical.single.codEmpresa != company || physical.single.codCarrinho != cart) {
       return false;
     }
     final registration = physical.single.situacao;
+    if (reused && !_matchesNewUse(history.latest, registration)) return false;
     final open = stage.situacao.code == 'SEPARANDO';
     if (open) {
       if (confirmed ||
@@ -86,7 +88,7 @@ class PendingCartReview {
       }
       if (cancel) {
         if (stage.situacao.code != 'CANCELADA' ||
-            registration != ExpeditionCartSituation.liberado ||
+            (!reused && registration != ExpeditionCartSituation.liberado) ||
             entries.length != 1) {
           return false;
         }
@@ -99,7 +101,7 @@ class PendingCartReview {
             entry.codMotivoCancelamento != 1) {
           return false;
         }
-      } else if (stage.situacao.code != 'SEPARADO' || !savedRegistration(registration, state)) {
+      } else if (stage.situacao.code != 'SEPARADO' || (!reused && !savedRegistration(registration, state))) {
         return false;
       }
     }
@@ -139,5 +141,18 @@ class PendingCartReview {
       }
     }
     return current.values.every((r) => r.situacao.code == 'CA');
+  }
+
+  bool _matchesNewUse(ExpeditionCartRouteInternshipConsultationModel latest, ExpeditionCartSituation registration) {
+    return switch ((latest.origem.code, latest.situacao.code)) {
+      ('SE', 'SEPARANDO') => registration == ExpeditionCartSituation.emSeparacao,
+      ('SE', 'CANCELADA') => registration == ExpeditionCartSituation.liberado,
+      ('SE', 'SEPARADO') =>
+        registration == ExpeditionCartSituation.separado || registration == ExpeditionCartSituation.liberado,
+      ('CO', 'CONFERINDO') => registration == ExpeditionCartSituation.emConferencia,
+      ('CO', 'CONFERIDO') => registration == ExpeditionCartSituation.conferindo,
+      ('CO', 'CANCELADA') => registration == ExpeditionCartSituation.separado,
+      _ => false,
+    };
   }
 }

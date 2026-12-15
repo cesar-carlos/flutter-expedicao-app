@@ -1,3 +1,4 @@
+import 'package:data7_expedicao/domain/services/cart_registration.dart';
 import 'package:data7_expedicao/core/results/index.dart';
 import 'package:data7_expedicao/domain/models/stock_shortage.dart';
 import 'package:data7_expedicao/domain/models/stock_shortage_quantity.dart';
@@ -10,7 +11,8 @@ class StockShortageUseCase {
   final String Function() newOperation;
   final Set<String> _inFlight = {};
 
-  StockShortageUseCase({required this.repository, required this.store, required this.newOperation});
+  final GuardCartItems? guardItems;
+  StockShortageUseCase({this.guardItems, required this.repository, required this.store, required this.newOperation});
 
   StockShortageCommand prepare({
     required StockShortageContext context,
@@ -67,21 +69,25 @@ class StockShortageUseCase {
     final key = '$scope/${line.key}';
     if (!_inFlight.add(key)) return Failure(const StockShortageFailure('Operação em andamento. Aguarde.'));
     try {
-      final pending = await store.read(scope, line);
-      if (pending != null &&
-          (pending.event != command.event ||
-              pending.payload.length != command.payload.length ||
-              pending.payload.entries.any((entry) => command.payload[entry.key] != entry.value))) {
-        return Failure(const StockShortageFailure('Existe uma operação sem confirmação para esta linha.'));
-      }
-      await store.write(scope, line, command);
-      final result = await repository.execute(command);
-      final failure = result.exceptionOrNull();
-      if (result.isSuccess() ||
-          (failure is AppFailure && const ['50090', '50091', '50092', 'NOT_FOUND'].contains(failure.code))) {
-        await store.remove(scope, line);
-      }
-      return result;
+      return await editCartItems(guardItems, line.company, line.separation, () async {
+        final pending = await store.read(scope, line);
+        if (pending != null &&
+            (pending.event != command.event ||
+                pending.payload.length != command.payload.length ||
+                pending.payload.entries.any((entry) => command.payload[entry.key] != entry.value))) {
+          return Failure(const StockShortageFailure('Existe uma operação sem confirmação para esta linha.'));
+        }
+        await store.write(scope, line, command);
+        final result = await repository.execute(command);
+        final failure = result.exceptionOrNull();
+        if (result.isSuccess() ||
+            (failure is AppFailure && const ['50090', '50091', '50092', 'NOT_FOUND'].contains(failure.code))) {
+          await store.remove(scope, line);
+        }
+        return result;
+      });
+    } on AppFailure catch (error) {
+      return Failure(error);
     } catch (error, stack) {
       return Failure(
         StockShortageFailure(AppFailure.forUser(error), code: 'PENDING_STORAGE', cause: (error: error, stack: stack)),

@@ -1,3 +1,6 @@
+import 'package:shared_preferences/shared_preferences.dart';
+import 'package:data7_expedicao/data/services/user_session_service.dart';
+import '../../support/fake_user_session_service.dart';
 import 'package:data7_expedicao/domain/models/situation/expedition_cart_situation_model.dart';
 import 'package:data7_expedicao/domain/services/cart_registration.dart';
 import 'package:data7_expedicao/domain/models/separation_item_model.dart';
@@ -86,11 +89,12 @@ class _Query<T> implements BasicConsultationRepository<T> {
   QueryBuilder? lastQuery;
   int reads = 0;
   _Query(this.row);
+  final extra = <T>[];
   @override
   Future<List<T>> selectConsultation(QueryBuilder queryBuilder) async {
     reads++;
     lastQuery = queryBuilder;
-    return [row];
+    return [row, ...extra];
   }
 }
 
@@ -430,6 +434,89 @@ void main() {
       expect(receipts.reads, 2);
     });
 
+    test('sessão restaurada inicia recuperação sem tela e logout interrompe novas consultas', () async {
+      SharedPreferences.setMockInitialValues({});
+      final user = FakeUserSessionService.defaultLoggedInAppUser();
+      await UserSessionService().saveUserSession(user);
+      final sessions = UserSessionService();
+      final connection = _Socket()..userId = null;
+      var count = 0;
+      final monitor = DocumentFinalizationEvents(
+        _Events(),
+        connection,
+        checks,
+        routes,
+        documents,
+        receipts,
+        recoverPending: () async {
+          count++;
+        },
+      );
+      await sessions.monitorOperator(monitor.setOperator);
+      expect(count, 1);
+      await sessions.clearUserSession();
+      connection.connectState(false);
+      connection.connectState(true);
+      expect(count, 1);
+      await sessions.saveUserSession(user);
+      expect(count, 2);
+    });
+    test('inicia sem tela, reconecta após fechar a tela e troca operador no mesmo socket', () async {
+      final backgroundSocket = _Socket()..userId = null;
+      var calls = 0;
+      var server = 'one';
+      final monitor = DocumentFinalizationEvents(
+        _Events(),
+        backgroundSocket,
+        checks,
+        routes,
+        documents,
+        receipts,
+        server: () => server,
+        recoverPending: () async {
+          calls++;
+        },
+      );
+      monitor.setOperator(null);
+      expect(calls, 0);
+      monitor.setOperator(1);
+      expect(calls, 1);
+      monitor.start((_, _, _) {});
+      monitor.stop();
+      backgroundSocket.connectState(false);
+      backgroundSocket.connectState(true);
+      expect(calls, 2);
+      monitor.active.watch(service, () => [documents.row]);
+      final previous = monitor.afterCart(1, 12, 6);
+      monitor.setOperator(2);
+      expect(await previous, isFalse);
+      expect(monitor.active.snapshot(), isEmpty);
+      expect(calls, 3);
+      monitor.setOperator(2);
+      expect(calls, 3);
+      server = 'two';
+      backgroundSocket.connectState(true);
+      expect(calls, 4);
+      monitor.setOperator(null);
+      backgroundSocket.connectState(false);
+      backgroundSocket.connectState(true);
+      expect(calls, 4);
+    });
+
+    test('troca de operador descarta a leitura e aceita o mesmo aviso na nova sessão', () async {
+      final monitor = service.finalizations!;
+      monitor.setOperator(1);
+      receipts.row = SeparationFinalization.parse(automatic);
+      cartNotice('salvar', 'local');
+      monitor.setOperator(2);
+      await Future<void>.delayed(Duration.zero);
+      expect(list, isEmpty);
+      expect(detail, isEmpty);
+      cartNotice('salvar', 'local');
+      await Future<void>.delayed(Duration.zero);
+      expect(list, hasLength(1));
+    });
+
     test('recuperação descarta contexto de outro operador', () async {
       socket.connectState(false);
       await service.finalizations!.afterCart(1, 12, 6);
@@ -514,6 +601,31 @@ void main() {
           );
         }
         expect(await verify(), isTrue);
+        final next = ExpeditionCartRouteInternshipConsultationModel.fromJson({
+          ...key,
+          'CodCarrinhoPercurso': 2,
+          'CodOrigem': 19,
+          'Origem': 'SE',
+          'Item': '00001',
+          'CodUsuarioInicio': 25,
+          'DataInicio': '2026-12-12',
+          'HoraInicio': '13:00:01',
+          'Situacao': 'SEPARANDO',
+        });
+        stages.extra.add(next);
+        expect(await verify(), isFalse, reason: 'cadastro incompatível com o novo uso');
+        physical.rows[0] = ExpeditionCartModel.fromJson({...key, 'Situacao': 'EM SEPARACAO'});
+        expect(await verify(), isTrue, reason: 'novo uso posterior ao encerramento');
+        for (final time in ['12:30:00', '13:00:00', '25:00:00']) {
+          stages.extra[0] = next.copyWith(horaInicio: time);
+          expect(await verify(), isFalse, reason: 'uso inválido ou simultâneo $time');
+        }
+        stages.extra[0] = next;
+        if (cancel) {
+          final original = audit.rows.removeLast();
+          expect(await verify(), isFalse);
+          audit.rows.add(original);
+        }
         receipts.row = null;
         expect(await verify(), isFalse);
         receipts.row = SeparationFinalization.parse(automatic);

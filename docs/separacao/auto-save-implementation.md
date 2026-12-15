@@ -71,13 +71,16 @@ para conferir os estados aceitos na reconexão.
 Antes do envio, o coletor persiste a pendência local por operador e servidor.
 Após reiniciar ou reconectar, exige recibo V26 para o fechamento automático
 e relê as separações ativas mesmo sem aviso. Se a resposta se perder,
-o coletor consulta o histórico, o cadastro,
-o progresso e os itens sem reenviar a operação. Para reconhecer o
+o coletor consulta o histórico, o cadastro, o progresso e os itens sem
+reenviar a operação. Para reconhecer o
 salvamento, verifica o estágio original, o autor e a finalização, compara
-os itens e descarta usos posteriores ou simultâneos. Se o resultado
+os itens e verifica a cronologia de uma eventual reutilização. O cadastro
+deve corresponder ao uso atual. A recuperação só admite um novo uso
+iniciado depois do encerramento original. Se o resultado
 continuar incerto, reabra o carrinho pela lista e confira os dados.
-Em compras com físico, a armazenagem pode deixar o cadastro do carrinho
-em **Liberado** e manter o estágio original em **Separado** com leituras FN.
+Em compras com físico, a armazenagem libera os carrinhos separados do
+percurso, inclusive aqueles só com QE. O estágio original permanece em
+**Separado**.
 O picking bloqueia novas leituras e salvamentos nessa tela até a reabertura.
 
 ## Sinais sonoros

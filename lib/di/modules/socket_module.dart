@@ -60,7 +60,8 @@ void registerSocketModule(GetIt locator) {
         if (user == null || user <= 0 || session == null || session.isEmpty || !SocketConfig.isConnected) {
           throw StateError('Sessão indisponível para validar o carrinho.');
         }
-        return (server: SocketConfig.socketUrl, user: user, session: session);
+        final generation = locator<DocumentFinalizationEvents>().generation;
+        return (server: SocketConfig.socketUrl, user: user, session: '$generation/$session');
       },
       PendingCartReview(
         locator<DocumentFinalizationEvents>(),
@@ -81,6 +82,7 @@ void registerSocketModule(GetIt locator) {
       locator<BasicConsultationRepository<SeparateConsultationModel>>(),
       locator<ISeparationFinalizationRepository>(),
       active: locator<ActiveSeparations>(),
+      server: () => SocketConfig.isInitialized ? SocketConfig.socketUrl : null,
       recoverPending: () => locator<PendingCartStore>().recover(),
     ),
   );

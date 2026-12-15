@@ -6,6 +6,14 @@ import 'package:data7_expedicao/domain/models/user/app_user.dart';
 import 'package:data7_expedicao/domain/services/i_user_session_service.dart';
 
 class UserSessionService implements IUserSessionService {
+  void Function(int?)? _onOperatorChanged;
+
+  Future<void> monitorOperator(void Function(int?) listener) async {
+    _onOperatorChanged = listener;
+    final user = await hasActiveSession() ? await loadUserSession() : null;
+    listener(user?.userSystemModel?.codUsuario);
+  }
+
   static const String _appUserKey = 'current_app_user';
   static const String _isLoggedInKey = 'is_logged_in';
 
@@ -22,6 +30,7 @@ class UserSessionService implements IUserSessionService {
         prefs.setString(_appUserKey, jsonEncode(appUser.toJson())),
         prefs.setBool(_isLoggedInKey, true),
       ]);
+      _onOperatorChanged?.call(appUser.userSystemModel?.codUsuario);
     } catch (e) {
       rethrow;
     }
@@ -71,6 +80,7 @@ class UserSessionService implements IUserSessionService {
     try {
       final prefs = await SharedPreferences.getInstance();
       await prefs.setString(_appUserKey, jsonEncode(appUser.toJson()));
+      _onOperatorChanged?.call(appUser.userSystemModel?.codUsuario);
     } catch (e) {
       rethrow;
     }
@@ -104,6 +114,7 @@ class UserSessionService implements IUserSessionService {
     try {
       final prefs = await SharedPreferences.getInstance();
       await Future.wait([prefs.remove(_appUserKey), prefs.remove(_isLoggedInKey)]);
+      _onOperatorChanged?.call(null);
     } catch (e) {
       rethrow;
     }

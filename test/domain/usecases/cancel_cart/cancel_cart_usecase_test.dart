@@ -179,13 +179,22 @@ void main() {
   late _Guard guard;
   late CancelCartUseCase cancel;
   final reads = <(int, int, int)>[];
-  CancelCartUseCase build({bool enabled = true, bool supervisor = false, bool reconciled = true, bool paged = false}) {
+  CancelCartUseCase build({
+    bool enabled = true,
+    bool supervisor = false,
+    bool reconciled = true,
+    bool paged = false,
+    bool blocked = false,
+  }) {
     final session = FakeUserSessionService.defaultLoggedInAppUser();
     final user = UserSystemModel.fromJson({
       ...session.userSystemModel!.toMap(),
       'ExcluiCarrinhoOutroUsuario': supervisor ? 'S' : 'N',
     });
     return CancelCartUseCase(
+      guardItems: blocked
+          ? <T>(company, document, edit) async => throw DataFailure(code: 'CART_PENDING', message: 'Pendente')
+          : null,
       stages: stages,
       scans: paged ? _PagedScans(socket) : scans,
       lines: lines,
@@ -217,6 +226,13 @@ void main() {
     cancel = build();
   });
 
+  test('pendência surgida após confirmação impede exclusão individual de QE', () async {
+    final useCase = build(blocked: true);
+    final request = (await useCase.prepare(_cart, selected: _selected)).getOrThrow();
+    final result = await useCase(request);
+    expect(result.isError(), isTrue);
+    expect(socket.writes, isEmpty);
+  });
   test('cancelamento confirmado com documento incerto orienta a não repetir', () async {
     final useCase = build(reconciled: false);
     final request = (await useCase.prepare(_cart)).getOrThrow();

@@ -56,6 +56,70 @@ void main() {
     });
   }
 
+  test('reconexões durante a releitura aguardam o fim e usam apenas a sessão mais recente', () async {
+    await open().run(row, () async {
+      sends++;
+    }, (_) {});
+    final started = Completer<void>();
+    final release = Completer<void>();
+    final sessions = <String>[];
+    final store = PendingCartStore(() async => scope, (record, {required confirmed}) async {
+      sessions.add(scope.session);
+      if (sessions.length == 1) {
+        started.complete();
+        await release.future;
+      }
+      return true;
+    });
+    final original = store.recover();
+    await started.future;
+    for (final session in ['second', 'third']) {
+      scope = (server: initial.server, user: 7, session: session);
+      await store.recover();
+    }
+    release.complete();
+    await original;
+    expect(sessions, ['first', 'third']);
+    expect(sends, 1);
+    expect(Hive.box<String>('pending_se_carts').isEmpty, isTrue);
+  });
+
+  test('pendência em disco bloqueia edição do mesmo documento até reconciliação', () async {
+    final store = open();
+    await store.run(row, () async {
+      sends++;
+    }, (_) {});
+    var edits = 0;
+    Future<int> edit() async => ++edits;
+    await expectLater(store.editItems(1, 17, edit), throwsA(isA<DataFailure>()));
+    expect(await store.editItems(1, 18, edit), 1);
+    valid = true;
+    await store.recover();
+    expect(await store.editItems(1, 17, edit), 2);
+    expect(sends, 1);
+  });
+
+  test('não fecha durante uma alteração física em andamento', () async {
+    final store = open();
+    final started = Completer<void>();
+    final release = Completer<void>();
+    final edit = store.editItems(1, 17, () async {
+      started.complete();
+      await release.future;
+    });
+    await started.future;
+    await expectLater(
+      store.run(row, () async {
+        sends++;
+      }, (_) {}),
+      throwsA(isA<DataFailure>()),
+    );
+    expect(sends, 0);
+    release.complete();
+    await edit;
+    await store.ensureResolved(1, 17);
+  });
+
   test('queda durante envio bloqueia confirmação até releitura sem repetir mutação', () async {
     final store = open();
     await expectLater(

@@ -98,6 +98,21 @@ void main() {
         selection: {'CodCarrinho': 5, 'CodCarrinhoPercurso': 6, 'ItemCarrinhoPercurso': '00001'},
       );
 
+  test('pendência de carrinho impede registro e correção sem criar pendência de falta', () async {
+    final blocked = StockShortageUseCase(
+      repository: repo,
+      store: store,
+      newOperation: () => 'unused',
+      guardItems: <T>(company, document, edit) async => throw DataFailure(code: 'CART_PENDING', message: 'Pendente'),
+    );
+    for (final correction in [false, true]) {
+      final result = await blocked('scope', shortageContext().line, prepare(correction: correction));
+      expect(result.exceptionOrNull(), isA<DataFailure>().having((e) => e.code, 'code', 'CART_PENDING'));
+    }
+    expect(repo.calls, isEmpty);
+    expect(store.values, isEmpty);
+  });
+
   test('should preserve exact total and selected stage when registering', () {
     final command = prepare(total: '2,9999');
     expect(command.payload['Total'], '2.9999');

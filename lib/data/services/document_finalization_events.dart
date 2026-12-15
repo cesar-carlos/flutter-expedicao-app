@@ -31,6 +31,7 @@ class DocumentFinalizationEvents {
     this.documents,
     this.separations, {
     this.recoverPending,
+    this.server,
     ActiveSeparations? active,
   }) : active = active ?? ActiveSeparations();
   final ActiveSeparations active;
@@ -56,6 +57,21 @@ class DocumentFinalizationEvents {
   String? _user;
   int _generation = 0;
   bool _connected = false;
+  int get generation => _generation;
+  bool get acceptsEvents => _connected;
+  int _identity = 0;
+  int get identity => _identity;
+  final String? Function()? server;
+  bool _background = false;
+  int? _operator;
+
+  // O ciclo da sessão continua mesmo sem telas inscritas nos eventos.
+  void setOperator(int? operator) {
+    if (!_background && _publish == null) socket.addListener(_connectionChanged);
+    _background = true;
+    _operator = operator != null && operator > 0 ? operator : null;
+    _connectionChanged();
+  }
 
   void start(DocumentRefresh publish) {
     if (_publish != null) return;
@@ -73,32 +89,38 @@ class DocumentFinalizationEvents {
         callback: (event) => _receive(event, separationEvent: true),
       ),
     );
-    socket.addListener(_connectionChanged);
+    if (!_background) socket.addListener(_connectionChanged);
     _connectionChanged();
   }
 
   void stop() {
-    socket.removeListener(_connectionChanged);
+    if (!_background) socket.removeListener(_connectionChanged);
     events.unsubscribe(_id);
     events.unsubscribe('$_id-se');
     _publish = null;
+    if (_background) return;
     _connected = false;
     _pending.clear();
     _generation++;
   }
 
   void _connectionChanged() {
-    if (_user != socket.userId) {
-      _user = socket.userId;
+    final context = _background ? '${server?.call()}|$_operator' : socket.userId;
+    final connected = socket.isConnected && (!_background || _operator != null);
+    final changed = _user != context;
+    if (changed) {
+      if (_user != null) active.clear();
+      _identity++;
+      _user = context;
       _pending.clear();
       _known.clear();
       _published.clear();
       _seen.clear();
       _generation++;
     }
-    if (_connected == socket.isConnected) return;
+    if (!changed && _connected == connected) return;
     _pending.clear();
-    _connected = socket.isConnected;
+    _connected = connected;
     _published.clear();
     _generation++;
     if (_connected) unawaited(_recover(_generation));
@@ -116,6 +138,7 @@ class DocumentFinalizationEvents {
         stackTrace: stack,
       );
     }
+    if (generation != _generation) return;
     final refreshed = <_Key>{};
     for (final document in active.snapshot()) {
       if (generation != _generation) return;
@@ -170,7 +193,7 @@ class DocumentFinalizationEvents {
 
   // A resposta do carrinho não identifica o autor nem a operação do fechamento do documento.
   Future<bool> afterCart(int company, int document, int route, {SeparateProgressConsultationModel? progress}) async {
-    if (_publish == null && _user != socket.userId) {
+    if (!_background && _publish == null && _user != socket.userId) {
       _pending.clear();
       _known.clear();
       _seen.clear();
@@ -359,7 +382,7 @@ class DocumentFinalizationEvents {
           );
           _known.putIfAbsent(verified, () => (session: null, operation: command.operation, receipt: receipt));
         }
-        if (!_published.add((key.company, receipt.command.operation))) return document;
+        if (_publish == null || !_published.add((key.company, receipt.command.operation))) return document;
         if (_published.length > 128) _published.remove(_published.first);
         _publish?.call(document, key.route, notice.session);
         return document;

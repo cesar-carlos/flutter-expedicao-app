@@ -164,14 +164,26 @@ quando nenhum aviso chegou. O limite de 16 contextos em memória vale
 apenas para avisos recentes.
 
 Antes de enviar o salvamento ou cancelamento SE, o coletor grava no Hive
-uma pendência por servidor, operador, empresa e documento. Ao iniciar o
-monitoramento, reconectar ou preparar nova confirmação, confere por leitura
-o último uso do carrinho, cadastro, leituras de todas as páginas, progresso,
-documento, percurso, recibo e auditoria aplicável. A recuperação não envia
-mutações. Uma resposta perdida com estágio ainda aberto só libera uma nova
+uma pendência por servidor, operador, empresa e documento. A restauração
+da sessão, o login e cada reconexão iniciam a recuperação mesmo sem telas
+de separação abertas. A troca de operador ou servidor invalida consultas e
+avisos anteriores. Se a conexão mudar durante um envio ou uma releitura,
+o coletor aguarda o término e consulta a pendência na sessão mais recente.
+
+A recuperação verifica o histórico, cadastro, leituras de todas as páginas,
+progresso, documento, percurso, recibo e auditoria aplicável. Antes de uma
+nova confirmação, o estágio precisa ser o último uso. Na recuperação de
+um estágio encerrado, aceita reutilização SE ou CO somente se o uso posterior
+começar depois do encerramento original e o cadastro corresponder ao uso
+mais recente. Horários simultâneos, sobrepostos ou inválidos mantêm o
+bloqueio. Os itens e a auditoria continuam vinculados ao estágio original.
+
+A recuperação não envia mutações. Uma resposta perdida com estágio ainda aberto só libera uma nova
 confirmação manual se o estado permanecer coerente. Uma rejeição definitiva
 como `50090` ou `50092` descarta a pendência e dispara releitura. Se a
-pendência continuar incerta, `CART_PENDING` impede outra gravação.
+pendência continuar incerta, `CART_PENDING` impede novo fechamento,
+bipagem, exclusão física e registro, correção ou exclusão de QE no mesmo
+documento. Uma edição em curso também impede o fechamento concorrente.
 Os dados ficam no dispositivo e não sobrevivem à limpeza do armazenamento
 local.
 

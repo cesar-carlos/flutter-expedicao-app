@@ -13,8 +13,8 @@ class PendingCartStore {
   PendingCartStore(this.scope, this.check);
   final Future<CartScope> Function() scope;
   final PendingCheck check;
-  final _busy = <String>{};
-  final _sending = <String, CartScope>{};
+  final _edits = <String, int>{};
+  final _running = <String, CartScope>{};
   final _queued = <String, CartScope>{};
   Future<Box<String>>? _opening;
   Future<Box<String>> _box() async {
@@ -36,7 +36,7 @@ class PendingCartStore {
     final s = await scope();
     final key = '${_prefix(s)}$company/$document';
     final box = await _box();
-    if (_busy.contains(key)) throw _blocked();
+    if (_running.containsKey(key) || _edits.containsKey(key)) throw _blocked();
     if (box.containsKey(key)) {
       await _recover(box, key, s);
       // A tela ainda contém os dados anteriores à releitura.
@@ -58,10 +58,11 @@ class PendingCartStore {
   }
 
   Future<void> _recover(Box<String> box, String key, CartScope s) async {
-    if (!_busy.add(key)) {
-      if (_sending[key] != null && _sending[key] != s) _queued[key] = s;
+    if (_running.containsKey(key)) {
+      if (_running[key] != s) _queued[key] = s;
       return;
     }
+    _running[key] = s;
     try {
       final raw = box.get(key);
       if (raw == null) return;
@@ -73,15 +74,35 @@ class PendingCartStore {
       }
       if (await check(row, confirmed: row['confirmed'] == true) && await scope() == s) await box.delete(key);
     } finally {
-      _busy.remove(key);
+      await _release(key);
+    }
+  }
+
+  // Leituras físicas podem ocorrer em paralelo. O fechamento exige exclusividade.
+  Future<T> editItems<T>(int company, int document, Future<T> Function() edit) async {
+    final s = await scope();
+    final key = '${_prefix(s)}$company/$document';
+    final box = await _box();
+    if (_running.containsKey(key) || box.containsKey(key)) throw _blocked();
+    _edits[key] = (_edits[key] ?? 0) + 1;
+    try {
+      if (await scope() != s) throw _blocked();
+      return await edit();
+    } finally {
+      final remaining = _edits[key]! - 1;
+      if (remaining == 0) {
+        _edits.remove(key);
+      } else {
+        _edits[key] = remaining;
+      }
     }
   }
 
   Future<void> run(Map<String, dynamic> row, Future<void> Function() send, void Function(bool valid) finish) async {
     final s = await scope();
     final key = '${_prefix(s)}${row['CodEmpresa']}/${row['CodSepararEstoque']}';
-    if (s.user != row['CodUsuario'] || !_busy.add(key)) throw _blocked();
-    _sending[key] = s;
+    if (s.user != row['CodUsuario'] || _running.containsKey(key) || _edits.containsKey(key)) throw _blocked();
+    _running[key] = s;
     try {
       final box = await _box();
       if (box.containsKey(key)) throw _blocked();
@@ -123,20 +144,23 @@ class PendingCartStore {
         finish(valid);
       }
     } finally {
-      _sending.remove(key);
-      _busy.remove(key);
-      final next = _queued.remove(key);
-      if (next != null) {
-        try {
-          if (await scope() == next) await _recover(await _box(), key, next);
-        } catch (error, stack) {
-          AppLogger.warning(
-            'Releitura após troca de conexão pendente',
-            tag: 'PendingCartStore',
-            error: error,
-            stackTrace: stack,
-          );
-        }
+      await _release(key);
+    }
+  }
+
+  Future<void> _release(String key) async {
+    _running.remove(key);
+    final next = _queued.remove(key);
+    if (next != null) {
+      try {
+        if (await scope() == next) await _recover(await _box(), key, next);
+      } catch (error, stack) {
+        AppLogger.warning(
+          'Releitura após troca de conexão pendente',
+          tag: 'PendingCartStore',
+          error: error,
+          stackTrace: stack,
+        );
       }
     }
   }

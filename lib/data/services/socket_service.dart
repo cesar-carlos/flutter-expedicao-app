@@ -315,6 +315,7 @@ class SocketService extends ChangeNotifier implements ISocketConnectionPort {
   }
 
   void _rebindListeners() {
+    _updateConnectionState(SocketConnectionState.disconnected);
     _listenersRegistered = false;
     _setupSocketListeners();
 

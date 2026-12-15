@@ -9,3 +9,8 @@ bool savedRegistration(ExpeditionCartSituation? registration, SeparateProgressCo
 }
 
 typedef CheckPendingCart = Future<void> Function(int company, int document);
+
+typedef GuardCartItems = Future<T> Function<T>(int company, int document, Future<T> Function() edit);
+
+Future<T> editCartItems<T>(GuardCartItems? guard, int company, int document, Future<T> Function() edit) =>
+    guard == null ? edit() : guard(company, document, edit);

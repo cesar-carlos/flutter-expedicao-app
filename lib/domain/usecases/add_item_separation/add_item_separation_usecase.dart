@@ -1,3 +1,4 @@
+import 'package:data7_expedicao/domain/services/cart_registration.dart';
 import 'package:data7_expedicao/domain/services/stock_shortage_pending_guard.dart';
 import 'package:data7_expedicao/core/utils/app_logger.dart';
 
@@ -28,6 +29,7 @@ import 'package:data7_expedicao/core/results/index.dart';
 /// - Inserir item na tabela separation_item
 /// - Reler a quantidade de separação calculada pelo servidor
 class AddItemSeparationUseCase {
+  final GuardCartItems? guardItems;
   final StockShortagePendingGuard? shortageGuard;
   final BasicRepository<SeparateItemModel> _separateItemRepository;
   final BasicRepository<SeparationItemModel> _separationItemRepository;
@@ -36,6 +38,7 @@ class AddItemSeparationUseCase {
   static const _uuid = Uuid();
 
   AddItemSeparationUseCase({
+    this.guardItems,
     this.shortageGuard,
     required BasicRepository<SeparateItemModel> separateItemRepository,
     required BasicRepository<SeparationItemModel> separationItemRepository,
@@ -95,10 +98,18 @@ class AddItemSeparationUseCase {
         _recordOperationEnd(operationId, started, false);
         return failure(AddItemSeparationFailure.invalidParams('Empresa da sessão divergente.'));
       }
-      final result = await _writeScan(params);
+      final result = await editCartItems(
+        guardItems,
+        params.codEmpresa,
+        params.codSepararEstoque,
+        () => _writeScan(params),
+      );
       final success = result.isSuccess();
       _recordOperationEnd(operationId, started, success);
       return result;
+    } on AppFailure catch (e) {
+      _recordOperationEnd(operationId, started, false);
+      return failure(e);
     } on DataError catch (e) {
       _recordOperationEnd(operationId, started, false);
       return failure(AppFailure.fromCaught(e));

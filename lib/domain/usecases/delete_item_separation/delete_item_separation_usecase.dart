@@ -1,3 +1,4 @@
+import 'package:data7_expedicao/domain/services/cart_registration.dart';
 import 'package:data7_expedicao/core/utils/app_logger.dart';
 import 'package:data7_expedicao/domain/services/stock_shortage_pending_guard.dart';
 import 'package:data7_expedicao/domain/models/situation/expedition_item_situation_model.dart';
@@ -14,6 +15,7 @@ import 'package:data7_expedicao/domain/repositories/basic_repository.dart';
 import 'package:data7_expedicao/domain/services/i_user_session_service.dart';
 
 class DeleteItemSeparationUseCase {
+  final GuardCartItems? guardItems;
   final StockShortagePendingGuard? shortageGuard;
   static const String _deleteFailedCode = 'DELETE_FAILED';
   static const String _balanceFailedCode = 'BALANCE_READ_FAILED';
@@ -24,6 +26,7 @@ class DeleteItemSeparationUseCase {
   final IUserSessionService _userSessionService;
 
   DeleteItemSeparationUseCase({
+    this.guardItems,
     this.shortageGuard,
     required BasicRepository<SeparateItemModel> separateItemRepository,
     required BasicRepository<SeparationItemModel> separationItemRepository,
@@ -65,7 +68,14 @@ class DeleteItemSeparationUseCase {
         return failure(BusinessFailure.invalidState('Separação não está em situação de separando'));
       }
 
-      return await _deleteScan(separationItem, separateItem);
+      return await editCartItems(
+        guardItems,
+        params.codEmpresa,
+        params.codSepararEstoque,
+        () => _deleteScan(separationItem, separateItem),
+      );
+    } on AppFailure catch (e) {
+      return failure(e);
     } on DataError catch (e) {
       return failure(AppFailure.fromCaught(e));
     } on Exception catch (e) {

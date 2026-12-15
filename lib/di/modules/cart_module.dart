@@ -57,6 +57,7 @@ void registerCartModule(GetIt locator) {
   );
   locator.registerLazySingleton<CancelCartUseCase>(
     () => CancelCartUseCase(
+      guardItems: locator<PendingCartStore>().editItems,
       stages: locator<BasicConsultationRepository<ExpeditionCartRouteInternshipConsultationModel>>(),
       scans: locator<BasicRepository<SeparationItemModel>>(),
       lines: locator<BasicRepository<SeparateItemModel>>(),

@@ -6,6 +6,7 @@ class ActiveSeparations {
   final _sources = <Object, ActiveDocuments>{};
 
   void watch(Object owner, ActiveDocuments documents) => _sources[owner] = documents;
+  void clear() => _sources.clear();
   void remove(Object owner) => _sources.remove(owner);
 
   List<SeparateConsultationModel> snapshot() {

@@ -1,3 +1,4 @@
+import 'package:data7_expedicao/data/datasources/pending_cart_store.dart';
 import 'package:data7_expedicao/domain/services/stock_shortage_pending_guard.dart';
 import 'package:uuid/uuid.dart';
 import 'package:data7_expedicao/core/network/socket_config.dart';
@@ -44,6 +45,7 @@ void registerPickingModule(GetIt locator) {
   locator.registerLazySingleton<IStockShortagePendingStore>(() => StockShortagePendingStore());
   locator.registerLazySingleton<StockShortageUseCase>(
     () => StockShortageUseCase(
+      guardItems: locator<PendingCartStore>().editItems,
       repository: locator<IStockShortageRepository>(),
       store: locator<IStockShortagePendingStore>(),
       newOperation: const Uuid().v4,
@@ -72,6 +74,7 @@ void registerPickingModule(GetIt locator) {
 
   locator.registerLazySingleton<AddItemSeparationUseCase>(
     () => AddItemSeparationUseCase(
+      guardItems: locator<PendingCartStore>().editItems,
       shortageGuard: locator<StockShortagePendingGuard>(),
       separateItemRepository: locator<BasicRepository<SeparateItemModel>>(),
       separationItemRepository: locator<BasicRepository<SeparationItemModel>>(),
@@ -82,6 +85,7 @@ void registerPickingModule(GetIt locator) {
 
   locator.registerLazySingleton<DeleteItemSeparationUseCase>(
     () => DeleteItemSeparationUseCase(
+      guardItems: locator<PendingCartStore>().editItems,
       shortageGuard: locator<StockShortagePendingGuard>(),
       separateItemRepository: locator<BasicRepository<SeparateItemModel>>(),
       separationItemRepository: locator<BasicRepository<SeparationItemModel>>(),

@@ -29,6 +29,7 @@ class CancelCartUseCase {
   final BasicRepository<SeparateItemModel> lines;
   final IUserSessionService users;
   final IStockShortageRepository shortages;
+  final GuardCartItems? guardItems;
   final CheckPendingCart? checkPending;
   final ICartCancellationRepository repository;
   final StockShortagePendingGuard guard;
@@ -41,6 +42,7 @@ class CancelCartUseCase {
     required this.lines,
     required this.users,
     required this.shortages,
+    this.guardItems,
     this.checkPending,
     required this.repository,
     required this.guard,
@@ -258,7 +260,12 @@ class CancelCartUseCase {
       throw const StockShortageFailure('Operador alterado. Confirme novamente.');
     }
     if (request.individual) {
-      await repository.deleteMark(request.marks.single);
+      await editCartItems(
+        guardItems,
+        request.stage.codEmpresa,
+        request.stage.codOrigem,
+        () => repository.deleteMark(request.marks.single),
+      );
     } else {
       await repository.cancelCart(request);
     }

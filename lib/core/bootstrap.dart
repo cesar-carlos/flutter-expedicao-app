@@ -1,3 +1,5 @@
+import 'package:data7_expedicao/data/services/document_finalization_events.dart';
+import 'package:data7_expedicao/data/services/user_session_service.dart';
 import 'package:flutter_dotenv/flutter_dotenv.dart';
 import 'package:logging/logging.dart';
 
@@ -104,6 +106,11 @@ Future<BootstrapResult> bootstrap() async {
       socketViewModel.initialize();
     } catch (e, s) {
       AppLogger.warning('SocketViewModel.initialize falhou', tag: 'Bootstrap', error: e, stackTrace: s);
+    }
+    try {
+      await locator<UserSessionService>().monitorOperator(locator<DocumentFinalizationEvents>().setOperator);
+    } catch (e, s) {
+      AppLogger.warning('Falha ao iniciar recuperação de carrinhos', tag: 'Bootstrap', error: e, stackTrace: s);
     }
     try {
       servidorEmergenciaViewModel.initialize();

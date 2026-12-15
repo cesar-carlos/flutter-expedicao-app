@@ -1,3 +1,4 @@
+import 'package:data7_expedicao/domain/models/expedition_cart_route_internship_consultation_model.dart';
 import 'package:data7_expedicao/domain/models/expedition_origem_model.dart';
 import 'package:data7_expedicao/domain/models/i_cart_stage.dart';
 import 'package:data7_expedicao/domain/models/pagination/query_builder.dart';
@@ -22,6 +23,68 @@ abstract final class CartStageHistory {
       );
       final stage = _latest(rows, company, cart);
       if (stage != null && matches(stage)) return stage;
+    }
+    return null;
+  }
+
+  // Exclusivo da reconciliação. Antes do envio, latest continua obrigatório.
+  static Future<
+    ({ExpeditionCartRouteInternshipConsultationModel original, ExpeditionCartRouteInternshipConsultationModel latest})?
+  >
+  recover({
+    required int company,
+    required int cart,
+    required Future<List<ExpeditionCartRouteInternshipConsultationModel>> Function(QueryBuilder) load,
+    required bool Function(ExpeditionCartRouteInternshipConsultationModel) matches,
+  }) async {
+    for (var attempt = 0; attempt < 2; attempt++) {
+      final rows = await load(
+        QueryBuilder()
+          ..equals('CodEmpresa', company)
+          ..equals('CodCarrinho', cart)
+          ..allRows(orderField: 'CodCarrinhoPercurso', thenBy: ['Item']),
+      );
+      final last = _latest(rows, company, cart);
+      final originals = rows.where(matches);
+      if (last == null || originals.length != 1) continue;
+      final original = originals.single;
+      if (rows.any(
+        (row) =>
+            !identical(row, original) &&
+            _day(row.dataInicio) == _day(original.dataInicio) &&
+            row.horaInicio.trim() == original.horaInicio.trim(),
+      )) {
+        continue;
+      }
+      if (identical(original, last)) return (original: original, latest: last);
+      final end = original.dataFinalizacao;
+      final time = original.horaFinalizacao?.trim();
+      if (end == null ||
+          time == null ||
+          !_clock.hasMatch(time) ||
+          !const {ExpeditionSituation.separado, ExpeditionSituation.cancelada}.contains(original.situacao)) {
+        continue;
+      }
+      DateTime stamp(DateTime date, String clock) {
+        final parts = clock.trim().split(':').map(int.parse).toList();
+        return DateTime.utc(date.year, date.month, date.day, parts[0], parts[1], parts[2]);
+      }
+
+      final start = stamp(original.dataInicio, original.horaInicio);
+      final finish = stamp(end, time);
+      if (finish.compareTo(start) < 0) continue;
+      final later = <DateTime>{};
+      var valid = true;
+      for (final row in rows) {
+        if (identical(row, original)) continue;
+        final when = stamp(row.dataInicio, row.horaInicio);
+        if (when.compareTo(start) < 0) continue;
+        if (when.compareTo(finish) <= 0 || !later.add(when)) {
+          valid = false;
+          break;
+        }
+      }
+      if (valid && later.isNotEmpty) return (original: original, latest: last);
     }
     return null;
   }

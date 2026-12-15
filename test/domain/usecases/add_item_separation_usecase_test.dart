@@ -1,3 +1,4 @@
+import 'package:data7_expedicao/core/results/index.dart';
 import 'dart:async';
 import 'package:data7_expedicao/core/errors/app_error.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -204,6 +205,19 @@ void main() {
         expect(line.writes, 0);
       });
     }
+    test('pendência de carrinho impede bipagem', () async {
+      final scans = _TrackingSeparationRepo();
+      final line = ServerBalanceRepository([separateAvailable()], 8);
+      final useCase = AddItemSeparationUseCase(
+        guardItems: <T>(company, document, edit) async => throw DataFailure(code: 'CART_PENDING', message: 'Pendente'),
+        separateItemRepository: line,
+        separationItemRepository: scans,
+        userSessionService: FakeUserSessionService(),
+      );
+      final result = await useCase(baseParams(), userSystem: user());
+      expect(result.exceptionOrNull(), isA<DataFailure>().having((e) => e.code, 'code', 'CART_PENDING'));
+      expect(scans._rows, isEmpty);
+    });
     test('relê o saldo sem update, compensação ou reenvio', () async {
       final scans = _TrackingSeparationRepo();
       final line = ServerBalanceRepository([separateAvailable()], 8);

@@ -20,6 +20,7 @@ class CartCancellationEvents {
   final BasicConsultationRepository<ExpeditionCartRouteInternshipConsultationModel> stages;
   final BasicConsultationRepository<SeparateConsultationModel> documents;
   final _seen = <String>{};
+  int? _identity;
   final _listeners = <String, ({bool cart, EventCallback callback})>{};
   final DocumentFinalizationEvents? finalizations;
   CartCancellationEvents(this.events, this.stages, this.documents, {this.finalizations});
@@ -84,6 +85,12 @@ class CartCancellationEvents {
     bool bulk = false,
     bool conference = false,
   }) async {
+    if (finalizations?.acceptsEvents == false) return;
+    final generation = finalizations?.generation;
+    if (_identity != finalizations?.identity) {
+      _identity = finalizations?.identity;
+      _seen.clear();
+    }
     final rows = event.data?['Mutation'];
     final response = event.data?['ResponseIn'];
     if (rows is! List || rows.length != 1 || rows.single is! Map || response is! String || response.trim().isEmpty) {
@@ -166,7 +173,7 @@ class CartCancellationEvents {
             }),
         if (reconcile)
           monitor.afterCart(company, document, route).then((valid) {
-            if (!valid) _seen.remove(key);
+            if (!valid && generation == monitor.generation) _seen.remove(key);
           }),
         if (!conference && !reconcile)
           documents
@@ -184,7 +191,7 @@ class CartCancellationEvents {
               }),
       ]);
     } catch (error, stack) {
-      _seen.remove(key);
+      if (generation == finalizations?.generation) _seen.remove(key);
       AppLogger.warning(
         'Falha ao reler alteração remota do carrinho',
         tag: 'CartCancellationEvents',
@@ -194,8 +201,10 @@ class CartCancellationEvents {
     } finally {
       final stageData = freshStage;
       final documentData = freshDocument;
-      if (stageData != null) _dispatch(true, stageData, event.session, document: documentData);
-      if (documentData != null) _dispatch(false, documentData, event.session);
+      if (generation == finalizations?.generation) {
+        if (stageData != null) _dispatch(true, stageData, event.session, document: documentData);
+        if (documentData != null) _dispatch(false, documentData, event.session);
+      }
     }
   }
 
