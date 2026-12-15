@@ -93,6 +93,36 @@ A geração de conferência pelo banco ao finalizar uma separação não emite
 `conferir.consulta.listen` periódico. Atualize a lista com uma consulta
 explícita, sem repetir a inclusão.
 
+### F12 do documento de conferência em outro coletor
+
+O móvel acompanha o F12 pelas telas de separação. Não envia
+`conferencia.finalizar` nem usa `conferir.update` ou
+`carrinho.percurso.update` para fechar a conferência.
+
+O primeiro commit emite `conferencia.finalizar.listen` com a sessão
+do socket de origem, `ResponseIn` e um único objeto em `Mutation`.
+O objeto contém exatamente `CodEmpresa`, `CodConferir`,
+`CodSepararEstoque`, `CodCarrinhoPercurso` e `CodUsuario` inteiros
+positivos, `Operacao` UUID v4 e `Situacao=CONFERIDO`. O coletor
+deduplica os avisos por empresa e operação.
+
+Antes de atualizar a tela, o coletor consulta `conferir.consulta` e
+`carrinho.percurso.select` por empresa e código de cada registro.
+Exige um resultado de cada, ambos `CONFERIDO`, com origem `SE`,
+`CodOrigem=CodSepararEstoque` e o mesmo percurso do recibo. Relê
+`separar.consulta` pela chave da separação. A lista recebe a situação
+real da separação e o detalhe correspondente recarrega itens e carrinhos.
+O aviso de documento não contém uma mudança de estágio.
+
+Ao reconectar ou reativar a escuta, o móvel revalida em sequência
+até 16 contextos recentes mantidos em memória para o usuário.
+Nessa recuperação também aceita ambos abertos (`EM CONFERENCIA` ou
+`EM ANDAMENTO`) com percurso sem data ou hora de finalização. Descarta
+respostas da conexão anterior. Se faltar um registro ou houver estados
+incompatíveis, registra a falha e permite nova leitura em outro aviso,
+sem repetir a mutação. A recuperação não reconstrói avisos nunca
+recebidos nem persiste após encerrar o aplicativo.
+
 ### F10 e cancelamento de conferência em outro coletor
 
 O app móvel ainda não executa o F10, o F12 ou o cancelamento de

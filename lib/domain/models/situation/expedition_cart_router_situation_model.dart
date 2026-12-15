@@ -4,6 +4,7 @@ enum ExpeditionCartRouterSituation {
   cancelada('CANCELADA', 'Cancelada'),
   conferido('CONFERIDO', 'Conferido'),
   emConferencia('EM CONFERENCIA', 'Em Conferência'),
+  emAndamento('EM ANDAMENTO', 'Em andamento'),
   emEntrega('EM ENTREGA', 'Em Entrega'),
   entregue('ENTREGUE', 'Entregue'),
   emSeparacao('EM SEPARACAO', 'Em Separação'),

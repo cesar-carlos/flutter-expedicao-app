@@ -663,8 +663,13 @@ class SeparationItemsViewModel extends ChangeNotifier {
     try {
       if (event.data is Map<String, dynamic>) {
         final dataMap = event.data as Map<String, dynamic>;
-        if (_eventAffectsCurrentVisibleCarts(dataMap)) {
-          final document = dataMap['Separation'];
+        final document = dataMap['Separation'];
+        final conferenceRefresh =
+            dataMap['ConferenceRoute'] is int &&
+            document is Map<String, dynamic> &&
+            document['CodEmpresa'] == _separation?.codEmpresa &&
+            document['CodSepararEstoque'] == _separation?.codSepararEstoque;
+        if (conferenceRefresh || _eventAffectsCurrentVisibleCarts(dataMap)) {
           if (document is Map<String, dynamic> &&
               document['CodEmpresa'] == _separation?.codEmpresa &&
               document['CodSepararEstoque'] == _separation?.codSepararEstoque) {

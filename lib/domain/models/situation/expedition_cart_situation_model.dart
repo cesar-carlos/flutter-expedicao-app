@@ -3,6 +3,7 @@ enum ExpeditionCartSituation {
   emSeparacao('EM SEPARACAO', 'Em Separação'),
   separado('SEPARADO', 'Separado'),
   emConferencia('EM CONFERENCIA', 'Em Conferência'),
+  emAndamento('EM ANDAMENTO', 'Em andamento'),
   conferindo('CONFERIDO', 'Conferido'),
   emEntrega('EM ENTREGA', 'Em Entrega'),
   emPausa('EM PAUSA', 'Em Pausa'),

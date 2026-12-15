@@ -1,5 +1,6 @@
 import 'dart:async';
 import 'package:data7_expedicao/core/utils/app_logger.dart';
+import 'package:data7_expedicao/data/services/conference_finalization_events.dart';
 import 'package:data7_expedicao/domain/models/event_model/basic_event_model.dart';
 import 'package:data7_expedicao/domain/models/event_model/event_listener_model.dart';
 import 'package:data7_expedicao/domain/models/expedition_cart_route_internship_consultation_model.dart';
@@ -20,10 +21,16 @@ class CartCancellationEvents {
   final BasicConsultationRepository<SeparateConsultationModel> documents;
   final _seen = <String>{};
   final _listeners = <String, ({bool cart, EventCallback callback})>{};
-  CartCancellationEvents(this.events, this.stages, this.documents);
+  final ConferenceFinalizationEvents? finalizations;
+  CartCancellationEvents(this.events, this.stages, this.documents, {this.finalizations});
 
   void add(EventListenerModel listener, {required bool cart}) {
     if (_listeners.isEmpty) {
+      finalizations?.start((document, route, session) {
+        final row = document.toJson();
+        _dispatch(false, row, session);
+        _dispatch(true, null, session, document: row, conferenceRoute: route);
+      });
       for (final (action, status) in [
         ('salvar', ExpeditionSituation.conferido),
         ('cancelar', ExpeditionSituation.cancelada),
@@ -59,6 +66,7 @@ class CartCancellationEvents {
 
   void remove(String id) {
     if (_listeners.remove(id) != null && _listeners.isEmpty) {
+      finalizations?.stop();
       events.unsubscribe('$_id-abrir');
       events.unsubscribe('$_id-reabrir');
       events.unsubscribe('$_id-separarTudo');
@@ -180,12 +188,19 @@ class CartCancellationEvents {
     }
   }
 
-  void _dispatch(bool cart, Map<String, dynamic> row, String? session, {Map<String, dynamic>? document}) {
+  void _dispatch(
+    bool cart,
+    Map<String, dynamic>? row,
+    String? session, {
+    Map<String, dynamic>? document,
+    int? conferenceRoute,
+  }) {
     final update = BasicEventModel.create(
       session: session,
       eventType: Event.update,
       data: {
-        'Mutation': [row],
+        'Mutation': [?row],
+        'ConferenceRoute': ?conferenceRoute,
         'Separation': ?document,
       },
     );

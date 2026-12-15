@@ -1,4 +1,9 @@
 import 'package:flutter_test/flutter_test.dart';
+import 'package:data7_expedicao/data/services/conference_finalization_events.dart';
+import 'package:data7_expedicao/domain/models/expedition_cart_route_model.dart';
+import 'package:data7_expedicao/domain/models/expedition_check_consultation_model.dart';
+import 'package:data7_expedicao/domain/repositories/basic_repository.dart';
+import 'package:data7_expedicao/domain/services/i_socket_connection_port.dart';
 import 'package:data7_expedicao/data/services/cart_cancellation_events.dart';
 import 'package:data7_expedicao/domain/models/event_model/basic_event_model.dart';
 import 'package:data7_expedicao/domain/models/event_model/event_listener_model.dart';
@@ -7,6 +12,32 @@ import 'package:data7_expedicao/domain/models/pagination/query_builder.dart';
 import 'package:data7_expedicao/domain/models/separate_consultation_model.dart';
 import 'package:data7_expedicao/domain/repositories/basic_consultation_repository.dart';
 import 'package:data7_expedicao/domain/services/event_service.dart';
+
+class _Socket extends Fake implements ISocketConnectionPort {
+  @override
+  String? userId = 'operador';
+  @override
+  bool isConnected = true;
+  void Function()? callback;
+  @override
+  void addListener(void Function() listener) => callback = listener;
+  @override
+  void removeListener(void Function() listener) => callback = null;
+  void connectState(bool connected) {
+    isConnected = connected;
+    callback?.call();
+  }
+}
+
+class _Routes extends Fake implements BasicRepository<ExpeditionCartRouteModel> {
+  late ExpeditionCartRouteModel row;
+  QueryBuilder? query;
+  @override
+  Future<List<ExpeditionCartRouteModel>> select(QueryBuilder queryBuilder) async {
+    query = queryBuilder;
+    return [row];
+  }
+}
 
 class _Events extends Fake implements EventService {
   final listeners = <String, EventListenerModel>{};
@@ -161,6 +192,131 @@ void _conferenceTests({required bool cancellation}) {
 }
 
 void main() {
+  group('F12 remoto de conferência', () {
+    const channel = 'conferencia.finalizar.listen';
+    const receipt = {
+      'CodEmpresa': 1,
+      'CodConferir': 20,
+      'CodSepararEstoque': 12,
+      'CodCarrinhoPercurso': 6,
+      'CodUsuario': 7,
+      'Operacao': '1b37ae03-588c-4e79-be98-7de14217b8a5',
+      'Situacao': 'CONFERIDO',
+    };
+    const context = {
+      ...receipt,
+      'Origem': 'SE',
+      'CodOrigem': 12,
+      'DataInicio': '2026-12-12',
+      'DataLancamento': '2026-12-12',
+    };
+    late _Events events;
+    late _Socket socket;
+    late _Routes routes;
+    late _Query<ExpeditionCheckConsultationModel> checks;
+    late _Query<SeparateConsultationModel> documents;
+    late CartCancellationEvents service;
+    late List<BasicEventModel> list, detail;
+    void subscribe() {
+      service.add(EventListenerModel(id: 'list', event: Event.update, callback: list.add), cart: false);
+      service.add(EventListenerModel(id: 'detail', event: Event.update, callback: detail.add), cart: true);
+    }
+
+    setUp(() {
+      events = _Events();
+      socket = _Socket();
+      routes = _Routes()..row = ExpeditionCartRouteModel.fromJson(context);
+      checks = _Query(ExpeditionCheckConsultationModel.fromJson(context));
+      documents = _Query(
+        SeparateConsultationModel.fromJson({...receipt, 'DataEmissao': '2026-12-12', 'Situacao': 'SEPARADO'}),
+      );
+      service = CartCancellationEvents(
+        events,
+        _Query(ExpeditionCartRouteInternshipConsultationModel.fromJson({})),
+        documents,
+        finalizations: ConferenceFinalizationEvents(events, socket, checks, routes, documents),
+      );
+      list = [];
+      detail = [];
+      subscribe();
+    });
+    void emit([Map<String, Object> changes = const {}]) {
+      events.listeners[channel]!.callback(
+        BasicEventModel.create(
+          session: 'desktop',
+          data: {
+            'ResponseIn': 'r1',
+            'Mutation': [
+              {...receipt, ...changes},
+            ],
+          },
+        ),
+      );
+    }
+
+    test('consulta o par exato uma vez e preserva a situação da separação sem inventar estágio', () async {
+      emit();
+      emit();
+      await Future<void>.delayed(Duration.zero);
+      expect(checks.reads, 1);
+      expect({for (final p in checks.lastQuery!.params) p.key: p.value}, {'CodEmpresa': 1, 'CodConferir': 20});
+      expect({for (final p in routes.query!.params) p.key: p.value}, {'CodEmpresa': 1, 'CodCarrinhoPercurso': 6});
+      expect({for (final p in documents.lastQuery!.params) p.key: p.value}, {'CodEmpresa': 1, 'CodSepararEstoque': 12});
+      expect(list.single.data!['Mutation'], [documents.row.toJson()]);
+      expect(detail.single.data, {'ConferenceRoute': 6, 'Separation': documents.row.toJson(), 'Mutation': []});
+    });
+    test('rejeita recibos inválidos antes de consultar', () async {
+      emit({'CodUsuario': 0});
+      emit({'CodSepararEstoque': '12'});
+      emit({'Operacao': 'abc'});
+      emit({'Situacao': 'EM CONFERENCIA'});
+      emit({'Itens': []});
+      expect(checks.reads, 0);
+    });
+    test('não publica par parcial ou vínculo errado e permite novo aviso após falha', () async {
+      for (final changes in [
+        {'Situacao': 'EM CONFERENCIA'},
+        {'Origem': 'CO'},
+        {'CodOrigem': 20},
+        {'CodCarrinhoPercurso': 7},
+      ]) {
+        routes.row = ExpeditionCartRouteModel.fromJson({...context, ...changes});
+        emit();
+        await Future<void>.delayed(Duration.zero);
+      }
+      expect(documents.reads, 0);
+      routes.row = ExpeditionCartRouteModel.fromJson(context);
+      checks.row = checks.row.copyWith(codCarrinhoPercurso: 9);
+      emit();
+      await Future<void>.delayed(Duration.zero);
+      expect(list, isEmpty);
+      checks.row = checks.row.copyWith(codCarrinhoPercurso: 6);
+      emit();
+      await Future<void>.delayed(Duration.zero);
+      expect(list, hasLength(1));
+    });
+    test('descarta leitura interrompida e revalida ambos abertos na reconexão e ao voltar', () async {
+      emit();
+      socket.connectState(false);
+      await Future<void>.delayed(Duration.zero);
+      expect(list, isEmpty);
+      checks.row = ExpeditionCheckConsultationModel.fromJson({...context, 'Situacao': 'EM ANDAMENTO'});
+      routes.row = ExpeditionCartRouteModel.fromJson({...context, 'Situacao': 'EM CONFERENCIA'});
+      socket.connectState(true);
+      await Future<void>.delayed(Duration.zero);
+      expect(list, hasLength(1));
+      service.remove('list');
+      service.remove('detail');
+      expect(socket.callback, isNull);
+      expect(events.listeners, isEmpty);
+      routes.row = ExpeditionCartRouteModel.fromJson(context);
+      subscribe();
+      await Future<void>.delayed(Duration.zero);
+      expect(checks.reads, 3);
+      expect(list, hasLength(1));
+      expect(detail, hasLength(1));
+    });
+  });
   _conferenceTests(cancellation: false);
   _conferenceTests(cancellation: true);
   for (final (action, status) in [

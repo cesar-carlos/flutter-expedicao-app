@@ -432,6 +432,28 @@ void main() {
       expect(viewModel.carts, hasLength(1));
     });
 
+    test('F12 de conferência relê o detalhe somente para a empresa e separação correspondentes', () async {
+      final separation = buildSeparation();
+      await viewModel.loadSeparationItems(separation);
+      viewModel.startCartEventMonitoring();
+      void notify(Map<String, dynamic> document) {
+        eventRepository.emit(
+          BasicEventModel.create(
+            eventType: Event.update,
+            data: {'ConferenceRoute': 6, 'Mutation': [], 'Separation': document},
+          ),
+        );
+      }
+
+      notify({...separation.toJson(), 'CodEmpresa': separation.codEmpresa + 1});
+      notify({...separation.toJson(), 'CodSepararEstoque': separation.codSepararEstoque + 1});
+      await Future<void>.delayed(Duration.zero);
+      expect(itemRepository.selectCallCount, 1);
+      notify(separation.toJson());
+      await Future<void>.delayed(Duration.zero);
+      expect(itemRepository.selectCallCount, 2);
+    });
+
     test('cart event ignores unrelated carts from another separation', () async {
       final separation = buildSeparation();
       final item = buildItem();

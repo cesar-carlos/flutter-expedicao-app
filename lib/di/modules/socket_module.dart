@@ -1,4 +1,8 @@
 import 'package:data7_expedicao/data/services/cart_cancellation_events.dart';
+import 'package:data7_expedicao/data/services/conference_finalization_events.dart';
+import 'package:data7_expedicao/domain/models/expedition_cart_route_model.dart';
+import 'package:data7_expedicao/domain/models/expedition_check_consultation_model.dart';
+import 'package:data7_expedicao/domain/repositories/basic_repository.dart';
 import 'package:data7_expedicao/domain/repositories/basic_consultation_repository.dart';
 import 'package:get_it/get_it.dart';
 
@@ -42,6 +46,13 @@ void registerSocketModule(GetIt locator) {
       locator<EventService>(),
       locator<BasicConsultationRepository<ExpeditionCartRouteInternshipConsultationModel>>(),
       locator<BasicConsultationRepository<SeparateConsultationModel>>(),
+      finalizations: ConferenceFinalizationEvents(
+        locator<EventService>(),
+        locator<ISocketConnectionPort>(),
+        locator<BasicConsultationRepository<ExpeditionCheckConsultationModel>>(),
+        locator<BasicRepository<ExpeditionCartRouteModel>>(),
+        locator<BasicConsultationRepository<SeparateConsultationModel>>(),
+      ),
     ),
   );
   locator.registerLazySingleton<EventGenericRepositoryImpl<SeparateConsultationModel>>(
