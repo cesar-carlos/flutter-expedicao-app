@@ -1,5 +1,7 @@
+import 'package:data7_expedicao/domain/models/separation_finalization.dart';
+import 'package:data7_expedicao/domain/repositories/i_separation_finalization_repository.dart';
 import 'package:flutter_test/flutter_test.dart';
-import 'package:data7_expedicao/data/services/conference_finalization_events.dart';
+import 'package:data7_expedicao/data/services/document_finalization_events.dart';
 import 'package:data7_expedicao/domain/models/expedition_cart_route_model.dart';
 import 'package:data7_expedicao/domain/models/expedition_check_consultation_model.dart';
 import 'package:data7_expedicao/domain/repositories/basic_repository.dart';
@@ -191,8 +193,19 @@ void _conferenceTests({required bool cancellation}) {
   });
 }
 
+class _Receipts extends Fake implements ISeparationFinalizationRepository {
+  SeparationFinalization? row;
+  int reads = 0;
+  @override
+  Future<SeparationFinalization?> receipt(int company, int document) async {
+    reads++;
+    return row;
+  }
+}
+
 void main() {
   group('F12 remoto de conferência', () {
+    late _Receipts receipts;
     const channel = 'conferencia.finalizar.listen';
     const receipt = {
       'CodEmpresa': 1,
@@ -228,13 +241,18 @@ void main() {
       routes = _Routes()..row = ExpeditionCartRouteModel.fromJson(context);
       checks = _Query(ExpeditionCheckConsultationModel.fromJson(context));
       documents = _Query(
-        SeparateConsultationModel.fromJson({...receipt, 'DataEmissao': '2026-12-12', 'Situacao': 'SEPARADO'}),
+        SeparateConsultationModel.fromJson({
+          ...receipt,
+          'Origem': 'OB',
+          'DataEmissao': '2026-12-12',
+          'Situacao': 'SEPARADO',
+        }),
       );
       service = CartCancellationEvents(
         events,
         _Query(ExpeditionCartRouteInternshipConsultationModel.fromJson({})),
         documents,
-        finalizations: ConferenceFinalizationEvents(events, socket, checks, routes, documents),
+        finalizations: DocumentFinalizationEvents(events, socket, checks, routes, documents, receipts = _Receipts()),
       );
       list = [];
       detail = [];
@@ -254,6 +272,89 @@ void main() {
       );
     }
 
+    void emitSe(Map<String, Object> row) {
+      events.listeners['separacao.finalizar.listen']!.callback(
+        BasicEventModel.create(
+          session: 'desktop',
+          data: {
+            'ResponseIn': 'r',
+            'Mutation': [row],
+          },
+        ),
+      );
+    }
+
+    for (final status in SeparationFinalization.statuses) {
+      test('SE $status valida recibo, ignora repetição e relê na reconexão', () async {
+        final row = {...receipt, 'Situacao': status}..remove('CodConferir');
+        receipts.row = SeparationFinalization.parse(row);
+        routes.row = ExpeditionCartRouteModel.fromJson({...context, 'Situacao': status});
+        documents.row = SeparateConsultationModel.fromJson({...row, 'Origem': 'OB', 'DataEmissao': '2026-12-12'});
+        emitSe(row);
+        emitSe(row);
+        await Future<void>.delayed(Duration.zero);
+        expect(receipts.reads, 1);
+        expect(checks.reads, 0);
+        expect(list.single.data!['Mutation'], [documents.row.toJson()]);
+        expect(detail.single.data!['FinalizationRoute'], 6);
+        socket.connectState(false);
+        if (status != 'PENDENCIA ESTOQUE') routes.row = ExpeditionCartRouteModel.fromJson(context);
+        socket.connectState(true);
+        await Future<void>.delayed(Duration.zero);
+        expect(list, hasLength(2));
+      });
+    }
+    for (final (origin, status, path, valid) in [
+      ('OB', 'SEPARADO PARCIAL', 'EM PAUSA', true),
+      ('CP', 'SEPARADO', 'SEPARADO', true),
+      ('CP', 'SEPARADO', 'CONFERIDO', false),
+      ('OB', 'PENDENCIA ESTOQUE', 'EM CONFERENCIA', false),
+      ('CP', 'PENDENCIA ESTOQUE', 'FINALIZADA', false),
+      ('SE', 'SEPARADO', 'SEPARADO', false),
+    ]) {
+      test('reconcilia $origin $status com percurso $path', () async {
+        final row = {...receipt, 'Situacao': status}..remove('CodConferir');
+        receipts.row = SeparationFinalization.parse(row);
+        routes.row = ExpeditionCartRouteModel.fromJson({
+          ...context,
+          'Situacao': path,
+          'DataFinalizacao': '2026-12-12',
+          'HoraFinalizacao': '12:00:00',
+        });
+        documents.row = SeparateConsultationModel.fromJson({...row, 'Origem': origin, 'DataEmissao': '2026-12-12'});
+        emitSe(row);
+        await Future<void>.delayed(Duration.zero);
+        expect(list.length, valid ? 1 : 0);
+        expect(detail.length, valid ? 1 : 0);
+      });
+    }
+    test('aviso atrasado durante uma leitura válida não descarta a confirmação atual', () async {
+      final row = {...receipt, 'Situacao': 'SEPARADO'}..remove('CodConferir');
+      receipts.row = SeparationFinalization.parse(row);
+      emitSe(row);
+      emitSe({...row, 'Operacao': '1b37ae03-588c-4e79-be98-7de14217b8a6'});
+      await Future<void>.delayed(Duration.zero);
+      expect(list, hasLength(1));
+      expect(detail, hasLength(1));
+    });
+    test('SE ignora evento antigo, incompleto, sem recibo ou de percurso divergente', () async {
+      final row = {...receipt, 'Situacao': 'SEPARADO'}..remove('CodConferir');
+      emitSe({...row, 'CodUsuario': 0});
+      emitSe({...row, 'Extra': 1});
+      expect(receipts.reads, 0);
+      emitSe(row);
+      await Future<void>.delayed(Duration.zero);
+      receipts.row = SeparationFinalization.parse({...row, 'CodUsuario': 99});
+      emitSe(row);
+      await Future<void>.delayed(Duration.zero);
+      receipts.row = SeparationFinalization.parse(row);
+      routes.row = ExpeditionCartRouteModel.fromJson({...context, 'CodOrigem': 88});
+      emitSe(row);
+      await Future<void>.delayed(Duration.zero);
+      expect(receipts.reads, 3);
+      expect(list, isEmpty);
+      expect(detail, isEmpty);
+    });
     test('consulta o par exato uma vez e preserva a situação da separação sem inventar estágio', () async {
       emit();
       emit();
@@ -263,7 +364,7 @@ void main() {
       expect({for (final p in routes.query!.params) p.key: p.value}, {'CodEmpresa': 1, 'CodCarrinhoPercurso': 6});
       expect({for (final p in documents.lastQuery!.params) p.key: p.value}, {'CodEmpresa': 1, 'CodSepararEstoque': 12});
       expect(list.single.data!['Mutation'], [documents.row.toJson()]);
-      expect(detail.single.data, {'ConferenceRoute': 6, 'Separation': documents.row.toJson(), 'Mutation': []});
+      expect(detail.single.data, {'FinalizationRoute': 6, 'Separation': documents.row.toJson(), 'Mutation': []});
     });
     test('rejeita recibos inválidos antes de consultar', () async {
       emit({'CodUsuario': 0});

@@ -1,3 +1,6 @@
+import 'package:uuid/uuid.dart';
+import 'package:data7_expedicao/domain/models/separation_finalization.dart';
+import 'package:data7_expedicao/domain/repositories/i_separation_finalization_repository.dart';
 import 'package:data7_expedicao/core/results/index.dart';
 import 'package:data7_expedicao/domain/models/expedition_origem_model.dart';
 import 'package:data7_expedicao/domain/models/expedition_cart_route_model.dart';
@@ -20,7 +23,12 @@ class SaveSeparationUseCase {
   final BasicRepository<ExpeditionCartRouteModel> _cartRouteRepository;
   final BasicRepository<SeparateModel> _separateRepository;
 
+  final ISeparationFinalizationRepository finalizations;
+  final _busy = <(int, int)>{};
+  final _pending = <(int, int), SeparationCommand>{};
+
   SaveSeparationUseCase({
+    required this.finalizations,
     required BasicConsultationRepository<SeparateProgressConsultationModel> separateProgressRepository,
     required BasicRepository<ExpeditionCartRouteModel> cartRouteRepository,
     required BasicRepository<SeparateModel> separateRepository,
@@ -29,12 +37,20 @@ class SaveSeparationUseCase {
        _separateRepository = separateRepository;
 
   Future<Result<SaveSeparationSuccess>> call(SaveSeparationParams params) async {
+    final key = (params.codEmpresa, params.codSepararEstoque);
+    if (!_busy.add(key)) return failure(BusinessFailure.invalidState('Finalização já em andamento.'));
     try {
       if (!params.isValid) {
         final errors = params.validationErrors;
         return failure(ValidationFailure.fromErrors(errors));
       }
 
+      final session = finalizations.session;
+      if (session == null || session.isEmpty) {
+        return failure(DataFailure(message: 'Sem conexão para finalizar a separação.'));
+      }
+      final pending = _pending[key];
+      if (pending != null) return await _verify(params, pending, null);
       final separateModel = await _findSeparateModel(params);
       if (separateModel == null) {
         return failure(
@@ -52,6 +68,9 @@ class SaveSeparationUseCase {
         );
       }
 
+      if (!const {'OB', 'CP'}.contains(separateModel.origem.code)) {
+        return failure(BusinessFailure.invalidState('Origem inválida para finalizar a separação.'));
+      }
       final separateProgress = await _findSeparateProgress(params);
       if (separateProgress == null) {
         return failure(
@@ -75,7 +94,39 @@ class SaveSeparationUseCase {
         );
       }
 
-      return await _executeTransactionalOperation(separateModel, cartRoute);
+      if (cartRoute.codEmpresa != key.$1 ||
+          cartRoute.codOrigem != key.$2 ||
+          cartRoute.origem.code != 'SE' ||
+          cartRoute.codCarrinhoPercurso <= 0 ||
+          cartRoute.situacao != ExpeditionCartSituation.emSeparacao ||
+          cartRoute.dataFinalizacao != null ||
+          (cartRoute.horaFinalizacao?.trim().isNotEmpty ?? false)) {
+        return failure(BusinessFailure.invalidState('Percurso divergente ou encerrado.'));
+      }
+      final command = (
+        company: key.$1,
+        document: key.$2,
+        route: cartRoute.codCarrinhoPercurso,
+        user: params.codUsuario,
+        operation: const Uuid().v4(),
+      );
+      _pending[key] = command;
+      SeparationFinalization? receipt;
+      Object? error;
+      try {
+        receipt = await finalizations.finish(command, session);
+      } catch (e, stack) {
+        error = e;
+        AppLogger.warning(
+          'Finalização sem confirmação. Consultando o recibo.',
+          tag: 'SaveSeparationUseCase',
+          error: e,
+          stackTrace: stack,
+        );
+      }
+      return await _verify(params, command, receipt, error: error);
+    } on AppFailure catch (e) {
+      return failure(e);
     } on DataError catch (e) {
       return failure(AppFailure.fromCaught(e));
     } on Exception catch (e) {
@@ -83,6 +134,8 @@ class SaveSeparationUseCase {
     } catch (e) {
       // Bug L: catch generico para `Error`s (NullCheckOperator, etc.).
       return failure(UnknownFailure(message: 'Erro inesperado: $e'));
+    } finally {
+      _busy.remove(key);
     }
   }
 
@@ -93,7 +146,13 @@ class SaveSeparationUseCase {
         ..equals('CodSepararEstoque', params.codSepararEstoque);
 
       final separateModels = await _separateRepository.select(query);
-      return separateModels.isNotEmpty ? separateModels.first : null;
+      if (separateModels.isEmpty) return null;
+      if (separateModels.length != 1 ||
+          separateModels.single.codEmpresa != params.codEmpresa ||
+          separateModels.single.codSepararEstoque != params.codSepararEstoque) {
+        throw DataFailure(message: 'Identificação da separação divergente.');
+      }
+      return separateModels.single;
     } catch (e, stackTrace) {
       AppLogger.error('Erro ao buscar separação', tag: 'SaveSeparationUseCase', error: e, stackTrace: stackTrace);
       rethrow;
@@ -107,7 +166,13 @@ class SaveSeparationUseCase {
         ..equals('CodSepararEstoque', params.codSepararEstoque);
 
       final separateProgresses = await _separateProgressRepository.selectConsultation(query);
-      return separateProgresses.isNotEmpty ? separateProgresses.first : null;
+      if (separateProgresses.isEmpty) return null;
+      if (separateProgresses.length != 1 ||
+          separateProgresses.single.codEmpresa != params.codEmpresa ||
+          separateProgresses.single.codSepararEstoque != params.codSepararEstoque) {
+        throw DataFailure(message: 'Identificação da separação divergente.');
+      }
+      return separateProgresses.single;
     } catch (e, stackTrace) {
       AppLogger.error(
         'Erro ao buscar progresso de separação',
@@ -155,58 +220,46 @@ class SaveSeparationUseCase {
     }
   }
 
-  Future<Result<SaveSeparationSuccess>> _executeTransactionalOperation(
-    SeparateModel separateModel,
-    ExpeditionCartRouteModel cartRoute,
-  ) async {
-    try {
-      final updatedCartRoute = cartRoute.copyWith(situacao: ExpeditionCartSituation.separado);
-      final updatedCartRoutes = await _cartRouteRepository.update(updatedCartRoute);
-
-      if (updatedCartRoutes.isEmpty) {
-        return failure(DataFailure(message: 'Falha ao atualizar situação do carrinho percurso'));
-      }
-
-      final updatedSeparateModel = separateModel.copyWith(situacao: ExpeditionSituation.separado);
-      try {
-        final updatedSeparateModels = await _separateRepository.update(updatedSeparateModel);
-
-        if (updatedSeparateModels.isEmpty) {
-          // Bug K: rollback do cartRoute para o estado original se update
-          // da separacao falhar.
-          await _rollbackCartRoute(originalCartRoute: cartRoute);
-          return failure(DataFailure(message: 'Falha ao atualizar situação da separação'));
-        }
-
-        return success(
-          SaveSeparationSuccess.create(
-            updatedCartRoute: updatedCartRoutes.first,
-            message:
-                'Separação salva com sucesso. Carrinho percurso ${cartRoute.codCarrinhoPercurso} e separação ${separateModel.codSepararEstoque} atualizados para SEPARADO.',
-          ),
-        );
-      } catch (e) {
-        // Bug K: rollback se a segunda etapa lancar
-        await _rollbackCartRoute(originalCartRoute: cartRoute);
-        rethrow;
-      }
-    } catch (e) {
-      rethrow;
+  Future<Result<SaveSeparationSuccess>> _verify(
+    SaveSeparationParams params,
+    SeparationCommand command,
+    SeparationFinalization? received, {
+    Object? error,
+  }) async {
+    final key = (command.company, command.document);
+    final (doc, paths, receipt) = await (
+      _findSeparateModel(params),
+      _cartRouteRepository.select(
+        QueryBuilder()
+          ..equals('CodEmpresa', command.company)
+          ..equals('CodCarrinhoPercurso', command.route),
+      ),
+      received == null ? finalizations.receipt(command.company, command.document) : Future.value(received),
+    ).wait;
+    if (doc == null || paths.length != 1) {
+      return failure(DataFailure(message: 'Documento ou percurso ausente ou ambíguo. Recarregue a separação.'));
     }
-  }
-
-  /// Bug K: rollback best-effort — restaura o cartRoute para o estado
-  /// original se a atualização da separação falhar.
-  Future<void> _rollbackCartRoute({required ExpeditionCartRouteModel originalCartRoute}) async {
-    try {
-      await _cartRouteRepository.update(originalCartRoute);
-    } catch (e, stackTrace) {
-      AppLogger.warning(
-        'Falha no rollback do cartRoute durante saveSeparation — estado pode estar inconsistente',
-        tag: 'SaveSeparationUseCase',
-        error: e,
-        stackTrace: stackTrace,
-      );
+    final route = paths.single;
+    if (receipt != null &&
+        receipt.command == command &&
+        command.user == params.codUsuario &&
+        receipt.matches(doc.codEmpresa, doc.codSepararEstoque, doc.situacao.code, doc.origem.code, route)) {
+      _pending.remove(key);
+      return success(SaveSeparationSuccess.create(updatedCartRoute: route, message: doc.situacao.description));
     }
+    if (receipt == null &&
+        doc.situacao == ExpeditionSituation.separando &&
+        route.codEmpresa == command.company &&
+        route.codCarrinhoPercurso == command.route &&
+        route.origem.code == 'SE' &&
+        route.codOrigem == command.document &&
+        route.situacao == ExpeditionCartSituation.emSeparacao &&
+        route.dataFinalizacao == null &&
+        (route.horaFinalizacao?.trim().isEmpty ?? true)) {
+      _pending.remove(key);
+    }
+    return failure(
+      DataFailure(message: 'Finalização não confirmada. Confira a separação e o percurso. ${error ?? ""}'),
+    );
   }
 }

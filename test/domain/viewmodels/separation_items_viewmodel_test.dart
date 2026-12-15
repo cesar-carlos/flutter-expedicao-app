@@ -440,7 +440,7 @@ void main() {
         eventRepository.emit(
           BasicEventModel.create(
             eventType: Event.update,
-            data: {'ConferenceRoute': 6, 'Mutation': [], 'Separation': document},
+            data: {'FinalizationRoute': 6, 'Mutation': [], 'Separation': document},
           ),
         );
       }

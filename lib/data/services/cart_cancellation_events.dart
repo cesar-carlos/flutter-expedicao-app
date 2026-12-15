@@ -1,6 +1,6 @@
 import 'dart:async';
 import 'package:data7_expedicao/core/utils/app_logger.dart';
-import 'package:data7_expedicao/data/services/conference_finalization_events.dart';
+import 'package:data7_expedicao/data/services/document_finalization_events.dart';
 import 'package:data7_expedicao/domain/models/event_model/basic_event_model.dart';
 import 'package:data7_expedicao/domain/models/event_model/event_listener_model.dart';
 import 'package:data7_expedicao/domain/models/expedition_cart_route_internship_consultation_model.dart';
@@ -21,7 +21,7 @@ class CartCancellationEvents {
   final BasicConsultationRepository<SeparateConsultationModel> documents;
   final _seen = <String>{};
   final _listeners = <String, ({bool cart, EventCallback callback})>{};
-  final ConferenceFinalizationEvents? finalizations;
+  final DocumentFinalizationEvents? finalizations;
   CartCancellationEvents(this.events, this.stages, this.documents, {this.finalizations});
 
   void add(EventListenerModel listener, {required bool cart}) {
@@ -29,7 +29,7 @@ class CartCancellationEvents {
       finalizations?.start((document, route, session) {
         final row = document.toJson();
         _dispatch(false, row, session);
-        _dispatch(true, null, session, document: row, conferenceRoute: route);
+        _dispatch(true, null, session, document: row, finalizationRoute: route);
       });
       for (final (action, status) in [
         ('salvar', ExpeditionSituation.conferido),
@@ -193,14 +193,14 @@ class CartCancellationEvents {
     Map<String, dynamic>? row,
     String? session, {
     Map<String, dynamic>? document,
-    int? conferenceRoute,
+    int? finalizationRoute,
   }) {
     final update = BasicEventModel.create(
       session: session,
       eventType: Event.update,
       data: {
         'Mutation': [?row],
-        'ConferenceRoute': ?conferenceRoute,
+        'FinalizationRoute': ?finalizationRoute,
         'Separation': ?document,
       },
     );

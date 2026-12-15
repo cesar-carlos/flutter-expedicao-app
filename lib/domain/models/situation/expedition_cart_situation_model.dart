@@ -1,6 +1,8 @@
 enum ExpeditionCartSituation {
   liberado('LIBERADO', 'Liberado'),
   emSeparacao('EM SEPARACAO', 'Em Separação'),
+  separadoParcial('SEPARADO PARCIAL', 'Separado parcial'),
+  pendenciaEstoque('PENDENCIA ESTOQUE', 'Pendência de estoque'),
   separado('SEPARADO', 'Separado'),
   emConferencia('EM CONFERENCIA', 'Em Conferência'),
   emAndamento('EM ANDAMENTO', 'Em andamento'),

@@ -1,4 +1,6 @@
 import 'dart:async';
+import 'package:data7_expedicao/domain/models/separation_finalization.dart';
+import 'package:data7_expedicao/domain/repositories/i_separation_finalization_repository.dart';
 
 import 'package:data7_expedicao/core/utils/app_logger.dart';
 import 'package:data7_expedicao/domain/models/event_model/basic_event_model.dart';
@@ -13,13 +15,14 @@ import 'package:data7_expedicao/domain/repositories/basic_repository.dart';
 import 'package:data7_expedicao/domain/services/event_service.dart';
 import 'package:data7_expedicao/domain/services/i_socket_connection_port.dart';
 
-typedef _Key = ({int company, int check, int separation, int route});
-typedef _Notice = ({String session, String operation});
-typedef ConferenceRefresh = void Function(SeparateConsultationModel document, int route, String session);
+typedef _Key = ({int company, int? check, String? operation, int separation, int route});
+typedef _Notice = ({String session, String operation, SeparationFinalization? receipt});
+typedef DocumentRefresh = void Function(SeparateConsultationModel document, int route, String session);
 
 /// O F12 não altera os estágios nem transforma a separação em CONFERIDO.
-class ConferenceFinalizationEvents {
-  ConferenceFinalizationEvents(this.events, this.socket, this.checks, this.routes, this.documents);
+class DocumentFinalizationEvents {
+  DocumentFinalizationEvents(this.events, this.socket, this.checks, this.routes, this.documents, this.separations);
+  final ISeparationFinalizationRepository separations;
 
   final EventService events;
   final ISocketConnectionPort socket;
@@ -33,18 +36,26 @@ class ConferenceFinalizationEvents {
   );
   final _known = <_Key, _Notice>{};
   final _reading = <_Key, Object>{};
-  final _seen = <(int, String)>{};
-  ConferenceRefresh? _publish;
+  final _seen = <(int, bool, String)>{};
+  DocumentRefresh? _publish;
   String? _user;
   int _generation = 0;
   bool _connected = false;
 
-  void start(ConferenceRefresh publish) {
+  void start(DocumentRefresh publish) {
     if (_publish != null) return;
     _publish = publish;
     events.subscribe(
       'conferencia.finalizar.listen',
       EventListenerModel(id: _id, event: Event.update, callback: _receive),
+    );
+    events.subscribe(
+      'separacao.finalizar.listen',
+      EventListenerModel(
+        id: '$_id-se',
+        event: Event.update,
+        callback: (event) => _receive(event, separationEvent: true),
+      ),
     );
     socket.addListener(_connectionChanged);
     _connectionChanged();
@@ -53,6 +64,7 @@ class ConferenceFinalizationEvents {
   void stop() {
     socket.removeListener(_connectionChanged);
     events.unsubscribe(_id);
+    events.unsubscribe('$_id-se');
     _publish = null;
     _connected = false;
     _generation++;
@@ -80,7 +92,7 @@ class ConferenceFinalizationEvents {
     }
   }
 
-  void _receive(BasicEventModel event) {
+  void _receive(BasicEventModel event, {bool separationEvent = false}) {
     final session = event.session;
     final response = event.data?['ResponseIn'];
     final rows = event.data?['Mutation'];
@@ -96,6 +108,16 @@ class ConferenceFinalizationEvents {
       return;
     }
     final row = rows.single as Map;
+    if (separationEvent) {
+      final receipt = SeparationFinalization.parse(row);
+      if (receipt == null) return;
+      final c = receipt.command;
+      _enqueue(
+        (company: c.company, check: null, operation: c.operation, separation: c.document, route: c.route),
+        (session: session, operation: c.operation, receipt: receipt),
+      );
+      return;
+    }
     final company = row['CodEmpresa'],
         check = row['CodConferir'],
         separation = row['CodSepararEstoque'],
@@ -118,10 +140,16 @@ class ConferenceFinalizationEvents {
         !_uuid.hasMatch(operation)) {
       return;
     }
-    final key = (company: company, check: check, separation: separation, route: route);
-    final notice = (session: session, operation: operation.toLowerCase());
-    if (!_seen.add((company, notice.operation))) return;
+    final key = (company: company, check: check, operation: null, separation: separation, route: route);
+    final notice = (session: session, operation: operation.toLowerCase(), receipt: null);
+    _enqueue(key, notice);
+  }
+
+  void _enqueue(_Key key, _Notice notice) {
+    final company = key.company;
+    if (!_seen.add((company, key.check == null, notice.operation))) return;
     if (_seen.length > 128) _seen.remove(_seen.first);
+    // Um aviso antigo não pode invalidar a leitura em curso de outra operação.
     _known.remove(key);
     _known[key] = notice;
     unawaited(_read(key, notice, recovery: false));
@@ -133,11 +161,51 @@ class ConferenceFinalizationEvents {
     _reading[key] = request;
     bool current() => generation == _generation && _known[key] == notice && _connected;
     try {
+      final expected = notice.receipt;
+      if (expected != null) {
+        final (receipt, paths, rows) = await (
+          separations.receipt(key.company, key.separation),
+          routes.select(
+            QueryBuilder()
+              ..equals('CodEmpresa', key.company)
+              ..equals('CodCarrinhoPercurso', key.route),
+          ),
+          documents.selectConsultation(
+            QueryBuilder()
+              ..equals('CodEmpresa', key.company)
+              ..equals('CodSepararEstoque', key.separation),
+          ),
+        ).wait;
+        if (!current()) return;
+        final document = rows.single;
+        if (receipt == null ||
+            receipt.command != expected.command ||
+            receipt.status != expected.status ||
+            !receipt.matches(
+              document.codEmpresa,
+              document.codSepararEstoque,
+              document.situacao.code,
+              document.origem.code,
+              paths.single,
+            )) {
+          throw StateError('Recibo ou estado divergente da finalização da separação.');
+        }
+        _known.removeWhere(
+          (k, _) =>
+              k != key &&
+              k.check == null &&
+              k.company == key.company &&
+              k.separation == key.separation &&
+              !_reading.containsKey(k),
+        );
+        _publish?.call(document, key.route, notice.session);
+        return;
+      }
       final (conferences, paths) = await (
         checks.selectConsultation(
           QueryBuilder()
             ..equals('CodEmpresa', key.company)
-            ..equals('CodConferir', key.check),
+            ..equals('CodConferir', key.check!),
         ),
         routes.select(
           QueryBuilder()
@@ -190,10 +258,10 @@ class ConferenceFinalizationEvents {
       _publish?.call(document, key.route, notice.session);
     } catch (error, stack) {
       if (!current()) return;
-      _seen.remove((key.company, notice.operation));
+      _seen.remove((key.company, key.check == null, notice.operation));
       AppLogger.warning(
-        'Falha ao reler o F12 da conferência',
-        tag: 'ConferenceFinalizationEvents',
+        'Falha ao reler o F12 do documento',
+        tag: 'DocumentFinalizationEvents',
         error: error,
         stackTrace: stack,
       );

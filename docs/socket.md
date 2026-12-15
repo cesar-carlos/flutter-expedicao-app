@@ -93,6 +93,37 @@ A geração de conferência pelo banco ao finalizar uma separação não emite
 `conferir.consulta.listen` periódico. Atualize a lista com uma consulta
 explícita, sem repetir a inclusão.
 
+### F12 do documento de separação
+
+A tela móvel salva o carrinho. O F12 do **documento** é uma operação
+distinta, sem botão local. O caso de uso registrado `SaveSeparationUseCase`
+valida a separação, o progresso e o único percurso SE aberto e envia
+`separacao.finalizar` com `Session=socket.id`, `ResponseIn` e `Mutation`
+com um único objeto. Os campos são `CodEmpresa`, `CodSepararEstoque`,
+`CodCarrinhoPercurso`, `CodUsuario` (inteiros positivos) e `Operacao`
+(UUID v4 por confirmação). O recibo e o primeiro aviso pós-commit
+`separacao.finalizar.listen` acrescentam apenas `Situacao`, com valor
+`SEPARADO`, `SEPARADO PARCIAL` ou `PENDENCIA ESTOQUE`.
+
+O coletor bloqueia chamadas simultâneas para o mesmo documento.
+Se perder a resposta, consulta `separacao.finalizar.recibo` com
+`Where` em lista de pares `key` e `value` para `CodEmpresa` e
+`CodSepararEstoque`. Exige `Data` com o recibo da operação e relê
+documento e percurso. Um resultado vazio não confirma a operação.
+O fechamento automático com QE e os documentos legados continuam
+visíveis pelas consultas normais, mesmo sem recibo. Não há reenvio
+automático, compensação ou fechamento por CRUD.
+
+Ao receber aviso remoto, o coletor compara o recibo atual com o aviso,
+confere empresa, documento, percurso, origem SE e situação e atualiza
+lista e detalhe com a releitura. Em CP ou em `PENDENCIA ESTOQUE`,
+o percurso deve manter a situação do recibo, mesmo com data e hora
+preenchidas pelo servidor. Em OB separado total ou parcialmente, aceita
+também `EM CONFERENCIA`, `EM ANDAMENTO`, `EM PAUSA`, `CONFERIDO`,
+`EM EMBALAGEM`, `EMBALANDO`, `EMBALADO`, `EM ENTREGA`, `ENTREGUE`
+ou `FINALIZADA` no percurso sem alterar o documento. A recuperação após reconexão
+compartilha com a conferência o limite de 16 contextos recentes em memória.
+
 ### F12 do documento de conferência em outro coletor
 
 O móvel acompanha o F12 pelas telas de separação. Não envia

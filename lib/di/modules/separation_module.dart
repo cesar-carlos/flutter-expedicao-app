@@ -1,3 +1,5 @@
+import 'package:data7_expedicao/data/repositories/separation_finalization_repository.dart';
+import 'package:data7_expedicao/domain/repositories/i_separation_finalization_repository.dart';
 import 'package:data7_expedicao/domain/repositories/i_cart_save_repository.dart';
 import 'package:data7_expedicao/data/repositories/cart_save_repository.dart';
 import 'package:data7_expedicao/domain/services/stock_shortage_pending_guard.dart';
@@ -188,8 +190,10 @@ void registerSeparationModule(GetIt locator) {
     ),
   );
 
+  locator.registerLazySingleton<ISeparationFinalizationRepository>(SeparationFinalizationRepository.new);
   locator.registerLazySingleton<SaveSeparationUseCase>(
     () => SaveSeparationUseCase(
+      finalizations: locator<ISeparationFinalizationRepository>(),
       separateProgressRepository: locator<BasicConsultationRepository<SeparateProgressConsultationModel>>(),
       separateRepository: locator<BasicRepository<SeparateModel>>(),
       cartRouteRepository: locator<BasicRepository<ExpeditionCartRouteModel>>(),
