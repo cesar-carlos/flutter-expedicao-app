@@ -108,18 +108,23 @@ void main() {
 
   group('SaveSeparationCartUseCase', () {
     const params = SaveSeparationCartParams(
+      codUsuarioInicio: 1,
       codCarrinho: 300,
       codEmpresa: 1,
       codCarrinhoPercurso: 200,
       itemCarrinhoPercurso: '00001',
       codSepararEstoque: 100,
     );
+    Future<bool> accept(int physical, int shortages) async => true;
     late _Save save;
     late _InMemoryCartRouteRepository stages;
     late List<SeparationItemConsultationModel> items;
     setUp(() {
       save = _Save();
       stages = _InMemoryCartRouteRepository(item: _buildCartRoute());
+      save.onSave = (user) {
+        stages.item = stages.item.copyWith(situacao: ExpeditionSituation.separado, codUsuarioFinalizacao: user);
+      };
       items = [_buildSeparationItemConsultation()];
     });
     SaveSeparationCartUseCase build({BasicConsultationRepository<SeparateItemConsultationModel>? demand}) =>
@@ -142,9 +147,87 @@ void main() {
           cartRepository: _InMemoryCartRepository(item: _buildCart()),
           userSessionService: FakeUserSessionService(),
         );
+    test('should flag an inconsistent stage when a valid receipt arrives', () async {
+      save.onSave = null;
+      final result = await build()(params, confirm: accept);
+      expect((result.exceptionOrNull() as SaveSeparationCartFailure).code, 'SAVE_UNCONFIRMED');
+      expect(save.calls, 1);
+    });
+
+    test('should block a changed opening operator after rechecking history', () async {
+      stages.item = stages.item.copyWith(codUsuarioInicio: 44);
+      expect((await build()(params, confirm: accept)).isError(), isTrue);
+      expect(stages.historyReads, 2);
+      expect(save.calls, 0);
+    });
+
+    test('should freeze all active pages when the operator confirms', () async {
+      items.addAll(
+        List.generate(
+          200,
+          (i) => items.first.copyWith(item: (10000 + i).toString(), situacao: ExpeditionItemSituation.quebraEstoque),
+        ),
+      );
+      items.add(items.first.copyWith(item: '99999', situacao: ExpeditionItemSituation.cancelado));
+      final result = await build()(
+        params,
+        confirm: (physical, shortages) async {
+          expect((physical, shortages), (1, 200));
+          expect(save.calls, 0);
+          items.clear();
+          return true;
+        },
+      );
+      expect(result.isSuccess(), isTrue);
+      expect(save.sent, hasLength(201));
+      expect(save.sent.last.item, '10199');
+      expect(save.sent.clear, throwsUnsupportedError);
+    });
+
+    test('should skip the mutation when confirmation is declined', () async {
+      final result = await build()(params, confirm: (_, _) async => false);
+      expect(result.isError(), isTrue);
+      expect(save.calls, 0);
+    });
+
+    test('should requery once when first history belongs to another document', () async {
+      stages.firstRead = stages.item.copyWith(codOrigem: 99);
+      expect((await build()(params, confirm: accept)).isSuccess(), isTrue);
+      expect(stages.historyReads, 2);
+      expect(save.calls, 1);
+    });
+
+    for (final other in [
+      _buildCartRoute().copyWith(
+        codCarrinhoPercurso: 50,
+        horaInicio: '10:30:00',
+        situacao: ExpeditionSituation.separado,
+      ),
+      _buildCartRoute().copyWith(codCarrinhoPercurso: 50, situacao: ExpeditionSituation.separado),
+      _buildCartRoute().copyWith(codCarrinhoPercurso: 50, horaInicio: '09:00:00'),
+      _buildCartRoute().copyWith(item: '00002', situacao: ExpeditionSituation.separado),
+      _buildCartRoute().copyWith(item: '00003', horaInicio: '25:20:10', situacao: ExpeditionSituation.separado),
+    ]) {
+      test('should block history before confirmation when stage is ${other.item} at ${other.horaInicio}', () async {
+        stages.history.add(other);
+        var asked = false;
+        final result = await build()(params, confirm: (_, _) async => asked = true);
+        expect((result.exceptionOrNull() as SaveSeparationCartFailure).code, '50092');
+        expect(asked, isFalse);
+        expect(save.calls, 0);
+      });
+    }
+
+    test('should allow a lower route when higher route closed earlier', () async {
+      stages.history.add(
+        stages.item.copyWith(codCarrinhoPercurso: 300, horaInicio: '09:30:00', situacao: ExpeditionSituation.separado),
+      );
+      expect((await build()(params, confirm: accept)).isSuccess(), isTrue);
+    });
+
     test('should preserve QE when saving a shortage-only cart', () async {
       items[0] = items.first.copyWith(situacao: ExpeditionItemSituation.quebraEstoque);
-      expect((await build()(params)).isSuccess(), isTrue);
+      expect((await build()(params, confirm: accept)).isSuccess(), isTrue);
       expect(save.sent.single.situacao, ExpeditionItemSituation.quebraEstoque);
       expect(save.calls, 1);
     });
@@ -161,7 +244,7 @@ void main() {
           }),
         ],
       );
-      expect((await build(demand: demand)(params)).isSuccess(), isTrue);
+      expect((await build(demand: demand)(params, confirm: accept)).isSuccess(), isTrue);
       expect(save.sent.map((r) => r.situacao.code), ['SP', 'FN']);
     });
     test('should reject excess before sending', () async {
@@ -176,22 +259,22 @@ void main() {
             }),
           ],
         ),
-      )(params);
+      )(params, confirm: accept);
       expect(result.exceptionOrNull().toString(), contains('Separado mais falta'));
       expect(save.calls, 0);
     });
     test('should reject a different cart or duplicated item before sending', () async {
       stages.item = stages.item.copyWith(codCarrinho: 301);
-      expect((await build()(params)).isError(), isTrue);
+      expect((await build()(params, confirm: accept)).isError(), isTrue);
       stages.item = _buildCartRoute();
       items.add(items.first);
-      expect((await build()(params)).isError(), isTrue);
+      expect((await build()(params, confirm: accept)).isError(), isTrue);
       expect(save.calls, 0);
     });
     for (final code in ['50090', '50091', '50092']) {
       test('should preserve conflict $code without retrying', () async {
         save.onSave = (_) => throw DataFailure(message: 'Conflito', code: code);
-        final result = await build()(params);
+        final result = await build()(params, confirm: accept);
         expect((result.exceptionOrNull() as SaveSeparationCartFailure).code, code);
         expect(save.calls, 1);
       });
@@ -209,13 +292,13 @@ void main() {
         items[0] = items.single.copyWith(situacao: ExpeditionItemSituation.finalizado);
         throw TimeoutException('timeout');
       };
-      final result = await build()(params);
+      final result = await build()(params, confirm: accept);
       expect((result.exceptionOrNull() as SaveSeparationCartFailure).code, 'SAVE_UNCONFIRMED');
       expect(save.calls, 1);
     });
     test('should accept only one simultaneous submission for the stage', () async {
       final useCase = build();
-      final results = await Future.wait([useCase(params), useCase(params)]);
+      final results = await Future.wait([useCase(params, confirm: accept), useCase(params, confirm: accept)]);
       expect(results.where((r) => r.isSuccess()), hasLength(1));
       expect(save.calls, 1);
     });
@@ -234,7 +317,7 @@ void main() {
           }
           throw TimeoutException('timeout');
         };
-        final result = await build()(params);
+        final result = await build()(params, confirm: accept);
         expect(result.isSuccess(), committed);
         expect(save.calls, 1);
       });
@@ -243,7 +326,7 @@ void main() {
       FakeAsync().run((async) {
         final useCase = build(demand: _HangingSeparateItemConsultationRepository(items: [_buildSeparateItem()]));
         SaveSeparationCartFailure? failure;
-        useCase(params).then((r) {
+        useCase(params, confirm: accept).then((r) {
           failure = r.exceptionOrNull() as SaveSeparationCartFailure?;
         });
         async.flushMicrotasks();
@@ -260,6 +343,8 @@ class _InMemoryCartRouteRepository implements BasicRepository<ExpeditionCartRout
 
   ExpeditionCartRouteInternshipModel item;
   final history = <ExpeditionCartRouteInternshipModel>[];
+  int historyReads = 0;
+  ExpeditionCartRouteInternshipModel? firstRead;
 
   @override
   Future<List<ExpeditionCartRouteInternshipModel>> delete(ExpeditionCartRouteInternshipModel entity) async => [entity];
@@ -268,7 +353,11 @@ class _InMemoryCartRouteRepository implements BasicRepository<ExpeditionCartRout
   Future<List<ExpeditionCartRouteInternshipModel>> insert(ExpeditionCartRouteInternshipModel entity) async => [entity];
 
   @override
-  Future<List<ExpeditionCartRouteInternshipModel>> select(QueryBuilder queryBuilder) async => [item, ...history];
+  Future<List<ExpeditionCartRouteInternshipModel>> select(QueryBuilder queryBuilder) async {
+    if (!queryBuilder.shouldFetchAllPages) return [item];
+    historyReads++;
+    return [if (historyReads == 1) firstRead ?? item else item, ...history];
+  }
 
   @override
   Future<List<ExpeditionCartRouteInternshipModel>> update(ExpeditionCartRouteInternshipModel entity) async {
@@ -316,7 +405,10 @@ class _FakeSeparationItemConsultationRepository
   final List<SeparationItemConsultationModel> items;
 
   @override
-  Future<List<SeparationItemConsultationModel>> selectConsultation(QueryBuilder queryBuilder) async => items;
+  Future<List<SeparationItemConsultationModel>> selectConsultation(QueryBuilder queryBuilder) async {
+    expect(queryBuilder.shouldFetchAllPages, isTrue);
+    return items;
+  }
 }
 
 class _FakeSeparateItemConsultationRepository implements BasicConsultationRepository<SeparateItemConsultationModel> {
@@ -325,7 +417,10 @@ class _FakeSeparateItemConsultationRepository implements BasicConsultationReposi
   final List<SeparateItemConsultationModel> items;
 
   @override
-  Future<List<SeparateItemConsultationModel>> selectConsultation(QueryBuilder queryBuilder) async => items;
+  Future<List<SeparateItemConsultationModel>> selectConsultation(QueryBuilder queryBuilder) async {
+    expect(queryBuilder.shouldFetchAllPages, isTrue);
+    return items;
+  }
 }
 
 class _FakeProgressRepository implements BasicConsultationRepository<SeparateProgressConsultationModel> {

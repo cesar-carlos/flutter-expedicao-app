@@ -22,6 +22,14 @@ setor ou sem setor e todos esses itens estão concluídos segundo
 o monitoramento do carrinho antes de chamar `saveCart`. A ação respeita
 as [permissões de salvamento](cart-validation-service.md).
 
+No picking e na lista de carrinhos, confira no diálogo o número de
+leituras físicas e de marcas de falta. São contagens de registros,
+independentemente da quantidade de unidades em cada um. O coletor já
+consultou todas as páginas e verificou o último uso do carrinho.
+Desistir encerra a operação sem enviar o salvamento. Confirmar envia
+exatamente os registros consultados, mesmo se outra sessão os alterou
+enquanto o diálogo estava aberto.
+
 O [SaveSeparationCartUseCase](../../lib/domain/usecases/save_separation_cart/save_separation_cart_usecase.dart)
 preserva as marcas de falta (`QE`) ao finalizar os físicos (`FN`).
 O fechamento, equivalente ao F12 do desktop, verifica se o físico mais
@@ -38,6 +46,10 @@ mostra a confirmação e volta à lista de separações.
 Se aparecer um aviso de mudança de situação, volte à lista e consulte
 novamente a separação e o carrinho antes de repetir a operação. O aviso
 sozinho não identifica quem alterou o estado nem confirma o fechamento.
+
+Se o servidor confirmou o salvamento e a releitura falhou ou divergiu,
+não repita a operação. Confira o estágio, o operador de finalização e o
+documento original. O coletor não presume o estado do estágio nessa situação.
 
 | O que aparece na nova consulta | Como proceder |
 | --- | --- |

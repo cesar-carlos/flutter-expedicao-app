@@ -3,25 +3,36 @@ import 'package:data7_expedicao/core/utils/json_parse_helpers.dart';
 import 'package:data7_expedicao/domain/models/situation/expedition_situation_model.dart';
 import 'package:data7_expedicao/domain/models/situation/situation_model.dart';
 import 'package:data7_expedicao/domain/models/expedition_origem_model.dart';
+import 'package:data7_expedicao/domain/models/i_cart_stage.dart';
 import 'package:data7_expedicao/core/results/index.dart';
 
-class ExpeditionCartRouteInternshipConsultationModel {
+class ExpeditionCartRouteInternshipConsultationModel implements ICartStage {
+  @override
   final int codEmpresa;
+  @override
   final int codCarrinhoPercurso;
+  @override
   final String item;
   final int codPercursoEstagio;
+  @override
   final ExpeditionOrigem origem;
+  @override
   final int codOrigem;
+  @override
   final ExpeditionSituation situacao;
   final Situation carrinhoAgrupador;
   final int? codCarrinhoAgrupador;
+  @override
   final int codCarrinho;
   final String nomeCarrinho;
   final String codigoBarrasCarrinho;
   final Situation ativo;
+  @override
   final int codUsuarioInicio;
   final String nomeUsuarioInicio;
+  @override
   final DateTime dataInicio;
+  @override
   final String horaInicio;
   final int? codUsuarioFinalizacao;
   final String? nomeUsuarioFinalizacao;
@@ -116,8 +127,9 @@ class ExpeditionCartRouteInternshipConsultationModel {
       codPercursoEstagio: JsonParse.parseIntOr(json['CodPercursoEstagio'], 0),
       origem: ExpeditionOrigem.fromCodeWithFallback(JsonParse.parseStringOr(json['Origem'], '')),
       codOrigem: JsonParse.parseIntOr(json['CodOrigem'], 0),
-      situacao: ExpeditionSituation.fromCode(JsonParse.parseStringOr(json['Situacao'], '')) ??
-          ExpeditionSituation.aguardando,
+      situacao:
+          ExpeditionSituation.fromCode(JsonParse.parseStringOr(json['Situacao'], '')) ??
+          ExpeditionSituation.naoLocalizada,
       carrinhoAgrupador: Situation.fromCodeWithFallback(JsonParse.parseStringOr(json['CarrinhoAgrupador'], '')),
       codCarrinhoAgrupador: JsonParse.parseInt(json['CodCarrinhoAgrupador']),
       codCarrinho: JsonParse.parseIntOr(json['CodCarrinho'], 0),
@@ -126,8 +138,8 @@ class ExpeditionCartRouteInternshipConsultationModel {
       ativo: Situation.fromCodeWithFallback(JsonParse.parseStringOr(json['Ativo'], '')),
       codUsuarioInicio: JsonParse.parseIntOr(json['CodUsuarioInicio'], 0),
       nomeUsuarioInicio: JsonParse.parseStringOr(json['NomeUsuarioInicio'], ''),
-      dataInicio: AppHelper.tryStringToDate(json['DataInicio']),
-      horaInicio: JsonParse.parseStringOr(json['HoraInicio'], '00:00:00'),
+      dataInicio: AppHelper.tryStringToDateOrNull(json['DataInicio']) ?? DateTime.fromMillisecondsSinceEpoch(0),
+      horaInicio: JsonParse.parseStringOr(json['HoraInicio'], ''),
       codUsuarioFinalizacao: JsonParse.parseInt(json['CodUsuarioFinalizacao']),
       nomeUsuarioFinalizacao: JsonParse.parseStringOrNull(json['NomeUsuarioFinalizacao']),
       dataFinalizacao: AppHelper.tryStringToDateOrNull(json['DataFinalizacao']),

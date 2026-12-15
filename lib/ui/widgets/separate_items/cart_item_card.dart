@@ -277,7 +277,7 @@ class _CartItemCardState extends State<CartItemCard> {
     }
   }
 
-  Future<bool> _onFinalizeCart(BuildContext context, {bool skipConfirmation = false}) async {
+  Future<bool> _onFinalizeCart(BuildContext context) async {
     if (_isSaving) return false;
     setState(() => _isSaving = true);
 
@@ -319,23 +319,11 @@ class _CartItemCardState extends State<CartItemCard> {
       return false;
     }
 
-    if (!skipConfirmation) {
-      final confirmed = await _showFinalizeConfirmationDialog(context);
-      if (!confirmed || !context.mounted) {
-        if (mounted) setState(() => _isSaving = false);
-        return false;
-      }
-    }
-
-    if (!context.mounted) {
-      if (mounted) setState(() => _isSaving = false);
-      return false;
-    }
-
     _showLoadingDialog(context);
 
     try {
       final params = SaveSeparationCartParams(
+        codUsuarioInicio: currentCart.codUsuarioInicio,
         codCarrinho: currentCart.codCarrinho,
         codEmpresa: currentCart.codEmpresa,
         codCarrinhoPercurso: currentCart.codCarrinhoPercurso,
@@ -343,12 +331,25 @@ class _CartItemCardState extends State<CartItemCard> {
         codSepararEstoque: currentCart.codOrigem,
       );
 
-      final outcome = await _coordinator.finalizeCart(params);
+      await WidgetsBinding.instance.endOfFrame;
+      final outcome = await _coordinator.finalizeCart(
+        params,
+        confirm: (physical, shortages) async {
+          _ensureLoadingDialogClosed();
+          if (!context.mounted) return false;
+          final confirmed = await _showFinalizeConfirmationDialog(context, params.codCarrinho, physical, shortages);
+          if (!confirmed || !context.mounted) return false;
+          _showLoadingDialog(context);
+          await WidgetsBinding.instance.endOfFrame;
+          return context.mounted;
+        },
+      );
       if (context.mounted) {
         _ensureLoadingDialogClosed();
       }
 
       if (outcome is FinalizeCartFailure) {
+        if (outcome.failure?.code == 'SAVE_CANCELLED') return false;
         if (widget.viewModel != null) unawaited(widget.viewModel!.refresh());
         final failure = outcome.failure;
         if (context.mounted && failure != null) {
@@ -363,7 +364,7 @@ class _CartItemCardState extends State<CartItemCard> {
 
       final success = (outcome as FinalizeCartSuccess).success;
       if (!context.mounted) return true;
-      if (!skipConfirmation) _showSuccessDialog(context, success);
+      _showSuccessDialog(context, success);
       if (widget.viewModel != null) unawaited(widget.viewModel!.refresh());
 
       return true;
@@ -416,7 +417,7 @@ class _CartItemCardState extends State<CartItemCard> {
     );
   }
 
-  Future<bool> _showFinalizeConfirmationDialog(BuildContext context) async {
+  Future<bool> _showFinalizeConfirmationDialog(BuildContext context, int cart, int physical, int shortages) async {
     if (!context.mounted) return false;
 
     final confirmed =
@@ -430,7 +431,9 @@ class _CartItemCardState extends State<CartItemCard> {
                 final hasPending = pickingState.hasAnyPendingOperations();
                 final pendingCount = pickingState.getTotalPendingOperations();
                 return CartFinalizeConfirmationDialogContent(
-                  codCarrinho: widget.cartRouteInternshipConsultation.codCarrinho,
+                  codCarrinho: cart,
+                  physicalCount: physical,
+                  shortageCount: shortages,
                   hasPending: hasPending,
                   pendingCount: pendingCount,
                   onCancel: () => Navigator.of(dialogContext).pop(false),

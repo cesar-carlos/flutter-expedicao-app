@@ -1,3 +1,4 @@
+import 'package:data7_expedicao/domain/models/situation/situation_model.dart';
 import 'dart:async';
 
 import 'package:flutter/foundation.dart';
@@ -61,7 +62,10 @@ class AddCartViewModel extends ChangeNotifier {
   bool get isAdding => _isAdding;
   bool get hasCartData => _scannedCart != null;
   bool get hasError => _errorMessage != null;
-  bool get canAddCart => _scannedCart?.situacao == ExpeditionCartSituation.liberado;
+  bool get canAddCart =>
+      _lastAddSuccess == null &&
+      _scannedCart?.ativo == Situation.ativo &&
+      _scannedCart?.situacao == ExpeditionCartSituation.liberado;
   int get countdownSeconds => _countdownSeconds;
   bool get isCountdownActive => _autoAddTimer != null && _autoAddTimer!.isActive;
   int get successCounter => _successCounter;
@@ -73,7 +77,7 @@ class AddCartViewModel extends ChangeNotifier {
   Future<void> scanBarcode(String barcode) async {
     if (_disposed) return;
     if (barcode.isEmpty) return;
-    if (_isScanning) return;
+    if (_isScanning || _isAdding || _lastAddSuccess != null) return;
 
     _isScanning = true;
     _errorMessage = null;
@@ -84,10 +88,20 @@ class AddCartViewModel extends ChangeNotifier {
     _safeNotifyListeners();
 
     try {
-      final query = QueryBuilder().equals('CodigoBarras', barcode);
+      final query = QueryBuilder().equals('CodEmpresa', codEmpresa).equals('CodigoBarras', barcode);
 
       final carts = await _cartConsultationRepository.selectConsultation(query);
 
+      if (carts.isNotEmpty &&
+          (carts.length != 1 ||
+              carts.single.codEmpresa != codEmpresa ||
+              carts.single.codCarrinho <= 0 ||
+              carts.single.codigoBarras != barcode ||
+              carts.single.ativo != Situation.ativo)) {
+        _setError('Carrinho inativo ou leitura divergente. Confira a empresa e o código de barras.');
+        _audioService.playError();
+        return;
+      }
       if (carts.isNotEmpty) {
         _scannedCart = carts.first;
         _lastAddSuccess = null;
@@ -115,7 +129,7 @@ class AddCartViewModel extends ChangeNotifier {
 
   Future<bool> addCartToSeparation() async {
     if (_disposed) return false;
-    if (_isScanning) return false;
+    if (_isScanning || _isAdding || _lastAddSuccess != null) return false;
 
     if (_scannedCart == null) {
       _setError('Nenhum carrinho foi escaneado.');
@@ -127,7 +141,7 @@ class AddCartViewModel extends ChangeNotifier {
       return false;
     }
 
-    if (_isAdding) return false;
+    final scanned = _scannedCart;
 
     _stopAutoAddCountdown();
     _isAdding = true;
@@ -157,15 +171,17 @@ class AddCartViewModel extends ChangeNotifier {
         }
       }
 
+      if (_disposed || scanned == null || !identical(scanned, _scannedCart)) return false;
       final params = AddCartParams(
         codEmpresa: codEmpresa,
         origem: ExpeditionOrigem.separacaoEstoque,
         codOrigem: codSepararEstoque,
-        codCarrinho: _scannedCart!.codCarrinho,
-        scannedCart: _scannedCart,
+        codCarrinho: scanned.codCarrinho,
+        scannedCart: scanned,
         codCarrinhoPercurso: routeCode,
       );
 
+      _scannedCart = null;
       final result = await _addCartUseCase.call(params);
       return await result.fold(
         (success) {

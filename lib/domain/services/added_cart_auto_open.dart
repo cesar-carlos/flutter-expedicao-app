@@ -1,3 +1,5 @@
+import 'package:data7_expedicao/domain/models/expedition_cart_route_internship_model.dart';
+import 'package:data7_expedicao/domain/models/situation/situation_model.dart';
 import 'package:data7_expedicao/domain/models/expedition_cart_route_internship_consultation_model.dart';
 import 'package:data7_expedicao/domain/models/situation/expedition_situation_model.dart';
 
@@ -14,6 +16,7 @@ ExpeditionCartRouteInternshipConsultationModel? findAddedCartForAutoOpen({
   required List<ExpeditionCartRouteInternshipConsultationModel> carts,
   required int codCarrinho,
   int? codCarrinhoPercurso,
+  ExpeditionCartRouteInternshipModel? expected,
 }) {
   final matchingCarts = carts.where((cart) {
     final matchesCart = cart.codCarrinho == codCarrinho;
@@ -21,6 +24,24 @@ ExpeditionCartRouteInternshipConsultationModel? findAddedCartForAutoOpen({
     return matchesCart && matchesRoute && isCartAvailableForAutoOpen(cart.situacao);
   }).toList();
 
+  if (expected != null) {
+    if (matchingCarts.length != 1) return null;
+    final cart = matchingCarts.single;
+    return cart.item == expected.item &&
+            cart.codEmpresa == expected.codEmpresa &&
+            cart.codOrigem == expected.codOrigem &&
+            cart.origem == expected.origem &&
+            cart.codCarrinhoPercurso == expected.codCarrinhoPercurso &&
+            cart.codCarrinho == expected.codCarrinho &&
+            cart.codUsuarioInicio == expected.codUsuarioInicio &&
+            cart.codPercursoEstagio == expected.codPercursoEstagio &&
+            cart.ativo == Situation.ativo &&
+            cart.situacao == ExpeditionSituation.separando &&
+            cart.dataInicio == expected.dataInicio &&
+            cart.horaInicio == expected.horaInicio
+        ? cart
+        : null;
+  }
   if (matchingCarts.isEmpty) {
     return null;
   }

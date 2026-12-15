@@ -1,3 +1,5 @@
+import 'package:data7_expedicao/domain/repositories/i_cart_opening_repository.dart';
+import 'package:data7_expedicao/core/results/index.dart';
 import 'package:data7_expedicao/domain/models/separate_progress_consultation_model.dart';
 import 'package:flutter_test/flutter_test.dart';
 
@@ -36,6 +38,7 @@ void main() {
     late _MemoryCartConsultationRepository consultationRepo;
     late _MemoryInternshipRepository internshipRepo;
     late AddCartUseCase useCase;
+    late _Opening opening;
 
     UserSystemModel userModel() => createDefaultTestUserSystem();
 
@@ -116,7 +119,9 @@ void main() {
       cartRouteInternshipRepo = _MemoryCartRouteInternshipRepository(items: internshipsRoute ?? []);
       consultationRepo = _MemoryCartConsultationRepository(carts: scanned != null ? [scanned] : []);
       internshipRepo = _MemoryInternshipRepository(items: internships ?? [internshipSeparacao()]);
+      opening = _Opening(consultationRepo, cartRouteInternshipRepo);
       useCase = AddCartUseCase(
+        opening: opening,
         progress: _Progress(),
         cartRepository: cartRepo,
         cartRouteRepository: cartRouteRepo,
@@ -162,7 +167,9 @@ void main() {
       cartRouteInternshipRepo = _MemoryCartRouteInternshipRepository(items: []);
       consultationRepo = _MemoryCartConsultationRepository(carts: []);
       internshipRepo = _MemoryInternshipRepository(items: [internshipSeparacao()]);
+      opening = _Opening(consultationRepo, cartRouteInternshipRepo);
       useCase = AddCartUseCase(
+        opening: opening,
         progress: _Progress(),
         cartRepository: cartRepo,
         cartRouteRepository: cartRouteRepo,
@@ -336,62 +343,81 @@ void main() {
       expect(result.getOrNull()?.codCarrinhoPercurso, equals(900));
     });
 
-    test('retorna generic quando estagio nao existe para origem', () async {
+    const request = AddCartParams(
+      codEmpresa: 1,
+      origem: ExpeditionOrigem.separacaoEstoque,
+      codOrigem: 100,
+      codCarrinho: 10,
+    );
+    test('SE usa apenas o comando e relê o estágio exato, inclusive com toque duplo', () async {
       resetDeps(scanned: liberadoCart(), internships: []);
-
-      final result = await useCase.call(
-        AddCartParams(
-          codEmpresa: 1,
-          origem: ExpeditionOrigem.separacaoEstoque,
-          codOrigem: 100,
-          codCarrinho: 10,
-          scannedCart: liberadoCart(),
-        ),
-      );
-
-      expect(result.isError(), isTrue);
-      expect((result.exceptionOrNull() as AddCartFailure).code, equals('GENERIC_ERROR'));
+      final first = useCase(request);
+      expect((await useCase(request)).isError(), isTrue);
+      final result = await first;
+      expect(result.getOrNull()?.stage?.item, '00007', reason: result.exceptionOrNull()?.toString());
+      expect(opening.calls, 1);
+      expect(cartRepo.lastUpdated, isNull);
+      expect(cartRouteInternshipRepo.inserted, isEmpty);
     });
-
-    test('sucesso completo com scannedCart insere internship e atualiza carrinho', () async {
-      final cart = liberadoCart();
-      resetDeps(scanned: cart);
-
-      final result = await useCase.call(
-        AddCartParams(
-          codEmpresa: 1,
-          origem: ExpeditionOrigem.separacaoEstoque,
-          codOrigem: 100,
-          codCarrinho: 10,
-          scannedCart: cart,
-        ),
-      );
-
-      expect(result.isSuccess(), isTrue);
-      expect(cartRouteInternshipRepo.inserted.length, equals(1));
-      expect(cartRepo.lastUpdated?.situacao, equals(ExpeditionCartSituation.emSeparacao));
+    test('SE bloqueia carrinho inativo', () async {
+      resetDeps(scanned: ExpeditionCartConsultationModel.fromJson({...liberadoCart().toJson(), 'Ativo': 'N'}));
+      expect((await useCase(request)).isError(), isTrue);
+      expect(opening.calls, 0);
     });
-
-    test('should keep cart reserved when stage insertion fails', () async {
-      final cart = liberadoCart();
-      resetDeps(scanned: cart);
-      cartRouteInternshipRepo.failInsert = true;
-
-      final result = await useCase.call(
-        AddCartParams(
-          codEmpresa: 1,
-          origem: ExpeditionOrigem.separacaoEstoque,
-          codOrigem: 100,
-          codCarrinho: 10,
-          scannedCart: cart,
-        ),
-      );
-
-      expect(result.isError(), isTrue);
-      expect((result.exceptionOrNull() as AddCartFailure).code, equals('REPOSITORY_ERROR'));
-      expect(cartRepo.lastUpdated?.situacao, equals(ExpeditionCartSituation.emSeparacao));
-    });
+    for (final mode in ['50090', '50092', 'timeout', 'item', 'operator', 'route']) {
+      test('SE não repete nem assume sucesso após $mode', () async {
+        resetDeps(scanned: liberadoCart());
+        opening.mode = mode;
+        final result = await useCase(request);
+        expect(result.isError(), isTrue);
+        if (mode.startsWith('5')) expect((result.exceptionOrNull() as AddCartFailure).code, mode);
+        expect(opening.calls, 1);
+        expect(cartRepo.lastUpdated, isNull);
+        expect(cartRouteInternshipRepo.inserted, isEmpty);
+      });
+    }
   });
+}
+
+class _Opening implements ICartOpeningRepository {
+  final _MemoryCartConsultationRepository carts;
+  final _MemoryCartRouteInternshipRepository stages;
+  _Opening(this.carts, this.stages);
+  int calls = 0;
+  String mode = '';
+  @override
+  Future<String> open({
+    required int company,
+    required int document,
+    required int cart,
+    required int route,
+    required int user,
+  }) async {
+    calls++;
+    if (mode.startsWith('5')) throw DataFailure(code: mode, message: 'recusado');
+    carts.carts[0] = ExpeditionCartConsultationModel.fromJson({
+      ...carts.carts.single.toJson(),
+      'Situacao': 'EM SEPARACAO',
+    });
+    stages.items.add(
+      ExpeditionCartRouteInternshipModel(
+        codEmpresa: company,
+        codOrigem: document,
+        origem: ExpeditionOrigem.separacaoEstoque,
+        codCarrinho: cart,
+        codCarrinhoPercurso: mode == 'route' ? route + 1 : route,
+        item: mode == 'item' ? '00008' : '00007',
+        codPercursoEstagio: 7,
+        situacao: ExpeditionSituation.separando,
+        dataInicio: DateTime(2026, 12, 10),
+        horaInicio: '10:00:00',
+        codUsuarioInicio: mode == 'operator' ? user + 1 : user,
+        nomeUsuarioInicio: 'User',
+      ),
+    );
+    if (mode == 'timeout') throw Exception('timeout');
+    return '00007';
+  }
 }
 
 class _FakeUserSessionService implements IUserSessionService {

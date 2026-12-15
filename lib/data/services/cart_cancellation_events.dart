@@ -21,6 +21,8 @@ class CartCancellationEvents {
   void add(EventListenerModel listener, {required bool cart}) {
     if (_listeners.isEmpty) {
       for (final (action, status) in [
+        ('abrir', ExpeditionSituation.separando),
+        ('reabrir', ExpeditionSituation.separando),
         ('cancelar', ExpeditionSituation.cancelada),
         ('salvar', ExpeditionSituation.separado),
       ]) {
@@ -39,6 +41,8 @@ class CartCancellationEvents {
 
   void remove(String id) {
     if (_listeners.remove(id) != null && _listeners.isEmpty) {
+      events.unsubscribe('$_id-abrir');
+      events.unsubscribe('$_id-reabrir');
       events.unsubscribe('$_id-cancelar');
       events.unsubscribe('$_id-salvar');
     }

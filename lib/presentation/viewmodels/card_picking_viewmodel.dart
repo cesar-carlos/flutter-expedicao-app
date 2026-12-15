@@ -195,7 +195,7 @@ class CardPickingViewModel extends ChangeNotifier {
     return validation.isValid;
   }
 
-  Future<Result<SaveSeparationCartSuccess>> saveCart() async {
+  Future<Result<SaveSeparationCartSuccess>> saveCart({required ConfirmCartSave confirm}) async {
     // B12: lock contra double-save (toques rapidos no botao).
     if (_requiresCartReload) {
       return Failure(BusinessFailure(message: 'Reabra o carrinho e confira as operações anteriores.'));
@@ -260,6 +260,7 @@ class CardPickingViewModel extends ChangeNotifier {
       }
 
       final saveParams = SaveSeparationCartParams(
+        codUsuarioInicio: _cart!.codUsuarioInicio,
         codCarrinho: _cart!.codCarrinho,
         codEmpresa: _cart!.codEmpresa,
         codCarrinhoPercurso: _cart!.codCarrinhoPercurso,
@@ -267,8 +268,15 @@ class CardPickingViewModel extends ChangeNotifier {
         codSepararEstoque: _cart!.codOrigem,
       );
 
-      final result = await _saveSeparationCartUseCase(saveParams);
+      final result = await _saveSeparationCartUseCase(
+        saveParams,
+        confirm: (physical, shortages) async {
+          if (_disposed || !await confirm(physical, shortages)) return false;
+          return !_disposed && !_requiresCartReload && !hasPendingOperations && !_isShortageScreenOpen;
+        },
+      );
       final failure = result.exceptionOrNull();
+      if (failure is AppFailure && failure.code == 'SAVE_CANCELLED') return result;
       if (!_disposed &&
           failure is AppFailure &&
           _cart?.codCarrinhoPercurso == saveParams.codCarrinhoPercurso &&

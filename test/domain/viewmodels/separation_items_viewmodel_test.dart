@@ -33,7 +33,7 @@ class _Conflict extends Fake implements CancelCartUseCase {
   int calls = 0;
   @override
   Future<Result<CartCancellation>> prepare(CartStage cart, {SeparationItemConsultationModel? selected}) async =>
-      Success(CartCancellation(cart, 1, [], individual: false));
+      Success(CartCancellation(cart, 1, [], individual: false, physicalScans: []));
   @override
   Future<Result<Unit>> call(CartCancellation request) async {
     calls++;

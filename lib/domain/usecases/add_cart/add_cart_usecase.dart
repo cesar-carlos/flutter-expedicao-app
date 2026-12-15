@@ -1,3 +1,6 @@
+import 'package:data7_expedicao/domain/models/situation/situation_model.dart';
+import 'package:data7_expedicao/domain/repositories/i_cart_opening_repository.dart';
+import 'package:data7_expedicao/domain/services/cart_stage_history.dart';
 import 'package:data7_expedicao/domain/models/separate_progress_consultation_model.dart';
 import 'package:data7_expedicao/domain/usecases/base_usecase.dart';
 import 'package:data7_expedicao/domain/models/expedition_cart_model.dart';
@@ -33,7 +36,11 @@ class AddCartUseCase extends UseCase<AddCartSuccess, AddCartParams> {
   final BasicConsultationRepository<SeparateProgressConsultationModel> progress;
   final IUserSessionService _userSessionService;
 
+  final ICartOpeningRepository opening;
+  final _pending = <(int, int)>{};
+
   AddCartUseCase({
+    required this.opening,
     required this.progress,
     required BasicRepository<ExpeditionCartModel> cartRepository,
     required BasicRepository<ExpeditionCartRouteModel> cartRouteRepository,
@@ -52,6 +59,17 @@ class AddCartUseCase extends UseCase<AddCartSuccess, AddCartParams> {
 
   @override
   Future<Result<AddCartSuccess>> call(AddCartParams params) async {
+    if (params.origem != ExpeditionOrigem.separacaoEstoque) return _add(params);
+    final key = (params.codEmpresa, params.codCarrinho);
+    if (!_pending.add(key)) return failure(AddCartFailure.generic('Abertura já em andamento.'));
+    try {
+      return await _add(params);
+    } finally {
+      _pending.remove(key);
+    }
+  }
+
+  Future<Result<AddCartSuccess>> _add(AddCartParams params) async {
     try {
       if (!params.isValid) {
         final errors = params.validationErrors.join(', ');
@@ -67,12 +85,7 @@ class AddCartUseCase extends UseCase<AddCartSuccess, AddCartParams> {
       }
       final cartLookup = _findCartByCode(params.codEmpresa, params.codCarrinho);
       final routeLookup = _findRoute(params);
-      final (user, cartsResult, internshipResult, routeResult) = await (
-        _loadAndEnsureUserSystemModel(),
-        cartLookup,
-        _findInternship(params.origem),
-        routeLookup,
-      ).wait;
+      final (user, cartsResult, routeResult) = await (_loadAndEnsureUserSystemModel(), cartLookup, routeLookup).wait;
 
       if (user?.userSystemModel == null) {
         return failure(AddCartFailure.userNotAuthenticated());
@@ -96,6 +109,22 @@ class AddCartUseCase extends UseCase<AddCartSuccess, AddCartParams> {
       }
       final resolvedCodCarrinhoPercurso = routeResult.getOrNull()!;
 
+      if (params.origem == ExpeditionOrigem.separacaoEstoque) {
+        if (cart.ativo != Situation.ativo) return failure(AddCartFailure.generic('Carrinho inativo.'));
+        final scanned = params.scannedCart;
+        if (scanned != null &&
+            (scanned.ativo != Situation.ativo ||
+                scanned.situacao != ExpeditionCartSituation.liberado ||
+                scanned.codigoBarras != cart.codigoBarras)) {
+          return failure(AddCartFailure.generic('O cadastro mudou. Confira o carrinho e leia novamente.'));
+        }
+        final operatorId = user!.userSystemModel!.codUsuario;
+        if (operatorId <= 0 || resolvedCodCarrinhoPercurso <= 0) {
+          return failure(AddCartFailure.invalidParameters('Confira o operador e o percurso.'));
+        }
+        return await _openSeparation(params, resolvedCodCarrinhoPercurso, operatorId);
+      }
+      final internshipResult = await _findInternship(params.origem);
       final internshipFailure = _failureFrom(internshipResult);
       if (internshipFailure != null) {
         return internshipFailure;
@@ -138,6 +167,75 @@ class AddCartUseCase extends UseCase<AddCartSuccess, AddCartParams> {
     }
   }
 
+  Future<Result<AddCartSuccess>> _openSeparation(AddCartParams p, int route, int operatorId) async {
+    try {
+      final item = await opening.open(
+        company: p.codEmpresa,
+        document: p.codOrigem,
+        cart: p.codCarrinho,
+        route: route,
+        user: operatorId,
+      );
+      final (cartResult, current, rows) = await (
+        _findCartByCode(p.codEmpresa, p.codCarrinho),
+        _findRoute(p),
+        _cartRouteInternshipRepository.select(
+          QueryBuilder()
+            ..equals('CodEmpresa', p.codEmpresa)
+            ..equals('CodCarrinhoPercurso', route)
+            ..equals('Item', item),
+        ),
+      ).wait;
+      final cart = cartResult.getOrNull();
+      bool matches(ExpeditionCartRouteInternshipModel stage) =>
+          stage.codEmpresa == p.codEmpresa &&
+          stage.codOrigem == p.codOrigem &&
+          stage.origem == p.origem &&
+          stage.codCarrinho == p.codCarrinho &&
+          stage.codCarrinhoPercurso == route &&
+          stage.item == item &&
+          stage.codUsuarioInicio == operatorId &&
+          stage.codPercursoEstagio > 0 &&
+          stage.situacao == ExpeditionSituation.separando &&
+          stage.dataFinalizacao == null &&
+          (stage.horaFinalizacao ?? '').trim().isEmpty;
+      if (cart == null ||
+          cart.ativo != Situation.ativo ||
+          cart.situacao != ExpeditionCartSituation.emSeparacao ||
+          (cart.codCarrinhoPercurso != null && cart.codCarrinhoPercurso != route) ||
+          current.getOrNull() != route ||
+          rows.length != 1 ||
+          !matches(rows.single) ||
+          (cart.codOrigem != null && cart.codOrigem != p.codOrigem) ||
+          (cart.origem != ExpeditionOrigem.vazio && cart.origem != p.origem) ||
+          (cart.codUsuarioInicio != null && cart.codUsuarioInicio != operatorId) ||
+          (cart.codPercursoEstagio != null && cart.codPercursoEstagio != rows.single.codPercursoEstagio)) {
+        throw DataFailure(message: 'Abertura divergente. Confira o percurso e o estágio.');
+      }
+      final confirmed = await CartStageHistory.latest(
+        company: p.codEmpresa,
+        cart: p.codCarrinho,
+        load: _cartRouteInternshipRepository.select,
+        matches: (stage) =>
+            matches(stage) &&
+            stage.codPercursoEstagio == rows.single.codPercursoEstagio &&
+            stage.dataInicio == rows.single.dataInicio &&
+            stage.horaInicio == rows.single.horaInicio,
+      );
+      if (confirmed == null) throw DataFailure(code: '50092', message: 'Uso do carrinho divergente.');
+      return success(
+        AddCartSuccess(
+          addedCart: cart,
+          stage: confirmed,
+          codCarrinhoPercurso: route,
+          message: 'Carrinho ${cart.codCarrinho} adicionado com sucesso à separação',
+        ),
+      );
+    } catch (error) {
+      return _reviewOpening(p, route, error);
+    }
+  }
+
   Result<AddCartSuccess>? _failureFrom<T extends Object>(Result<T> result) {
     if (result.isSuccess()) {
       return null;
@@ -151,6 +249,13 @@ class AddCartUseCase extends UseCase<AddCartSuccess, AddCartParams> {
 
   Future<Result<AddCartSuccess>> _reviewOpening(AddCartParams p, int route, Object error) async {
     AppLogger.warning('Inclusão do carrinho sem confirmação', tag: 'AddCartUseCase', error: error);
+    final problem = AppFailure.fromCaught(error);
+    var reason = switch (problem.code) {
+      '50090' => 'Confira o vínculo, a situação do documento e a autorização do operador.',
+      '50092' => 'O uso do carrinho mudou. Confira o histórico antes de prosseguir.',
+      'NOT_FOUND' => 'Verifique se o servidor suporta a abertura transacional.',
+      _ => 'Abertura não confirmada. Confira o carrinho e o percurso antes de prosseguir.',
+    };
     try {
       final (cart, stages, current) = await (
         _findCartByCode(p.codEmpresa, p.codCarrinho),
@@ -163,7 +268,24 @@ class AddCartUseCase extends UseCase<AddCartSuccess, AddCartParams> {
         ),
         _findRoute(p),
       ).wait;
-      if (cart.isSuccess() && current.getOrNull() == route && stages.isEmpty) {
+      if (p.origem == ExpeditionOrigem.separacaoEstoque &&
+          current.getOrNull() == route &&
+          cart.getOrNull()?.situacao == ExpeditionCartSituation.emSeparacao &&
+          stages.any(
+            (stage) =>
+                stage.codEmpresa == p.codEmpresa &&
+                stage.origem == p.origem &&
+                stage.codOrigem == p.codOrigem &&
+                stage.codCarrinhoPercurso == route &&
+                stage.codCarrinho == p.codCarrinho &&
+                stage.situacao == ExpeditionSituation.separando,
+          )) {
+        reason = '$reason Há um estágio aberto. Não repita a inclusão.';
+      }
+      if (p.origem != ExpeditionOrigem.separacaoEstoque &&
+          cart.isSuccess() &&
+          current.getOrNull() == route &&
+          stages.isEmpty) {
         return failure(
           AddCartFailure.repositoryError(
             'Inclusão não confirmada. Confira o cadastro e o percurso antes de tentar novamente.',
@@ -172,6 +294,15 @@ class AddCartUseCase extends UseCase<AddCartSuccess, AddCartParams> {
       }
     } catch (e, stack) {
       AppLogger.warning('Falha ao reler a abertura', tag: 'AddCartUseCase', error: e, stackTrace: stack);
+    }
+    if (p.origem == ExpeditionOrigem.separacaoEstoque) {
+      return failure(
+        AddCartFailure(
+          code: problem.code ?? 'REPOSITORY_ERROR',
+          message: '$reason Recarregue a separação. ${AppFailure.forUser(problem)}',
+          exception: error,
+        ),
+      );
     }
     return failure(
       AddCartFailure.repositoryError(

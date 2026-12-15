@@ -36,7 +36,12 @@ class _Query<T> implements BasicConsultationRepository<T> {
 }
 
 void main() {
-  for (final (action, status) in [('salvar', 'SEPARADO'), ('cancelar', 'CANCELADA')]) {
+  for (final (action, status) in [
+    ('abrir', 'SEPARANDO'),
+    ('reabrir', 'SEPARANDO'),
+    ('salvar', 'SEPARADO'),
+    ('cancelar', 'CANCELADA'),
+  ]) {
     test('$action outra sessão atualiza estágio e documento uma vez por recibo', () async {
       final receipt = {
         'CodEmpresa': 1,
@@ -73,7 +78,7 @@ void main() {
           cart: cart,
         );
       }
-      expect(events.subscriptions, 2);
+      expect(events.subscriptions, 4);
       final remote = BasicEventModel.create(
         session: 'other',
         data: {

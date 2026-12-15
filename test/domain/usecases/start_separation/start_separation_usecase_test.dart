@@ -123,6 +123,15 @@ void main() {
       expect(f.details, contains('55'));
     });
 
+    test('documento duplicado impede criação de percurso', () async {
+      configure(separations: [baseSeparation(), baseSeparation()]);
+      final result = await useCase(
+        const StartSeparationParams(codEmpresa: 1, origem: ExpeditionOrigem.separacaoEstoque, codOrigem: 100),
+      );
+      expect(result.isError(), isTrue);
+      expect(cartRouteRepo.items, isEmpty);
+    });
+
     test('sucesso cria rota e atualiza separacao para separando', () async {
       configure();
 

@@ -1,3 +1,4 @@
+import 'package:data7_expedicao/domain/models/expedition_cart_route_internship_model.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 import 'package:data7_expedicao/domain/models/expedition_cart_route_internship_consultation_model.dart';
@@ -34,6 +35,18 @@ void main() {
       horaInicio: '14:18:26',
     );
   }
+
+  test('abertura automática exige o mesmo estágio SE confirmado pelo servidor', () {
+    final cart = buildCart();
+    final stage = ExpeditionCartRouteInternshipModel.fromJson(cart.toJson());
+    ExpeditionCartRouteInternshipConsultationModel? select(List<ExpeditionCartRouteInternshipConsultationModel> rows) =>
+        findAddedCartForAutoOpen(carts: rows, codCarrinho: 5, codCarrinhoPercurso: 289597, expected: stage);
+    expect(select([cart]), same(cart));
+    expect(select([buildCart(item: '00004')]), isNull);
+    expect(select([buildCart(codOrigem: 42)]), isNull);
+    expect(select([cart, cart]), isNull);
+    expect(select([buildCart(situacao: ExpeditionSituation.aguardando)]), isNull);
+  });
 
   group('isCartAvailableForAutoOpen', () {
     test('should allow aguardando and separando', () {

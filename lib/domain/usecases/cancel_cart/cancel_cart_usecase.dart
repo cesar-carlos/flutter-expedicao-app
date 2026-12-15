@@ -16,6 +16,7 @@ import 'package:data7_expedicao/domain/repositories/basic_consultation_repositor
 import 'package:data7_expedicao/domain/repositories/basic_repository.dart';
 import 'package:data7_expedicao/domain/repositories/i_cart_cancellation_repository.dart';
 import 'package:data7_expedicao/domain/repositories/i_stock_shortage_repository.dart';
+import 'package:data7_expedicao/domain/services/cart_stage_history.dart';
 import 'package:data7_expedicao/domain/services/i_user_session_service.dart';
 import 'package:data7_expedicao/domain/services/stock_shortage_pending_guard.dart';
 
@@ -90,7 +91,25 @@ class CancelCartUseCase {
           throw const StockShortageFailure('Selecione um estágio de separação aberto.');
         }
         final user = await _operator(cart);
-        final stage = await readStage(cart);
+        final stage = selected != null
+            ? await readStage(cart)
+            : await CartStageHistory.latest<CartStage>(
+                company: cart.codEmpresa,
+                cart: cart.codCarrinho,
+                load: stages.selectConsultation,
+                matches: (row) =>
+                    row.codCarrinhoPercurso == cart.codCarrinhoPercurso &&
+                    row.item == cart.item &&
+                    row.origem == cart.origem &&
+                    row.codOrigem == cart.codOrigem &&
+                    row.codUsuarioInicio == cart.codUsuarioInicio,
+              );
+        if (stage == null) {
+          throw const StockShortageFailure(
+            'Histórico divergente ou ambíguo. Confira o último uso do carrinho.',
+            code: '50092',
+          );
+        }
         if (stage.situacao != ExpeditionSituation.separando) throw const StockShortageFailure('Estágio já encerrado.');
         final rows = await readScans(stage);
         if (rows.any(
@@ -152,7 +171,31 @@ class CancelCartUseCase {
             verified.add(await _verify(mark, stage, requested, user));
           }
         }
-        final request = CartCancellation(stage, user.codUsuario, verified, individual: selected != null);
+        final physical = rows.where(
+          (row) =>
+              row.situacao == ExpeditionItemSituation.separado || row.situacao == ExpeditionItemSituation.finalizado,
+        );
+        if (selected == null &&
+            (rows.map((row) => row.item).toSet().length != rows.length ||
+                rows.any((row) => !const {'SP', 'FN', 'CA', 'QE'}.contains(row.situacao.code)) ||
+                physical.any(
+                  (row) =>
+                      !RegExp(r'^\d{5}$').hasMatch(row.item) ||
+                      row.item == '00000' ||
+                      row.codProduto <= 0 ||
+                      row.codSeparador <= 0 ||
+                      !row.quantidade.isFinite ||
+                      row.quantidade <= 0,
+                ))) {
+          throw const StockShortageFailure('Itens inconsistentes. Confira o carrinho antes de cancelar.');
+        }
+        final request = CartCancellation(
+          stage,
+          user.codUsuario,
+          verified,
+          individual: selected != null,
+          physicalScans: physical,
+        );
         _pending[request] = true;
         return request;
       });

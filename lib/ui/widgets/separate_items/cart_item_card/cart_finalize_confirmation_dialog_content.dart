@@ -6,6 +6,8 @@ import 'package:data7_expedicao/core/theme/app_fonts.dart';
 
 class CartFinalizeConfirmationDialogContent extends StatelessWidget {
   final int codCarrinho;
+  final int physicalCount;
+  final int shortageCount;
   final bool hasPending;
   final int pendingCount;
   final VoidCallback onCancel;
@@ -14,6 +16,8 @@ class CartFinalizeConfirmationDialogContent extends StatelessWidget {
   const CartFinalizeConfirmationDialogContent({
     super.key,
     required this.codCarrinho,
+    required this.physicalCount,
+    required this.shortageCount,
     required this.hasPending,
     required this.pendingCount,
     required this.onCancel,
@@ -29,6 +33,7 @@ class CartFinalizeConfirmationDialogContent extends StatelessWidget {
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
           Text('Deseja realmente salvar o carrinho #$codCarrinho?'),
+          Text('Leituras físicas: $physicalCount • Marcas de falta: $shortageCount'),
           if (hasPending) ...[
             const SizedBox(height: UIConstants.defaultPadding),
             Container(

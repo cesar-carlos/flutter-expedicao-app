@@ -139,26 +139,22 @@ class PickingFlowController {
     AppLogger.progress('Socket validado com sucesso', tag: 'PickingFlowController');
 
     _isFinishing = true;
-    final confirmed = await _showFinishConfirmationDialog(navigator);
-    if (!confirmed) {
-      _isFinishing = false;
-      return;
-    }
-    if (!navigator.mounted) {
-      _isFinishing = false;
-      return;
-    }
-
     viewModel.stopCartEventMonitoring();
     _showLoadingDialog(navigator);
-    // yield one event-loop tick so the dialog builder executes before saveCart starts
-    await Future<void>.delayed(Duration.zero);
-
-    AppLogger.progress('Iniciando salvamento transacional', tag: 'PickingFlowController');
-
     bool savedSuccessfully = false;
     try {
-      final result = await viewModel.saveCart();
+      await WidgetsBinding.instance.endOfFrame;
+      final result = await viewModel.saveCart(
+        confirm: (physical, shortages) async {
+          _ensureLoadingDialogClosed();
+          if (!navigator.mounted) return false;
+          final confirmed = await _showFinishConfirmationDialog(navigator, physical, shortages);
+          if (!confirmed || !navigator.mounted) return false;
+          _showLoadingDialog(navigator);
+          await WidgetsBinding.instance.endOfFrame;
+          return navigator.mounted;
+        },
+      );
       result.fold(
         (_) {
           savedSuccessfully = true;
@@ -185,7 +181,11 @@ class PickingFlowController {
           AppLogger.info('Retornando para tela anterior', tag: 'PickingFlowController');
         },
         (failure) {
-          final message = AppFailure.forUser(failure, fallback: 'Erro ao salvar carrinho. Tente novamente.');
+          if (failure is AppFailure && failure.code == 'SAVE_CANCELLED') {
+            _ensureLoadingDialogClosed();
+            return;
+          }
+          final message = AppFailure.forUser(failure, fallback: 'Confira o estado do carrinho antes de prosseguir.');
           final details = failure is SaveSeparationCartFailure ? failure.details : null;
           if (navigator.mounted) {
             void doPopsAndDialog() {
@@ -356,7 +356,7 @@ class PickingFlowController {
     );
   }
 
-  Future<bool> _showFinishConfirmationDialog(BuildContext context) async {
+  Future<bool> _showFinishConfirmationDialog(BuildContext context, int physical, int shortages) async {
     final cart = viewModel.cart;
     if (cart == null) return false;
 
@@ -393,6 +393,8 @@ class PickingFlowController {
                     Text('Confirma finalização do carrinho ${cart.nomeCarrinho}?'),
                     SizedBox(height: UIConstants.defaultPadding),
                     _buildInfoRow('Código', '#${cart.codCarrinho}'),
+                    _buildInfoRow('Leituras físicas', '$physical'),
+                    _buildInfoRow('Marcas de falta', '$shortages'),
                     _buildInfoRow('Itens totais', '$totalItems'),
                     _buildInfoRow('Itens separados', '$completedItems'),
                     _buildInfoRow('Progresso', '${(progress * 100).toInt()}%'),

@@ -227,6 +227,8 @@ void main() {
       expect(vm.lastAddSuccess, isNotNull);
       expect(vm.lastAddSuccess!.addedCart.codCarrinho, equals(10));
       expect(vm.lastAddSuccess!.codCarrinhoPercurso, equals(20));
+      expect(await vm.addCartToSeparation(), isFalse);
+      expect(vm.successCounter, 1);
     });
 
     test('should clear stale cart data and stop countdown while a new scan is in progress', () async {

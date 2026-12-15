@@ -78,7 +78,13 @@ class StartSeparationUseCase {
         QueryBuilder().equals('CodEmpresa', params.codEmpresa).equals('CodSepararEstoque', params.codOrigem),
       );
 
-      return separations.isNotEmpty ? separations.first : null;
+      if (separations.isEmpty) return null;
+      if (separations.length != 1 ||
+          separations.single.codEmpresa != params.codEmpresa ||
+          separations.single.codSepararEstoque != params.codOrigem) {
+        throw DataFailure(message: 'Separação divergente ou duplicada. Recarregue o documento.');
+      }
+      return separations.single;
     } catch (e, stackTrace) {
       AppLogger.error(
         'Erro ao buscar separação existente',
@@ -103,7 +109,16 @@ class StartSeparationUseCase {
       if (cartRoutes.length > 1) {
         throw DataFailure(message: 'Mais de um percurso aberto. Confira a separação antes de continuar.');
       }
-      return cartRoutes.isNotEmpty ? cartRoutes.single : null;
+      if (cartRoutes.isEmpty) return null;
+      final route = cartRoutes.single;
+      if (route.codEmpresa != params.codEmpresa ||
+          route.codOrigem != params.codOrigem ||
+          route.origem != params.origem ||
+          route.codCarrinhoPercurso <= 0 ||
+          route.situacao != ExpeditionCartSituation.emSeparacao) {
+        throw DataFailure(message: 'Percurso divergente. Recarregue o documento.');
+      }
+      return route;
     } catch (e, stackTrace) {
       AppLogger.error(
         'Erro ao buscar carrinho percurso existente',

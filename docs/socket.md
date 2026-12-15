@@ -124,6 +124,41 @@ automática. O picking cancela a espera e a fila de ressincronização,
 sem reenviar operações em andamento. O usuário pode reconectar pelo diálogo
 de sessão encerrada. O coletor não chama o endpoint interno de emergência.
 
+## Abertura transacional
+
+O servidor precisa oferecer os dois canais antes da atualização do mobile.
+O fluxo se aplica ao percurso de separação (`SE`), inclusive quando o
+documento vem de orçamento (`OB`) ou compra (`CP`). A conferência (`CO`)
+mantém seu fluxo. O início do percurso continua separado da abertura.
+
+1. Confirme carrinho ativo e `LIBERADO`, documento `SEPARANDO` e um único
+   percurso ativo da empresa e da separação. Confira também o vínculo do operador.
+2. Consulte `separacao.carrinho.contexto` com `Where` contendo apenas
+   `[{"key":"CodEmpresa","value":1},{"key":"CodCarrinho","value":3}]`,
+   com os códigos reais. Exija uma linha em `Data` com os dois códigos
+   correspondentes e `VersaoCarrinho` de 64 caracteres hexadecimais maiúsculos.
+3. Na mesma sessão, envie `separacao.carrinho.abrir` uma vez. A lista
+   `Mutation` contém um objeto com `CodEmpresa`, `CodSepararEstoque`,
+   `CodCarrinho`, `CodCarrinhoPercurso`, `CodUsuario` (inteiros positivos)
+   e a versão intacta em `VersaoCarrinho`. O servidor valida o negócio,
+   resolve o estágio, o usuário e o horário e grava a reserva e o estágio juntos.
+4. O recibo em `Mutation` contém uma única linha com os quatro códigos de
+   identificação, sem `CodUsuario`, mais `ItemCarrinhoPercurso` (cinco
+   dígitos diferentes de `00000`) e `Situacao=SEPARANDO`. Confira o cadastro,
+   o documento, o percurso, o estágio exato, o operador e o último uso antes
+   de entrar no picking. A atualização da lista só pode abrir esse estágio.
+
+Em `50090`, confira situação, vínculo e permissões. Em `50092`, confira o
+histórico e a versão. Após timeout, reconexão ou recibo divergente, releia
+o estado e recarregue a separação. Mesmo com estágio aberto, a releitura
+isolada não confirma a autoria do comando. O mobile não repete a gravação,
+não usa CRUD como alternativa e exige nova leitura para outra inclusão.
+
+Os eventos pós-commit `separacao.carrinho.abrir.listen` e
+`separacao.carrinho.reabrir.listen` trazem o recibo compacto. O coletor
+relê o estágio e o documento para atualizar as telas. Só o desktop envia
+a reabertura por F6.
+
 ## Salvamento transacional
 
 **Implante o servidor com o evento de salvamento antes do coletor.**
@@ -138,6 +173,21 @@ uma única mutação em `separacao.carrinho.salvar` com `CodEmpresa`,
 páginas de SP, FN e QE, sem CA. Cada registro contém `Item` da leitura ou
 marca, `CodProduto`, `Situacao` e `Quantidade` positiva em texto decimal
 com quatro casas. Os itens do estágio e das leituras têm cinco dígitos.
+
+No picking e na lista de carrinhos, o coletor carrega todas as páginas
+antes da confirmação. O diálogo mostra quantas leituras físicas e marcas
+de falta serão enviadas. Se outra sessão alterar os itens durante a
+confirmação, o pedido conserva a lista original. Em `50092`, releia os
+dados e peça nova confirmação.
+
+Antes de salvar ou cancelar o carrinho inteiro, o coletor consulta o
+[histórico de uso](../lib/domain/services/cart_stage_history.dart) por empresa
+e carrinho, incluindo outros documentos e estágios encerrados. O último uso
+é definido pela data e hora de início. Em empate no mesmo percurso, prevalece
+o maior item de cinco dígitos. O coletor repete a consulta uma vez se não
+identificar o estágio selecionado. Persistindo empate entre percursos no
+último horário, outro uso aberto, dados inválidos ou vínculo divergente,
+interrompa a operação e confira o histórico. A reabertura por F6 é do desktop.
 
 O recibo único deve repetir as cinco chaves do carrinho e indicar
 `Situacao=SEPARADO`. O evento `separacao.carrinho.salvar.listen` dispara
@@ -158,10 +208,20 @@ Consulte `socket/falta-estoque-cliente.md` no servidor e o
 [validação no emulador](separacao/falta-estoque-teste-manual.md#validação-executada--reabertura-da-observação-2026-12-07)
 cobre a reabertura da observação em 07/12/2026.
 
+### Pré-requisitos por operação
+
+O acesso à tela e à rota exige debug ou `--dart-define=FALTA_ESTOQUE_TESTE=true`.
+Conferir também a versão instalada do servidor e a linhagem da base.
+
+| Operação | O que conferir no servidor |
+| --- | --- |
+| Registrar e corrigir | Eventos de falta habilitados e contrato de correção V000015 ou equivalente. Na linhagem Estacao V9 limpa, V000016 habilita o contrato sem exigir V000014 e V000015. |
+| Registrar e corrigir compra (`CP`) | O servidor verifica também a V000018 e seu checksum na consulta e na gravação. Em caso de `50090` por migração ausente, inválida ou pendente, solicitar revisão do histórico da base. |
+| Cancelar o carrinho | [Evento da versão 1.1.40](#cancelamento-no-servidor-1140) e cadeia verificada até V000019, inclusive sem QE. |
+| Salvar o carrinho | [Evento de salvamento](#salvamento-transacional) posterior à 1.1.40, inclusive sem QE. |
+
 ### Registro e correção
 
-Confira os eventos habilitados e V15/V16 da linhagem da base. O acesso à
-tela e à rota exige debug ou `--dart-define=FALTA_ESTOQUE_TESTE=true`.
 Use o menu de opções para o próximo item ou a lista para selecionar a linha.
 Empresa, separação e item solicitado identificam a linha. A marca de falta
 (QE) tem chave própria.
@@ -171,14 +231,17 @@ Empresa, separação e item solicitado identificam a linha. A marca de falta
 | Informar falta | `separacao.falta.contexto` → `separacao.falta.registro` | Saldo disponível, com seleção de carrinho, percurso e estágio. |
 | Alterar falta | `separacao.falta.correcao.contexto` → `separacao.falta.correcao` | Total da falta atual e último `Motivo`. Preserva ocorrência, marca e destino. |
 
-O contexto com falta ativa ou a recusa `50090` específica de ocorrência
-existente abre a consulta de correção. Outras recusas permanecem visíveis.
+Ao consultar para registro, uma falta positiva ou a recusa `50090` específica
+de ocorrência existente abre a consulta de correção. Essa troca só ocorre
+na consulta. Uma recusa ao gravar exige nova decisão do operador.
 O motivo é obrigatório e aceita até 1.000 caracteres. Sem `Motivo` na
 resposta de servidores antigos, a observação abre vazia. Notificações
 não sobrescrevem a edição em andamento.
 
-O total positivo substitui a falta anterior. Para zerar, use a lixeira.
-A tela usa vírgula e o protocolo usa ponto com quatro casas decimais.
+O total positivo substitui a falta anterior e pode chegar até o solicitado
+menos o físico. Para zerar, use **Produtos Separados → Cancelar falta**.
+A tela aceita vírgula ou ponto e até quatro casas decimais. O protocolo
+usa ponto e quatro casas decimais.
 Confira o [cálculo do saldo e avanço](separacao/picking-implementation-analysis.md#saldo-e-avanço)
 e o [fechamento do carrinho](separacao/auto-save-implementation.md).
 A decisão final sobre fechamento e conferência cabe ao servidor.
@@ -190,7 +253,10 @@ envia a revisão do contexto em `RevisaoEsperada`. Antes do envio, grava
 o comando no Hive por URL, operador, empresa, separação e item.
 O UUID de `Operacao` identifica a gravação mesmo após reconexão.
 
-- Sucesso ou recusa definitiva `50090`, `50091`, `50092` ou `NOT_FOUND` remove a pendência.
+- O coletor remove a pendência após sucesso ou recusa com código `50090`,
+  `50091`, `50092` ou `NOT_FOUND`. Após recusa, use **Recarregar contexto**.
+  Em caso de revisão desatualizada (`50092`), confira os valores atuais
+  antes de confirmar uma nova operação.
 - Resposta inconclusiva mantém conteúdo, UUID e `SessionId`. Somente
   **Verificar / reenviar operação** reenvia o comando original.
 - A pendência bloqueia coleta da linha, fechamento e exclusões protegidas
@@ -227,6 +293,10 @@ substituir a operação por gravações avulsas.
 Exija recibo único do carrinho com a mesma chave e situação `CANCELADA`.
 Releia estágio, carrinho, itens, documento e auditoria CP do percurso
 e estágio originais. O carrinho físico pode já estar em outro uso.
+Para cada leitura SP ou FN anterior à confirmação, confira a mesma chave
+em CA, com produto, unidade, separador e quantidade preservados. A ausência
+de itens ativos por si só não comprova o cancelamento. Uma leitura ausente
+ou divergente exige revisão mesmo com auditoria.
 Na outra sessão, [CartCancellationEvents](../lib/data/services/cart_cancellation_events.dart)
 deduplica `separacao.carrinho.cancelar.listen` por sessão, resposta, empresa,
 documento, percurso e estágio. A atualização das telas usa os dados relidos.

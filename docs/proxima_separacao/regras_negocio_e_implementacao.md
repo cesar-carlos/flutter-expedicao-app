@@ -48,15 +48,16 @@ ou `SEPARANDO`. Para o operador com setor, o fluxo verifica o vínculo e a
 Um carrinho aberto do operador ainda conta como trabalho pendente.
 Uma consulta sem linhas, isoladamente, não comprova conclusão.
 
-Antes de reservar o carrinho, o coletor relê o cadastro e exige documento
-em `SEPARANDO` e um único percurso `SE` em `EM SEPARACAO` na empresa e no
-documento selecionados. Um código de percurso obtido anteriormente precisa
-coincidir com essa consulta. Em início concorrente, atualize a separação
-antes de adicionar novamente. Se a inclusão falhar após a reserva, confira
-o cadastro e o estágio. O coletor não libera automaticamente o carrinho.
+Para a [abertura transacional](../socket.md#abertura-transacional), o
+coletor relê o cadastro e exige carrinho ativo e livre, documento em
+`SEPARANDO` e um único percurso `SE` em `EM SEPARACAO` na empresa e no
+documento selecionados. O percurso deve corresponder ao consultado ou
+iniciado. Em início concorrente, atualize a separação antes de prosseguir.
 
-Após incluir, a tela relê a lista e procura o carrinho pelo código e percurso
-retornados. Para editar, salvar ou cancelar, consulte as
+O servidor reserva o carrinho e cria o estágio em uma operação versionada.
+Se a resposta se perder, confira o uso atual antes de qualquer nova inclusão.
+A tela só entra automaticamente no estágio confirmado pelo recibo e pela
+releitura, com o mesmo operador e o mesmo item do percurso. Para editar, salvar ou cancelar, consulte as
 [permissões do carrinho e a autoria das faltas](../separacao/cart-validation-service.md).
 
 ## Teste de regressão

@@ -2,19 +2,30 @@ import 'package:data7_expedicao/core/utils/app_helper.dart';
 import 'package:data7_expedicao/core/utils/json_parse_helpers.dart';
 import 'package:data7_expedicao/domain/models/situation/expedition_situation_model.dart';
 import 'package:data7_expedicao/domain/models/expedition_origem_model.dart';
+import 'package:data7_expedicao/domain/models/i_cart_stage.dart';
 import 'package:data7_expedicao/core/results/index.dart';
 
-class ExpeditionCartRouteInternshipModel {
+class ExpeditionCartRouteInternshipModel implements ICartStage {
+  @override
   final int codEmpresa;
+  @override
   final int codCarrinhoPercurso;
+  @override
   final String item;
+  @override
   final ExpeditionOrigem origem;
+  @override
   final int codOrigem;
   final int codPercursoEstagio;
+  @override
   final int codCarrinho;
+  @override
   final ExpeditionSituation situacao;
+  @override
   final DateTime dataInicio;
+  @override
   final String horaInicio;
+  @override
   final int codUsuarioInicio;
   final String nomeUsuarioInicio;
   final DateTime? dataFinalizacao;
@@ -94,10 +105,11 @@ class ExpeditionCartRouteInternshipModel {
       codOrigem: JsonParse.parseIntOr(json['CodOrigem'], 0),
       codPercursoEstagio: JsonParse.parseIntOr(json['CodPercursoEstagio'], 0),
       codCarrinho: JsonParse.parseIntOr(json['CodCarrinho'], 0),
-      situacao: ExpeditionSituation.fromCode(JsonParse.parseStringOr(json['Situacao'], '')) ??
+      situacao:
+          ExpeditionSituation.fromCode(JsonParse.parseStringOr(json['Situacao'], '')) ??
           ExpeditionSituation.naoLocalizada,
       dataInicio: JsonParse.parseDateTimeOr(json['DataInicio'], DateTime.fromMillisecondsSinceEpoch(0)),
-      horaInicio: JsonParse.parseStringOr(json['HoraInicio'], '00:00:00'),
+      horaInicio: JsonParse.parseStringOr(json['HoraInicio'], ''),
       codUsuarioInicio: JsonParse.parseIntOr(json['CodUsuarioInicio'], 0),
       nomeUsuarioInicio: JsonParse.parseStringOr(json['NomeUsuarioInicio'], ''),
       dataFinalizacao: AppHelper.tryStringToDateOrNull(json['DataFinalizacao']),

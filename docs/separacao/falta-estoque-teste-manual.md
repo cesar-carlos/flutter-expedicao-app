@@ -1,21 +1,20 @@
 # Falta de estoque — roteiro de teste manual
 
-Revisado em 2026-12-12. Este roteiro define resultados esperados e registra
-abaixo a validação executada da reabertura da observação no emulador. Os demais
-cenários não estão homologados por esse registro. A integração está em
+Revisado em 15/12/2026. Os cenários abaixo descrevem resultados esperados.
+A única [validação registrada neste roteiro](#validação-executada--reabertura-da-observação-2026-12-07)
+foi a reabertura da observação no emulador. A integração está em
 [Integração com o servidor](../socket.md#falta-de-estoque-no-exp).
 O contrato de negócio permanece nos documentos do servidor
 `docs/socket/falta-estoque-cliente.md`,
-`docs/socket/falta-estoque-correcao-implementacao.md` e
-`docs/socket/cancelamento-carrinho.md`.
+`docs/socket/falta-estoque-correcao-implementacao.md`,
+`docs/socket/cancelamento-carrinho.md` e `docs/socket/salvamento-carrinho.md`.
 
 ## Preparação
 
 - Usar uma base/cópia autorizada para testes, sem pedidos reais.
-- Registrar versão do coletor, servidor, base e migração verificada. Registro
-  e correção exigem os eventos habilitados e V15/V16 da linhagem correspondente.
-  Para cancelamento, conferir servidor compatível com 1.1.40 e migrações
-  até V000019, inclusive no ensaio com carrinho sem faltas.
+- Registrar as versões do coletor e do servidor, a base, a origem do documento
+  e as migrações verificadas. Conferir os [pré-requisitos por operação](../socket.md#pré-requisitos-por-operação)
+  antes do ensaio, inclusive para carrinhos sem faltas.
 - Usar debug ou build com `--dart-define=FALTA_ESTOQUE_TESTE=true`.
   Release normal deve manter a ação indisponível.
 - Preparar usuário A com setor permitido e usuário B para testar autoria.
@@ -23,12 +22,19 @@ O contrato de negócio permanece nos documentos do servidor
 - Preparar uma linha de 10 unidades solicitadas e coletar 7 físicas.
   Manter o carrinho aberto até concluir registro, correção e cancelamento.
 - Reservar documentos independentes para fechamento parcial, falta total e
-  recusas por estágio/conferência. Tratar todas as linhas antes de fechar.
+  recusas por estágio, conferência ou armazenagem.
+
+**Como conferir os saldos.** A marca `QE` representa a quantidade em falta.
+O saldo para coleta é o solicitado menos o físico e a falta ativa. Com 10
+solicitadas, 7 físicas e falta 3, o saldo é zero. Para voltar a coletar uma
+unidade, alterar o total da falta para 2. Para liberar as três, cancelar a
+marca em **Produtos Separados**.
 
 ## 1. Registro e persistência
 
-1. Selecionar a linha pela lista de produtos ou abrir **Informar falta** no
-   menu de opções, quando ela for o próximo item do picking.
+1. Aguardar a conclusão das leituras pendentes. Abrir **Informar falta** em
+   **Produtos Pendentes** na linha escolhida ou no menu de opções para o
+   próximo item do picking.
 2. Conferir separação, item, produto, unidade, carrinho e saldos.
 3. Conferir que **Total não encontrado** vem preenchido com `3,0000`, sem
    gravação automática; informar motivo `Teste manual — falta parcial`.
@@ -143,6 +149,10 @@ uma segunda sessão. A homologação do servidor não substitui este ensaio.
    novamente. Em divergência, pedir revisão. Forçar falha de releitura e
    conferir que o aviso original permanece tanto na lixeira quanto no
    carrinho. Nenhum erro deve iniciar a sequência antiga de gravações.
+5. Na releitura após cancelamento, conferir cada físico SP e FN pela chave
+   original em CA. Em teste com resposta simulada, omitir um físico ou
+   alterar a quantidade de um CA. Mesmo com a auditoria CP correta, esperar
+   aviso de divergência e nenhum novo envio.
 
 ## 5. Autoria, setor e estado do documento
 
@@ -155,7 +165,9 @@ Usar casos independentes e conferir que recusas preservam os dados.
 | Setores positivos iguais | Setor permite; demais validações permanecem |
 | Um dos setores zero/nulo | Não recusa apenas por diferença de setor |
 | Estágio original fechado | Correção/cancelamento recusados; registro em estágio fechado também recusado |
-| Conferência existente/ativa ou retirada da venda, conforme operação | Recusa prevista pelo servidor, sem contorno local |
+| Conferência ou armazenagem ativa | Registro e correção recusados. Conferir que a marca existente foi preservada na tentativa de correção |
+| Ocorrência com retirada da venda | Correção recusada |
+| Compra (`CP`) sem V000018 válida ou com tentativa de migração pendente | Recusa `50090`. Solicitar revisão do histórico da base, sem trocar a origem nem reenviar automaticamente |
 | Falta desativada no coletor | Registro e correção indisponíveis. Cancelamento integral permitido apenas sem QE, pelo evento transacional |
 
 Reabertura do estágio não dispensa autoria, conferência ou outras condições.
@@ -164,11 +176,16 @@ executado e solicitar uma massa de teste válida ao responsável pelo servidor.
 
 ## 6. Fechamento e conferência
 
+Usar um documento de uma linha por caso. Tratar toda a demanda e salvar
+todos os carrinhos da tentativa. Conferir o estágio de cada carrinho
+(`SEPARADO`) separadamente da situação do documento e do percurso.
+Repetir para orçamento de balcão (`OB`) e compra (`CP`) com armazenagem habilitada.
+
 | Documento independente | Resultado esperado após salvar e reler |
 | --- | --- |
-| Solicitado 10, físico 7, falta 3 | Fechamento parcial conforme servidor; conferência somente do físico 7 |
-| Solicitado 10, físico 0, falta 10 | Carrinho somente com QE pode ser salvo; pendência de estoque, sem conferência vazia |
-| Documento sem falta | Fluxo normal preservado |
+| Solicitado 10, físico 7, falta 3 | `SEPARADO PARCIAL`. Somente as 7 físicas seguem para conferência (OB) ou armazenagem (CP) |
+| Solicitado 10, físico 0, falta 10 | Salvar o carrinho só com QE. Esperar `PENDENCIA ESTOQUE`, sem gerar conferência nem armazenagem |
+| Solicitado 10, físico 10, sem falta | `SEPARADO`. As 10 físicas seguem para a etapa correspondente |
 
 A situação exibida deve corresponder à persistida pelo servidor. QE não pode
 virar FN, quantidade física ou item de conferência. Sucesso de registro não
@@ -179,13 +196,21 @@ comprova devolução comercial nem entrega de aviso ao lançador.
 1. Use o servidor com [salvamento transacional](../socket.md#salvamento-transacional).
    Abra o mesmo carrinho em duas sessões autorizadas. Salve na primeira e
    confirme a atualização do estágio e do documento na segunda.
-2. Altere uma quantidade entre a consulta e o envio. Confira a recusa
-   e a releitura sem gravações parciais. Repita concorrendo com cancelamento.
+2. No picking e na lista de carrinhos, use mais de uma página com físicos
+   e QE. Confira as contagens no diálogo. Altere uma quantidade na segunda
+   sessão com o diálogo aberto. Confirme na primeira e verifique que o pedido
+   manteve os valores originais. Espere `50092` e releitura sem gravações
+   parciais. Repita concorrendo com cancelamento.
 3. Interrompa a resposta após o commit. Confira a recuperação pelo histórico,
    autor, FN e QE, sem segundo envio. Repita com uso posterior do carrinho
    em um percurso de número menor. O coletor deve pedir revisão.
 4. Confira um fechamento só com QE e outro com físicos e QE. Verifique no
    servidor que apenas SP passou a FN e que a falta não entrou na conferência.
+5. Antes de salvar ou cancelar, simule outro uso mais recente em percurso
+   menor, empate entre percursos no horário mais recente e uso anterior
+   ainda aberto. Confira a segunda consulta do histórico e o bloqueio sem
+   mutação se a divergência persistir. No mesmo percurso e horário, confira
+   o desempate pelo maior item com os estágios anteriores encerrados.
 
 ## 7. Resposta perdida, reinício e concorrência
 
@@ -207,7 +232,9 @@ não envia a pendência anterior. Após confirmação, reler os saldos.
 Também testar:
 
 - Alteração concorrente após abrir o formulário: revisão desatualizada deve
-  gerar recusa clara e exigir contexto atualizado, sem sobrescrever em silêncio.
+  gerar recusa `50092`. Tocar em **Recarregar contexto**, conferir o novo
+  saldo e o motivo e decidir se ainda cabe uma alteração. Verificar que o
+  coletor não reenviou o valor anterior.
 - Resposta perdida no cancelamento: conferir a ausência/presença da marca pela
   chave persistida antes de nova decisão; não reinserir QE como compensação.
 - Falha ao atualizar após sucesso: informar a falha da consulta, sem apresentar

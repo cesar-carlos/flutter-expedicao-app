@@ -1,4 +1,7 @@
+typedef ConfirmCartSave = Future<bool> Function(int physicalCount, int shortageCount);
+
 class SaveSeparationCartParams {
+  final int codUsuarioInicio;
   final int codCarrinho;
   final int codEmpresa;
   final int codCarrinhoPercurso;
@@ -6,6 +9,7 @@ class SaveSeparationCartParams {
   final int codSepararEstoque;
 
   const SaveSeparationCartParams({
+    required this.codUsuarioInicio,
     required this.codCarrinho,
     required this.codEmpresa,
     required this.codCarrinhoPercurso,
@@ -18,6 +22,7 @@ class SaveSeparationCartParams {
   List<String> get validationErrors {
     final errors = <String>[];
 
+    if (codUsuarioInicio <= 0) errors.add('Operador de abertura inválido');
     if (codCarrinho <= 0) errors.add('Carrinho inválido');
     if (codEmpresa <= 0) {
       errors.add('Código da empresa deve ser maior que zero');

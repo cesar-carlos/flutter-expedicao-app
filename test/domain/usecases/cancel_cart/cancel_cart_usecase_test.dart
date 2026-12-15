@@ -75,6 +75,7 @@ final _cart = ExpeditionCartRouteInternshipConsultationModel.fromJson({
   'CodUsuarioInicio': 1,
   'Situacao': 'SEPARANDO',
   'DataInicio': '2026-12-12',
+  'HoraInicio': '10:00:00',
 });
 final _selected = SeparationItemConsultationModel.fromJson(_row(1));
 
@@ -237,7 +238,21 @@ void main() {
       },
     ]);
   });
+  test('should block cancellation when a lower route is more recent or simultaneous', () async {
+    for (final time in ['10:00:00', '10:00:01']) {
+      stages.rows.add(
+        CartStage.fromJson({..._cart.toJson(), 'CodCarrinhoPercurso': 2, 'HoraInicio': time, 'Situacao': 'SEPARADO'}),
+      );
+      expect((await cancel.prepare(_cart)).isError(), isTrue);
+      stages.rows.removeLast();
+    }
+    expect(socket.writes, isEmpty);
+  });
+
   test('resposta perdida após commit confere auditoria do estágio sem repetir', () async {
+    final original = SeparationItemModel.fromJson({..._row(3), 'Situacao': 'SP'});
+    final finalized = SeparationItemModel.fromJson({..._row(4), 'Situacao': 'FN'});
+    scans.rows.addAll([original, finalized]);
     final request = (await cancel.prepare(_cart)).getOrThrow();
     socket.response = {'Error': 'Resposta perdida'};
     expect((await cancel(request)).isError(), isTrue);
@@ -258,6 +273,12 @@ void main() {
       ExpeditionCartModel.fromJson({..._key, 'Situacao': 'EM SEPARACAO'}),
     ]);
     final review = CartCancellationReview(cancel, audit, carts);
+    final cancelled = SeparationItemModel.fromJson({..._row(3), 'Situacao': 'CA'});
+    scans.rows.add(SeparationItemModel.fromJson({..._row(4), 'Situacao': 'CA'}));
+    await expectLater(review.check(request, confirmed: false), throwsA(isA<AppFailure>()));
+    scans.rows.add(cancelled.copyWith(quantidade: 1));
+    await expectLater(review.check(request, confirmed: true), throwsA(isA<AppFailure>()));
+    scans.rows[1] = cancelled;
     expect(await review.check(request, confirmed: false), contains('Não repita'));
     audit.rows.clear();
     await expectLater(review.check(request, confirmed: false), throwsA(isA<AppFailure>()));

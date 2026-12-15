@@ -87,8 +87,8 @@ class CartSeparationCoordinator {
     return fresh;
   }
 
-  Future<FinalizeCartOutcome> finalizeCart(SaveSeparationCartParams params) async {
-    final result = await _saveSeparationCartUseCase.call(params);
+  Future<FinalizeCartOutcome> finalizeCart(SaveSeparationCartParams params, {required ConfirmCartSave confirm}) async {
+    final result = await _saveSeparationCartUseCase.call(params, confirm: confirm);
 
     final success = result.getOrNull();
     if (success == null) {

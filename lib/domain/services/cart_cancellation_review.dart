@@ -38,6 +38,29 @@ class CartCancellationReview {
         physical.single.codCarrinho != cart.codCarrinho) {
       throw const StockShortageFailure('Não foi possível verificar o carrinho físico.');
     }
+    final byItem = {for (final scan in scans) scan.item: scan};
+    final validScans =
+        byItem.length == scans.length &&
+        scans.every(
+          (scan) =>
+              scan.codEmpresa == cart.codEmpresa &&
+              scan.codSepararEstoque == cart.codOrigem &&
+              scan.codCarrinhoPercurso == cart.codCarrinhoPercurso &&
+              scan.itemCarrinhoPercurso == cart.item,
+        );
+    final open = stage.situacao == ExpeditionSituation.separando;
+    if (!validScans ||
+        !request.physicalScans.every((original) {
+          final current = byItem[original.item];
+          return current != null &&
+              current.codProduto == original.codProduto &&
+              current.codUnidadeMedida == original.codUnidadeMedida &&
+              current.codSeparador == original.codSeparador &&
+              current.quantidade == original.quantidade &&
+              current.situacao == (open ? original.situacao : ExpeditionItemSituation.cancelado);
+        })) {
+      throw const StockShortageFailure('Leituras físicas divergentes. Solicite revisão antes de continuar.');
+    }
     if (!confirmed && stage.situacao == ExpeditionSituation.separando && entries.isEmpty) {
       return 'Estágio aberto sem auditoria. Revise as faltas e confirme novamente.';
     }
@@ -50,13 +73,8 @@ class CartCancellationReview {
         entries.single.codMotivoCancelamento != 1 ||
         entries.single.codUsuarioCancelamento != request.operatorId ||
         stage.codUsuarioFinalizacao != request.operatorId ||
-        scans.any(
-          (r) => const {
-            ExpeditionItemSituation.separado,
-            ExpeditionItemSituation.finalizado,
-            ExpeditionItemSituation.quebraEstoque,
-          }.contains(r.situacao),
-        )) {
+        request.marks.any((mark) => byItem.containsKey(mark.row.item)) ||
+        scans.any((r) => r.situacao != ExpeditionItemSituation.cancelado)) {
       throw const StockShortageFailure('Estágio, itens ou auditoria divergentes. Solicite revisão antes de continuar.');
     }
     return 'O cancelamento consta na auditoria. Não repita a operação.';

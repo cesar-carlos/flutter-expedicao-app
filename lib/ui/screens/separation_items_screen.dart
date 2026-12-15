@@ -661,7 +661,7 @@ class _SeparationItemsScreenState extends State<SeparationItemsScreen>
       ScaffoldMessenger.of(context).showSnackBar(
         SnackBar(
           content: const Text(
-            'Carrinho adicionado, mas não foi possível abrir automaticamente. Tente abrir manualmente.',
+            'Carrinho adicionado. Recarregue a separação e confira o estágio e o operador antes de abrir.',
           ),
           backgroundColor: Theme.of(context).colorScheme.tertiary,
           duration: UIConstants.snackBarMediumDuration,
@@ -684,7 +684,16 @@ class _SeparationItemsScreenState extends State<SeparationItemsScreen>
         return false;
       }
 
+      final stage = addCartResult.stage;
+      if (viewModel.hasError ||
+          stage == null ||
+          stage.codUsuarioInicio != userModel?.codUsuario ||
+          stage.codEmpresa != widget.separation.codEmpresa ||
+          stage.codOrigem != widget.separation.codSepararEstoque) {
+        return false;
+      }
       final addedCart = findAddedCartForAutoOpen(
+        expected: stage,
         carts: viewModel.carts,
         codCarrinho: addCartResult.addedCart.codCarrinho,
         codCarrinhoPercurso: addCartResult.codCarrinhoPercurso,

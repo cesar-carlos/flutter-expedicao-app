@@ -8,7 +8,14 @@ class CartCancellation {
   final ExpeditionCartRouteInternshipConsultationModel stage;
   final int operatorId;
   final List<VerifiedShortage> marks;
+  final List<SeparationItemModel> physicalScans;
   final bool individual;
-  CartCancellation(this.stage, this.operatorId, Iterable<VerifiedShortage> marks, {required this.individual})
-    : marks = List.unmodifiable(marks);
+  CartCancellation(
+    this.stage,
+    this.operatorId,
+    Iterable<VerifiedShortage> marks, {
+    required this.individual,
+    required Iterable<SeparationItemModel> physicalScans,
+  }) : marks = List.unmodifiable(marks),
+       physicalScans = List.unmodifiable(physicalScans);
 }
