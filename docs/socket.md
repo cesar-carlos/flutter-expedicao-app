@@ -105,6 +105,12 @@ com um único objeto. Os campos são `CodEmpresa`, `CodSepararEstoque`,
 `separacao.finalizar.listen` acrescentam apenas `Situacao`, com valor
 `SEPARADO`, `SEPARADO PARCIAL` ou `PENDENCIA ESTOQUE`.
 
+Os repositórios de documento e de percurso de origem SE rejeitam
+`insert` e `update` com essas três situações antes de acessar o socket.
+O erro local `SEPARATION_FINALIZATION_REQUIRED` indica o comando
+`separacao.finalizar`. O início em `SEPARANDO` e `EM SEPARACAO`
+continua disponível.
+
 O coletor bloqueia chamadas simultâneas para o mesmo documento.
 Se perder a resposta, consulta `separacao.finalizar.recibo` com
 `Where` em lista de pares `key` e `value` para `CodEmpresa` e

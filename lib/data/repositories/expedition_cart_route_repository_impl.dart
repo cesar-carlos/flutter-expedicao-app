@@ -1,4 +1,6 @@
 import 'package:data7_expedicao/core/network/socket_request_helper.dart';
+import 'package:data7_expedicao/data/repositories/separation_finalization_guard.dart';
+import 'package:data7_expedicao/domain/models/expedition_origem_model.dart';
 import 'package:data7_expedicao/domain/models/expedition_cart_route_model.dart';
 import 'package:data7_expedicao/domain/models/pagination/query_builder.dart';
 import 'package:data7_expedicao/domain/repositories/basic_repository.dart';
@@ -22,18 +24,17 @@ class ExpeditionCartRouteRepositoryImpl implements BasicRepository<ExpeditionCar
   }
 
   @override
-  Future<List<ExpeditionCartRouteModel>> insert(ExpeditionCartRouteModel entity) {
-    return SocketRequestHelper.mutation<ExpeditionCartRouteModel>(
-      baseEvent: _insertEvent,
-      entityJson: entity.toJson(),
-      fromJson: ExpeditionCartRouteModel.fromJson,
-    );
-  }
+  Future<List<ExpeditionCartRouteModel>> insert(ExpeditionCartRouteModel entity) => _write(_insertEvent, entity);
 
   @override
-  Future<List<ExpeditionCartRouteModel>> update(ExpeditionCartRouteModel entity) {
+  Future<List<ExpeditionCartRouteModel>> update(ExpeditionCartRouteModel entity) => _write(_updateEvent, entity);
+
+  Future<List<ExpeditionCartRouteModel>> _write(String event, ExpeditionCartRouteModel entity) async {
+    if (entity.origem == ExpeditionOrigem.separacaoEstoque) {
+      rejectDirectSeparationFinalization(entity.situacao.code);
+    }
     return SocketRequestHelper.mutation<ExpeditionCartRouteModel>(
-      baseEvent: _updateEvent,
+      baseEvent: event,
       entityJson: entity.toJson(),
       fromJson: ExpeditionCartRouteModel.fromJson,
     );
