@@ -11,6 +11,10 @@ import 'package:data7_expedicao/domain/services/event_service.dart';
 
 class CartCancellationEvents {
   static const _id = 'exp-cart-cancellation';
+  static final _uuidV4 = RegExp(
+    r'^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$',
+    caseSensitive: false,
+  );
   final EventService events;
   final BasicConsultationRepository<ExpeditionCartRouteInternshipConsultationModel> stages;
   final BasicConsultationRepository<SeparateConsultationModel> documents;
@@ -20,6 +24,14 @@ class CartCancellationEvents {
 
   void add(EventListenerModel listener, {required bool cart}) {
     if (_listeners.isEmpty) {
+      events.subscribe(
+        'conferencia.carrinho.salvar.listen',
+        EventListenerModel(
+          id: '$_id-conferencia',
+          event: Event.update,
+          callback: (event) => unawaited(_handle(event, ExpeditionSituation.conferido)),
+        ),
+      );
       for (final (action, status) in [
         ('abrir', ExpeditionSituation.separando),
         ('reabrir', ExpeditionSituation.separando),
@@ -45,6 +57,7 @@ class CartCancellationEvents {
       events.unsubscribe('$_id-reabrir');
       events.unsubscribe('$_id-cancelar');
       events.unsubscribe('$_id-salvar');
+      events.unsubscribe('$_id-conferencia');
     }
   }
 
@@ -53,8 +66,26 @@ class CartCancellationEvents {
     final response = event.data?['ResponseIn'];
     if (rows is! List || rows.length != 1 || rows.single is! Map || response is! String || response.isEmpty) return;
     final row = rows.single as Map;
+    final conference = status == ExpeditionSituation.conferido;
+    if (conference) {
+      final user = row['CodUsuario'];
+      final count = row['ItensFinalizados'];
+      final operation = row['Operacao'];
+      if (!_listeners.values.any((listener) => listener.cart) ||
+          (event.session?.trim().isEmpty ?? true) ||
+          event.data?['Error'] != null ||
+          row.length != 9 ||
+          user is! int ||
+          user <= 0 ||
+          count is! int ||
+          count <= 0 ||
+          operation is! String ||
+          !_uuidV4.hasMatch(operation)) {
+        return;
+      }
+    }
     final company = row['CodEmpresa'],
-        document = row['CodSepararEstoque'],
+        document = row[conference ? 'CodConferir' : 'CodSepararEstoque'],
         route = row['CodCarrinhoPercurso'],
         stage = row['ItemCarrinhoPercurso'],
         cart = row['CodCarrinho'];
@@ -72,7 +103,9 @@ class CartCancellationEvents {
         cart <= 0) {
       return;
     }
-    final key = '${status.code}/${event.session}/$response/$company/$document/$route/$stage/$cart';
+    final key = conference
+        ? 'CO/$company/${row['Operacao']}'
+        : '${status.code}/${event.session}/$response/$company/$document/$route/$stage/$cart';
     if (!_seen.add(key)) return;
     if (_seen.length > 128) _seen.remove(_seen.first);
     // O recibo compacto não substitui os modelos completos usados pelas telas.
@@ -91,7 +124,7 @@ class CartCancellationEvents {
               final current = values.single;
               if (current.codEmpresa != company ||
                   current.codOrigem != document ||
-                  current.origem.code != 'SE' ||
+                  current.origem.code != (conference ? 'CO' : 'SE') ||
                   current.codCarrinhoPercurso != route ||
                   current.item != stage ||
                   current.codCarrinho != cart ||
@@ -100,19 +133,20 @@ class CartCancellationEvents {
               }
               freshStage = current.toJson();
             }),
-        documents
-            .selectConsultation(
-              QueryBuilder()
-                ..equals('CodEmpresa', company)
-                ..equals('CodSepararEstoque', document),
-            )
-            .then((values) {
-              final current = values.single;
-              if (current.codEmpresa != company || current.codSepararEstoque != document) {
-                throw StateError('Separação divergente após alteração do carrinho.');
-              }
-              freshDocument = current.toJson();
-            }),
+        if (!conference)
+          documents
+              .selectConsultation(
+                QueryBuilder()
+                  ..equals('CodEmpresa', company)
+                  ..equals('CodSepararEstoque', document),
+              )
+              .then((values) {
+                final current = values.single;
+                if (current.codEmpresa != company || current.codSepararEstoque != document) {
+                  throw StateError('Separação divergente após alteração do carrinho.');
+                }
+                freshDocument = current.toJson();
+              }),
       ]);
     } catch (error, stack) {
       _seen.remove(key);

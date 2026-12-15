@@ -25,17 +25,116 @@ class _Events extends Fake implements EventService {
 }
 
 class _Query<T> implements BasicConsultationRepository<T> {
-  final T row;
+  T row;
+  QueryBuilder? lastQuery;
   int reads = 0;
   _Query(this.row);
   @override
   Future<List<T>> selectConsultation(QueryBuilder queryBuilder) async {
     reads++;
+    lastQuery = queryBuilder;
     return [row];
   }
 }
 
 void main() {
+  group('F10 remoto de conferência', () {
+    const channel = 'conferencia.carrinho.salvar.listen';
+    const receipt = {
+      'CodEmpresa': 1,
+      'CodConferir': 20,
+      'CodCarrinho': 5,
+      'CodCarrinhoPercurso': 6,
+      'ItemCarrinhoPercurso': '00003',
+      'CodUsuario': 7,
+      'Operacao': '1b37ae03-588c-4e79-be98-7de14217b8a5',
+      'Situacao': 'CONFERIDO',
+      'ItensFinalizados': 2,
+    };
+    final stage = ExpeditionCartRouteInternshipConsultationModel.fromJson({
+      ...receipt,
+      'Origem': 'CO',
+      'CodOrigem': 20,
+      'Item': '00003',
+      'NomeCarrinho': 'Azul',
+    });
+    late _Events events;
+    late _Query<ExpeditionCartRouteInternshipConsultationModel> stages;
+    late _Query<SeparateConsultationModel> documents;
+    late List<BasicEventModel> updates;
+    setUp(() {
+      events = _Events();
+      stages = _Query(stage);
+      documents = _Query(SeparateConsultationModel.fromJson({'DataEmissao': '2026-12-12'}));
+      updates = [];
+      final service = CartCancellationEvents(events, stages, documents);
+      for (final cart in [true, false]) {
+        service.add(
+          EventListenerModel(id: cart.toString(), event: Event.update, callback: updates.add),
+          cart: cart,
+        );
+      }
+    });
+    void emit({String? session = 'desktop', Map<String, Object> changes = const {}, String response = 'r1'}) {
+      events.listeners[channel]!.callback(
+        BasicEventModel.create(
+          session: session,
+          data: {
+            'ResponseIn': response,
+            'Mutation': [
+              {...receipt, ...changes},
+            ],
+          },
+        ),
+      );
+    }
+
+    test('relê somente o estágio exato e deduplica pela operação', () async {
+      emit();
+      emit(response: 'r2');
+      await Future<void>.delayed(Duration.zero);
+      expect(stages.reads, 1);
+      expect(
+        {for (final p in stages.lastQuery!.params) p.key: p.value},
+        {'CodEmpresa': 1, 'CodCarrinhoPercurso': 6, 'Item': '00003'},
+      );
+      expect(documents.reads, 0);
+      expect(updates.single.session, 'desktop');
+      expect(updates.single.data, {
+        'Mutation': [stage.toJson()],
+      });
+    });
+    test('ignora sessão ausente e recibos incompletos ou incompatíveis', () async {
+      emit(session: null);
+      for (final changes in [
+        {'Operacao': 'invalida'},
+        {'ItensFinalizados': 0},
+        {'CodUsuario': -1},
+        {'ItemCarrinhoPercurso': '00000'},
+        {'CodConferir': '20'},
+        {'Itens': []},
+        {'Situacao': 'CONFERINDO'},
+      ]) {
+        emit(changes: changes);
+      }
+      await Future<void>.delayed(Duration.zero);
+      expect(stages.reads, 0);
+      expect(documents.reads, 0);
+      expect(updates, isEmpty);
+    });
+    test('não publica estágio divergente e permite nova releitura ao receber outro aviso', () async {
+      stages.row = stage.copyWith(codOrigem: 21);
+      emit();
+      await Future<void>.delayed(Duration.zero);
+      expect(updates, isEmpty);
+      stages.row = stage;
+      emit();
+      await Future<void>.delayed(Duration.zero);
+      expect(stages.reads, 2);
+      expect(updates, hasLength(1));
+      expect(documents.reads, 0);
+    });
+  });
   for (final (action, status) in [
     ('abrir', 'SEPARANDO'),
     ('reabrir', 'SEPARANDO'),
@@ -78,7 +177,7 @@ void main() {
           cart: cart,
         );
       }
-      expect(events.subscriptions, 4);
+      expect(events.subscriptions, 5);
       final remote = BasicEventModel.create(
         session: 'other',
         data: {

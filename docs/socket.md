@@ -93,6 +93,25 @@ A geração de conferência pelo banco ao finalizar uma separação não emite
 `conferir.consulta.listen` periódico. Atualize a lista com uma consulta
 explícita, sem repetir a inclusão.
 
+### F10 de conferência em outro coletor
+
+O app móvel ainda não executa o F10 nem o F12 de conferência. A tela
+de conferência está em desenvolvimento. O F12 de separação é independente.
+
+Após o commit do F10, `conferencia.carrinho.salvar.listen` informa a
+`Session`, o `ResponseIn` e um único recibo em `Mutation`. Com uma tela
+de carrinho inscrita, o coletor valida a identidade, `CodUsuario`,
+`Operacao` (UUID v4), `Situacao=CONFERIDO` e `ItensFinalizados` positivo.
+Avisos repetidos da mesma operação na empresa são deduplicados.
+
+O coletor relê o estágio por empresa, percurso e `ItemCarrinhoPercurso`
+do CO. Só publica o modelo consultado se a chave, a origem CO,
+`CodOrigem=CodConferir`, o carrinho e a situação coincidirem. Não usa
+`CodConferir` para consultar uma separação. Se a releitura falhar ou
+divergir, um novo aviso pode provocar outra consulta. O app não reenvia
+o comando nem grava por CRUD. O aviso não comprova por si só a situação
+do cadastro e de cada leitura para finalizar a conferência.
+
 ## Erros e emergência
 
 `BaseApiService` preserva status, código, mensagem e detalhes de validação
