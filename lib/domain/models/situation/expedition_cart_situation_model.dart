@@ -5,7 +5,12 @@ enum ExpeditionCartSituation {
   emConferencia('EM CONFERENCIA', 'Em Conferência'),
   emAndamento('EM ANDAMENTO', 'Em andamento'),
   conferindo('CONFERIDO', 'Conferido'),
+  emEmbalagem('EM EMBALAGEM', 'Em embalagem'),
+  embalando('EMBALANDO', 'Embalando'),
+  embalado('EMBALADO', 'Embalado'),
   emEntrega('EM ENTREGA', 'Em Entrega'),
+  entregue('ENTREGUE', 'Entregue'),
+  finalizada('FINALIZADA', 'Finalizada'),
   emPausa('EM PAUSA', 'Em Pausa'),
   vazio('', '');
 

@@ -92,7 +92,11 @@ extension ExpeditionCartSituationColors on ExpeditionCartSituation {
     ExpeditionCartSituation.separado => AppColors.success,
     ExpeditionCartSituation.emConferencia || ExpeditionCartSituation.emAndamento => AppColors.purple,
     ExpeditionCartSituation.conferindo => AppColors.lightGreen,
+    ExpeditionCartSituation.emEmbalagem || ExpeditionCartSituation.embalando => AppColors.warning,
+    ExpeditionCartSituation.embalado => AppColors.teal,
     ExpeditionCartSituation.emEntrega => AppColors.error,
+    ExpeditionCartSituation.entregue => AppColors.yellow,
+    ExpeditionCartSituation.finalizada => AppColors.success,
     ExpeditionCartSituation.emPausa => AppColors.yellow,
     ExpeditionCartSituation.vazio => AppColors.grey,
   };

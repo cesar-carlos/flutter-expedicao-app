@@ -7,6 +7,7 @@ import 'package:data7_expedicao/domain/models/expedition_cart_route_model.dart';
 import 'package:data7_expedicao/domain/models/expedition_check_consultation_model.dart';
 import 'package:data7_expedicao/domain/models/pagination/query_builder.dart';
 import 'package:data7_expedicao/domain/models/separate_consultation_model.dart';
+import 'package:data7_expedicao/domain/models/situation/expedition_cart_situation_model.dart';
 import 'package:data7_expedicao/domain/repositories/basic_consultation_repository.dart';
 import 'package:data7_expedicao/domain/repositories/basic_repository.dart';
 import 'package:data7_expedicao/domain/services/event_service.dart';
@@ -148,7 +149,17 @@ class ConferenceFinalizationEvents {
       final check = conferences.single;
       final route = paths.single;
       const open = {'EM CONFERENCIA', 'EM ANDAMENTO'};
-      final closed = check.situacao.code == 'CONFERIDO' && route.situacao.code == 'CONFERIDO';
+      // O percurso pode avançar entre o commit do F12 e a primeira releitura.
+      const afterConference = {
+        ExpeditionCartSituation.conferindo,
+        ExpeditionCartSituation.emEmbalagem,
+        ExpeditionCartSituation.embalando,
+        ExpeditionCartSituation.embalado,
+        ExpeditionCartSituation.emEntrega,
+        ExpeditionCartSituation.entregue,
+        ExpeditionCartSituation.finalizada,
+      };
+      final closed = check.situacao.code == 'CONFERIDO' && afterConference.contains(route.situacao);
       final reopened =
           recovery &&
           open.contains(check.situacao.code) &&

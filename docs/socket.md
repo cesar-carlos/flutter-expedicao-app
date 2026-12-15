@@ -108,8 +108,11 @@ deduplica os avisos por empresa e operação.
 
 Antes de atualizar a tela, o coletor consulta `conferir.consulta` e
 `carrinho.percurso.select` por empresa e código de cada registro.
-Exige um resultado de cada, ambos `CONFERIDO`, com origem `SE`,
-`CodOrigem=CodSepararEstoque` e o mesmo percurso do recibo. Relê
+Exige um resultado de cada, com origem `SE`, `CodOrigem=CodSepararEstoque`
+e o mesmo percurso do recibo. Para reconhecer o fechamento, a conferência
+deve estar em `CONFERIDO`. Na primeira leitura e após reconexão, o percurso
+pode estar em `CONFERIDO`, `EM EMBALAGEM`, `EMBALANDO`, `EMBALADO`,
+`EM ENTREGA`, `ENTREGUE` ou `FINALIZADA`. O coletor preserva esse avanço e relê
 `separar.consulta` pela chave da separação. A lista recebe a situação
 real da separação e o detalhe correspondente recarrega itens e carrinhos.
 O aviso de documento não contém uma mudança de estágio.

@@ -295,6 +295,47 @@ void main() {
       await Future<void>.delayed(Duration.zero);
       expect(list, hasLength(1));
     });
+    for (final status in [
+      'CONFERIDO',
+      'EM EMBALAGEM',
+      'EMBALANDO',
+      'EMBALADO',
+      'EM ENTREGA',
+      'ENTREGUE',
+      'FINALIZADA',
+    ]) {
+      test('aceita percurso $status com conferência concluída no aviso e na recuperação', () async {
+        routes.row = ExpeditionCartRouteModel.fromJson({...context, 'Situacao': status});
+        emit();
+        await Future<void>.delayed(Duration.zero);
+        expect(list, hasLength(1));
+        socket.connectState(false);
+        socket.connectState(true);
+        await Future<void>.delayed(Duration.zero);
+        expect(detail, hasLength(2));
+        expect(documents.reads, 2);
+        checks.row = ExpeditionCheckConsultationModel.fromJson({...context, 'Situacao': 'EM CONFERENCIA'});
+        socket.connectState(false);
+        socket.connectState(true);
+        await Future<void>.delayed(Duration.zero);
+        expect(checks.reads, 3);
+        expect(documents.reads, 2);
+        expect(list, hasLength(2));
+      });
+    }
+    test('após queda ignora percurso incompatível e recupera avanço até a entrega', () async {
+      emit();
+      socket.connectState(false);
+      await Future<void>.delayed(Duration.zero);
+      for (final status in ['EM PAUSA', 'CANCELADA', 'DESCONHECIDO', 'SEPARADO', 'ENTREGUE']) {
+        routes.row = ExpeditionCartRouteModel.fromJson({...context, 'Situacao': status});
+        socket.connectState(true);
+        await Future<void>.delayed(Duration.zero);
+        expect(list, hasLength(status == 'ENTREGUE' ? 1 : 0));
+        socket.connectState(false);
+      }
+      expect(documents.reads, 1);
+    });
     test('descarta leitura interrompida e revalida ambos abertos na reconexão e ao voltar', () async {
       emit();
       socket.connectState(false);
