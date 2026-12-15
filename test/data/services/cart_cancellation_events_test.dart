@@ -37,10 +37,11 @@ class _Query<T> implements BasicConsultationRepository<T> {
   }
 }
 
-void main() {
-  group('F10 remoto de conferência', () {
-    const channel = 'conferencia.carrinho.salvar.listen';
-    const receipt = {
+void _conferenceTests({required bool cancellation}) {
+  final action = cancellation ? 'cancelar' : 'salvar';
+  group('Conferência remota - $action', () {
+    final channel = 'conferencia.carrinho.$action.listen';
+    final receipt = {
       'CodEmpresa': 1,
       'CodConferir': 20,
       'CodCarrinho': 5,
@@ -48,8 +49,8 @@ void main() {
       'ItemCarrinhoPercurso': '00003',
       'CodUsuario': 7,
       'Operacao': '1b37ae03-588c-4e79-be98-7de14217b8a5',
-      'Situacao': 'CONFERIDO',
-      'ItensFinalizados': 2,
+      'Situacao': cancellation ? 'CANCELADA' : 'CONFERIDO',
+      if (cancellation) 'ItensCancelados': 0 else 'ItensFinalizados': 2,
     };
     final stage = ExpeditionCartRouteInternshipConsultationModel.fromJson({
       ...receipt,
@@ -104,11 +105,33 @@ void main() {
         'Mutation': [stage.toJson()],
       });
     });
+    if (cancellation) {
+      test('aceita cancelamento com leituras e rejeita estágio ainda conferido', () async {
+        stages.row = ExpeditionCartRouteInternshipConsultationModel.fromJson({
+          ...stage.toJson(),
+          'Situacao': 'CONFERIDO',
+        });
+        emit(changes: {'ItensCancelados': 519});
+        await Future<void>.delayed(Duration.zero);
+        expect(updates, isEmpty);
+        stages.row = stage;
+        emit(changes: {'ItensCancelados': 519});
+        await Future<void>.delayed(Duration.zero);
+        expect(stages.reads, 2);
+        expect(updates.single.data, {
+          'Mutation': [stage.toJson()],
+        });
+        expect(documents.reads, 0);
+      });
+    }
     test('ignora sessão ausente e recibos incompletos ou incompatíveis', () async {
       emit(session: null);
+      emit(response: ' ');
       for (final changes in [
         {'Operacao': 'invalida'},
         {'ItensFinalizados': 0},
+        {'ItensCancelados': -1},
+        {'ItensCancelados': '0'},
         {'CodUsuario': -1},
         {'ItemCarrinhoPercurso': '00000'},
         {'CodConferir': '20'},
@@ -135,6 +158,11 @@ void main() {
       expect(documents.reads, 0);
     });
   });
+}
+
+void main() {
+  _conferenceTests(cancellation: false);
+  _conferenceTests(cancellation: true);
   for (final (action, status) in [
     ('abrir', 'SEPARANDO'),
     ('separarTudo', 'SEPARANDO'),
@@ -184,7 +212,7 @@ void main() {
           cart: cart,
         );
       }
-      expect(events.subscriptions, 6);
+      expect(events.subscriptions, 7);
       final remote = BasicEventModel.create(
         session: 'other',
         data: {

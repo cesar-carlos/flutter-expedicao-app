@@ -24,14 +24,19 @@ class CartCancellationEvents {
 
   void add(EventListenerModel listener, {required bool cart}) {
     if (_listeners.isEmpty) {
-      events.subscribe(
-        'conferencia.carrinho.salvar.listen',
-        EventListenerModel(
-          id: '$_id-conferencia',
-          event: Event.update,
-          callback: (event) => unawaited(_handle(event, ExpeditionSituation.conferido)),
-        ),
-      );
+      for (final (action, status) in [
+        ('salvar', ExpeditionSituation.conferido),
+        ('cancelar', ExpeditionSituation.cancelada),
+      ]) {
+        events.subscribe(
+          'conferencia.carrinho.$action.listen',
+          EventListenerModel(
+            id: '$_id-conferencia-$action',
+            event: Event.update,
+            callback: (event) => unawaited(_handle(event, status, conference: true)),
+          ),
+        );
+      }
       for (final (action, status) in [
         ('abrir', ExpeditionSituation.separando),
         ('reabrir', ExpeditionSituation.separando),
@@ -59,19 +64,28 @@ class CartCancellationEvents {
       events.unsubscribe('$_id-separarTudo');
       events.unsubscribe('$_id-cancelar');
       events.unsubscribe('$_id-salvar');
-      events.unsubscribe('$_id-conferencia');
+      events.unsubscribe('$_id-conferencia-salvar');
+      events.unsubscribe('$_id-conferencia-cancelar');
     }
   }
 
-  Future<void> _handle(BasicEventModel event, ExpeditionSituation status, {bool bulk = false}) async {
+  Future<void> _handle(
+    BasicEventModel event,
+    ExpeditionSituation status, {
+    bool bulk = false,
+    bool conference = false,
+  }) async {
     final rows = event.data?['Mutation'];
     final response = event.data?['ResponseIn'];
-    if (rows is! List || rows.length != 1 || rows.single is! Map || response is! String || response.isEmpty) return;
+    if (rows is! List || rows.length != 1 || rows.single is! Map || response is! String || response.trim().isEmpty) {
+      return;
+    }
     final row = rows.single as Map;
-    final conference = status == ExpeditionSituation.conferido;
     if (conference || bulk) {
       final user = row['CodUsuario'];
-      final count = row[bulk ? 'ItensAdicionados' : 'ItensFinalizados'];
+      final cancellation = conference && status == ExpeditionSituation.cancelada;
+      final conferenceCount = cancellation ? 'ItensCancelados' : 'ItensFinalizados';
+      final count = row[bulk ? 'ItensAdicionados' : conferenceCount];
       final operation = row['Operacao'];
       if ((conference && !_listeners.values.any((listener) => listener.cart)) ||
           (event.session?.trim().isEmpty ?? true) ||
@@ -80,7 +94,7 @@ class CartCancellationEvents {
           user is! int ||
           user <= 0 ||
           count is! int ||
-          count <= 0 ||
+          count < (cancellation ? 0 : 1) ||
           operation is! String ||
           !_uuidV4.hasMatch(operation)) {
         return;
@@ -106,7 +120,7 @@ class CartCancellationEvents {
       return;
     }
     final key = conference || bulk
-        ? '${bulk ? "SE" : "CO"}/$company/${row['Operacao']}'
+        ? '${bulk ? "SE" : "CO"}/${status.code}/$company/${row['Operacao']}'
         : '${status.code}/${event.session}/$response/$company/$document/$route/$stage/$cart';
     if (!_seen.add(key)) return;
     if (_seen.length > 128) _seen.remove(_seen.first);

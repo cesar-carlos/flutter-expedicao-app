@@ -93,16 +93,23 @@ A geração de conferência pelo banco ao finalizar uma separação não emite
 `conferir.consulta.listen` periódico. Atualize a lista com uma consulta
 explícita, sem repetir a inclusão.
 
-### F10 de conferência em outro coletor
+### F10 e cancelamento de conferência em outro coletor
 
-O app móvel ainda não executa o F10 nem o F12 de conferência. A tela
-de conferência está em desenvolvimento. O F12 de separação é independente.
+O app móvel ainda não executa o F10, o F12 ou o cancelamento de
+conferência. O cancelamento local de carrinho é exclusivo da separação
+(SE). A tela de conferência está em desenvolvimento.
 
 Após o commit do F10, `conferencia.carrinho.salvar.listen` informa a
 `Session`, o `ResponseIn` e um único recibo em `Mutation`. Com uma tela
 de carrinho inscrita, o coletor valida a identidade, `CodUsuario`,
 `Operacao` (UUID v4), `Situacao=CONFERIDO` e `ItensFinalizados` positivo.
-Avisos repetidos da mesma operação na empresa são deduplicados.
+
+Após o cancelamento, `conferencia.carrinho.cancelar.listen` segue o
+mesmo envelope e identifica o mesmo estágio de conferência. O recibo
+exige `Situacao=CANCELADA` e `ItensCancelados` inteiro não negativo
+no lugar de `ItensFinalizados`. Zero é válido para carrinho vazio.
+Nenhum dos dois recibos inclui `Itens`. O coletor descarta avisos
+duplicados por ação, empresa e operação.
 
 O coletor relê o estágio por empresa, percurso e `ItemCarrinhoPercurso`
 do CO. Só publica o modelo consultado se a chave, a origem CO,
