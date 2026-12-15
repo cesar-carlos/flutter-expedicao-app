@@ -1,12 +1,13 @@
 import 'package:data7_expedicao/core/network/socket_request_helper.dart';
 import 'package:data7_expedicao/core/results/index.dart';
+import 'package:data7_expedicao/data/repositories/cart_reconciliation.dart';
 import 'package:data7_expedicao/domain/models/cart_cancellation.dart';
 import 'package:data7_expedicao/domain/repositories/i_cart_cancellation_repository.dart';
 
 class CartCancellationRepository implements ICartCancellationRepository {
   final dynamic socket;
-  CartCancellationRepository({this.socket, this.afterCart});
-  final Future<void> Function(int company, int document, int route)? afterCart;
+  CartCancellationRepository({this.socket, required this.afterCart});
+  final CartReconciliation afterCart;
 
   @override
   Future<void> cancelCart(CartCancellation request) async {
@@ -18,22 +19,25 @@ class CartCancellationRepository implements ICartCancellationRepository {
       'CodCarrinhoPercurso': stage.codCarrinhoPercurso,
       'ItemCarrinhoPercurso': stage.item,
     };
-    try {
-      await _send(
-        'separacao.carrinho.cancelar',
-        {
-          ...key,
-          'CodUsuario': request.operatorId,
-          'Quebras': [
-            for (final mark in request.marks)
-              {'ItemMarca': mark.row.item, 'CodProduto': mark.row.codProduto, 'VersaoQuebra': mark.version},
-          ],
-        },
-        {...key, 'Situacao': 'CANCELADA'},
-      );
-    } finally {
-      await afterCart?.call(stage.codEmpresa, stage.codOrigem, stage.codCarrinhoPercurso);
-    }
+    await reconcileCartMutation(
+      confirmedMessage: 'Carrinho cancelado.',
+      pendingCode: 'CANCEL_UNCONFIRMED',
+      verify: () => afterCart(stage.codEmpresa, stage.codOrigem, stage.codCarrinhoPercurso),
+      send: () async {
+        await _send(
+          'separacao.carrinho.cancelar',
+          {
+            ...key,
+            'CodUsuario': request.operatorId,
+            'Quebras': [
+              for (final mark in request.marks)
+                {'ItemMarca': mark.row.item, 'CodProduto': mark.row.codProduto, 'VersaoQuebra': mark.version},
+            ],
+          },
+          {...key, 'Situacao': 'CANCELADA'},
+        );
+      },
+    );
   }
 
   @override

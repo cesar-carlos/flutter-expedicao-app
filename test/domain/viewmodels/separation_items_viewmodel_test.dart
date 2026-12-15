@@ -317,14 +317,20 @@ void main() {
       addTearDown(() => locator.popScope());
       locator.registerSingleton<CancelCartUseCase>(conflict);
       locator.registerSingleton<CartCancellationReview>(_FailedReview());
-      locator.registerSingleton<BasicConsultationRepository<SeparateConsultationModel>>(
-        FakeConsultationRepository(onSelect: (_) async => [buildSeparation()]),
+      final documents = FakeConsultationRepository<SeparateConsultationModel>(
+        onSelect: (_) async => [buildSeparation()],
       );
+      locator.registerSingleton<BasicConsultationRepository<SeparateConsultationModel>>(documents);
       await viewModel.loadSeparationItems(buildSeparation());
       cartRepository.onSelect = (_) async => throw const DataFailure(message: 'Erro de rede');
       final ok = await viewModel.cancelCart(buildCart(), (request) async => true);
       expect(ok, isFalse);
       expect(conflict.calls, 1);
+      expect(
+        documents.selectCallCount,
+        0,
+        reason: 'O cancelamento não deve aplicar o documento sem percurso e recibo.',
+      );
       expect(viewModel.lastCancelError, contains('50092'));
       expect(viewModel.lastCancelError, contains('Auditoria indisponível'));
       expect(viewModel.lastCancelError, contains('Erro de rede'));

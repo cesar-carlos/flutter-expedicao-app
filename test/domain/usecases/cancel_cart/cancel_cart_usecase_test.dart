@@ -179,7 +179,7 @@ void main() {
   late _Guard guard;
   late CancelCartUseCase cancel;
   final reads = <(int, int, int)>[];
-  CancelCartUseCase build({bool enabled = true, bool supervisor = false, bool paged = false}) {
+  CancelCartUseCase build({bool enabled = true, bool supervisor = false, bool reconciled = true, bool paged = false}) {
     final session = FakeUserSessionService.defaultLoggedInAppUser();
     final user = UserSystemModel.fromJson({
       ...session.userSystemModel!.toMap(),
@@ -193,7 +193,10 @@ void main() {
       shortages: StockShortageRepository(socket: socket),
       repository: CartCancellationRepository(
         socket: socket,
-        afterCart: (company, document, route) async => reads.add((company, document, route)),
+        afterCart: (company, document, route) async {
+          reads.add((company, document, route));
+          return reconciled;
+        },
       ),
       guard: guard,
       shortageEnabled: enabled,
@@ -212,6 +215,27 @@ void main() {
     ]);
     guard = _Guard();
     cancel = build();
+  });
+
+  test('cancelamento confirmado com documento incerto orienta a não repetir', () async {
+    final useCase = build(reconciled: false);
+    final request = (await useCase.prepare(_cart)).getOrThrow();
+    final result = await useCase(request);
+    expect(result.isError(), isTrue);
+    expect(result.exceptionOrNull().toString(), contains('Carrinho cancelado.'));
+    expect(result.exceptionOrNull().toString(), contains('Não repita'));
+    expect(socket.writes, ['socket-id separacao.carrinho.cancelar']);
+    expect(reads, hasLength(1));
+  });
+
+  test('erro de conexão e documento incerto não orientam reenvio', () async {
+    final useCase = build(reconciled: false);
+    final request = (await useCase.prepare(_cart)).getOrThrow();
+    socket.response = {'Error': 'Timeout'};
+    final message = AppFailure.forUser((await useCase(request)).exceptionOrNull());
+    expect(message, contains('Não repita'));
+    expect(message, isNot(contains('Tente novamente')));
+    expect(socket.writes, hasLength(1));
   });
 
   test('busca segunda página do Socket antes da confirmação', () async {

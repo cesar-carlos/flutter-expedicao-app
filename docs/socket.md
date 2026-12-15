@@ -133,6 +133,16 @@ quando o último carrinho encerra a separação, o servidor registra o autor
 e gera o UUID do fechamento automático. O móvel não gera um segundo F12
 nem atribui o fechamento ao operador local. Sem recibo e sem aviso de
 F12, aceita para exibição apenas o par aberto ou histórico coerente.
+Se um aviso de F12 chegar antes ou durante a leitura do mesmo documento
+e percurso, o recibo deve corresponder à operação, ao autor e à situação
+anunciados. A resposta local e o eco do carrinho aguardam o resultado
+da leitura mais recente. O cancelamento atualiza itens e carrinhos
+sem substituir o documento por uma consulta isolada.
+
+Se a validação falhar, a tela informa se houve confirmação do carrinho
+e orienta a recarregar a separação sem repetir a operação. Conferir
+o estágio e as leituras físicas não basta para retirar esse aviso.
+Um novo aviso pode disparar outra consulta, sem reenviar a gravação.
 
 Ao receber `separacao.finalizar.listen`, o coletor compara o recibo atual com o aviso,
 confere empresa, documento, percurso, origem SE e situação e atualiza

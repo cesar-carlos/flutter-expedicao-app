@@ -1,3 +1,4 @@
+import 'package:data7_expedicao/domain/models/cart_reconciliation_failure.dart';
 import 'package:data7_expedicao/domain/services/cart_stage_history.dart';
 import 'package:data7_expedicao/domain/models/stock_shortage_quantity.dart';
 import 'package:data7_expedicao/domain/repositories/i_cart_save_repository.dart';
@@ -336,13 +337,16 @@ class SaveSeparationCartUseCase {
     int user,
     AppFailure failure,
   ) async {
-    final reason = switch (failure.code) {
-      'INVALID_PAYLOAD' => 'Confira os itens e quantidades enviados ao servidor.',
-      '50090' => 'Confira o vínculo, a situação e a autorização do carrinho.',
-      '50091' => 'Confira as quantidades físicas e as faltas.',
-      '50092' => 'O carrinho foi alterado. Confira os itens e confirme novamente.',
-      'NOT_FOUND' => 'Servidor sem suporte ao salvamento transacional. Verifique a versão.',
-      _ => null,
+    final reason = switch (failure) {
+      CartReconciliationFailure() => failure.message,
+      _ => switch (failure.code) {
+        'INVALID_PAYLOAD' => 'Confira os itens e quantidades enviados ao servidor.',
+        '50090' => 'Confira o vínculo, a situação e a autorização do carrinho.',
+        '50091' => 'Confira as quantidades físicas e as faltas.',
+        '50092' => 'O carrinho foi alterado. Confira os itens e confirme novamente.',
+        'NOT_FOUND' => 'Servidor sem suporte ao salvamento transacional. Verifique a versão.',
+        _ => null,
+      },
     };
     try {
       final (stage, rows, progress, cart) = await (
@@ -402,7 +406,7 @@ class SaveSeparationCartUseCase {
       SaveSeparationCartFailure(
         code: reason == null ? 'SAVE_UNCONFIRMED' : failure.code,
         message: reason ?? 'Salvamento sem confirmação. Reabra o carrinho e confira o estado antes de prosseguir.',
-        details: AppFailure.forUser(failure),
+        details: failure is CartReconciliationFailure ? null : AppFailure.forUser(failure),
       ),
     );
   }

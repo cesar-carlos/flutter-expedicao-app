@@ -164,7 +164,10 @@ class CartCancellationEvents {
               }
               freshStage = current.toJson();
             }),
-        if (reconcile) monitor.afterCart(company, document, route),
+        if (reconcile)
+          monitor.afterCart(company, document, route).then((valid) {
+            if (!valid) _seen.remove(key);
+          }),
         if (!conference && !reconcile)
           documents
               .selectConsultation(

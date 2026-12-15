@@ -1,3 +1,4 @@
+import 'package:data7_expedicao/domain/models/cart_reconciliation_failure.dart';
 import 'package:data7_expedicao/domain/models/cart_cancellation.dart';
 import 'package:data7_expedicao/domain/services/cart_cancellation_review.dart';
 import 'package:data7_expedicao/domain/usecases/cancel_cart/cancel_cart_usecase.dart';
@@ -534,31 +535,10 @@ class SeparationItemsViewModel extends ChangeNotifier {
     return PickingUtils.compareByAddress(a.enderecoDescricao, b.enderecoDescricao);
   }
 
-  Future<void> _reloadCancellation(CartStage stage) async {
+  Future<void> _reloadCancellation() async {
     if (_disposed) return;
-    final documents = locator<BasicConsultationRepository<SeparateConsultationModel>>();
-    await Future.wait<void>([
-      documents
-          .selectConsultation(
-            QueryBuilder()
-              ..equals('CodEmpresa', stage.codEmpresa)
-              ..equals('CodSepararEstoque', stage.codOrigem),
-          )
-          .then((rows) {
-            if (rows.length != 1 ||
-                rows.single.codEmpresa != stage.codEmpresa ||
-                rows.single.codSepararEstoque != stage.codOrigem) {
-              throw StateError('Separação não encontrada ao atualizar.');
-            }
-            if (!_disposed &&
-                _separation?.codSepararEstoque == stage.codOrigem &&
-                _separation?.codEmpresa == stage.codEmpresa) {
-              _separation = rows.single;
-            }
-          }),
-      _loadFilteredItems(),
-      _loadFilteredCarts(),
-    ]);
+    // Apenas a reconciliação do documento, percurso e recibo atualiza a separação.
+    await Future.wait<void>([_loadFilteredItems(), _loadFilteredCarts()]);
     _safeNotifyListeners();
   }
 
@@ -576,8 +556,9 @@ class SeparationItemsViewModel extends ChangeNotifier {
       final error = result.exceptionOrNull();
       if (error != null) _lastCancelError = AppFailure.forUser(error);
       try {
-        final review = await locator<CartCancellationReview>().check(request, confirmed: error == null);
-        if (error != null) _lastCancelError = '$_lastCancelError $review';
+        final confirmed = error == null || (error is CartReconciliationFailure && error.cartConfirmed);
+        final review = await locator<CartCancellationReview>().check(request, confirmed: confirmed);
+        if (error != null && error is! CartReconciliationFailure) _lastCancelError = '$_lastCancelError $review';
       } catch (e) {
         _lastCancelError =
             '${_lastCancelError ?? "Cancelamento confirmado."} Falha na conferência: ${AppFailure.forUser(e)} Não repita sem verificar.';
@@ -586,7 +567,7 @@ class SeparationItemsViewModel extends ChangeNotifier {
       _lastCancelError = AppFailure.forUser(e);
     } finally {
       try {
-        await _reloadCancellation(cart);
+        await _reloadCancellation();
       } catch (e) {
         _lastCancelError = '${_lastCancelError ?? "Confira o carrinho."} Falha ao atualizar: ${AppFailure.forUser(e)}';
       }

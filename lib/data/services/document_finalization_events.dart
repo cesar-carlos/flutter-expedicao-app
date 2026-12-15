@@ -70,18 +70,21 @@ class DocumentFinalizationEvents {
     events.unsubscribe('$_id-se');
     _publish = null;
     _connected = false;
+    _pending.clear();
     _generation++;
   }
 
   void _connectionChanged() {
     if (_user != socket.userId) {
       _user = socket.userId;
+      _pending.clear();
       _known.clear();
       _published.clear();
       _seen.clear();
       _generation++;
     }
     if (_connected == socket.isConnected) return;
+    _pending.clear();
     _connected = socket.isConnected;
     _published.clear();
     _generation++;
@@ -97,9 +100,12 @@ class DocumentFinalizationEvents {
     }
   }
 
+  final _pending = <_Key, Completer<bool>>{};
+
   // A resposta do carrinho não identifica o autor nem a operação do fechamento do documento.
-  Future<void> afterCart(int company, int document, int route) async {
+  Future<bool> afterCart(int company, int document, int route) async {
     if (_publish == null && _user != socket.userId) {
+      _pending.clear();
       _known.clear();
       _seen.clear();
       _user = socket.userId;
@@ -108,11 +114,18 @@ class DocumentFinalizationEvents {
     const notice = (session: null, operation: '', receipt: null);
     _known.remove(key);
     _known[key] = notice;
-    if (_connected) {
-      await _read(key, notice, recovery: false);
-    } else {
+    if (!_connected) {
       _trim();
+      return false;
     }
+    // Resposta local e eco podem se sobrepor. Ambos aguardam a leitura mais recente.
+    final previous = _pending[key];
+    final pending = _pending[key] = Completer<bool>();
+    previous?.complete(pending.future);
+    final valid = await _read(key, notice, recovery: false);
+    if (_pending[key] == pending) _pending.remove(key);
+    if (!pending.isCompleted) pending.complete(valid);
+    return pending.future;
   }
 
   void _receive(BasicEventModel event, {bool separationEvent = false}) {
@@ -178,7 +191,7 @@ class DocumentFinalizationEvents {
     unawaited(_read(key, notice, recovery: false));
   }
 
-  Future<void> _read(_Key key, _Notice notice, {required bool recovery}) async {
+  Future<bool> _read(_Key key, _Notice notice, {required bool recovery}) async {
     final generation = _generation;
     final request = ++_sequence;
     _reading[key] = request;
@@ -199,7 +212,7 @@ class DocumentFinalizationEvents {
               ..equals('CodSepararEstoque', key.separation),
           ),
         ).wait;
-        if (!current()) return;
+        if (!current()) return false;
         final document = rows.single;
         final route = paths.single;
         if (document.codEmpresa != key.company ||
@@ -213,6 +226,23 @@ class DocumentFinalizationEvents {
         }
         final status = document.situacao.code;
         final origin = document.origem.code;
+        // Conferir também avisos recebidos enquanto as três consultas estavam em curso.
+        if (expected == null) {
+          final announced = _known.entries.where(
+            (entry) =>
+                entry.key.company == key.company &&
+                entry.key.separation == key.separation &&
+                entry.key.route == key.route &&
+                entry.value.receipt != null,
+          );
+          if (announced.isNotEmpty &&
+              !announced.any(
+                (entry) =>
+                    entry.value.receipt!.command == receipt?.command && entry.value.receipt!.status == receipt?.status,
+              )) {
+            throw StateError('O recibo consultado não confirma o F12 anunciado.');
+          }
+        }
         if (receipt == null && expected == null) {
           final open =
               status == 'SEPARANDO' &&
@@ -223,7 +253,7 @@ class DocumentFinalizationEvents {
             throw StateError('Separação e percurso incompatíveis sem recibo.');
           }
           _publish?.call(document, key.route, null);
-          return;
+          return true;
         }
         if (receipt == null ||
             (expected != null && (receipt.command != expected.command || receipt.status != expected.status)) ||
@@ -233,6 +263,7 @@ class DocumentFinalizationEvents {
         _known.removeWhere(
           (k, _) =>
               k != key &&
+              !_pending.containsKey(k) &&
               k.check == null &&
               k.company == key.company &&
               k.separation == key.separation &&
@@ -252,10 +283,10 @@ class DocumentFinalizationEvents {
           );
           _known.putIfAbsent(verified, () => (session: null, operation: command.operation, receipt: receipt));
         }
-        if (!_published.add((key.company, receipt.command.operation))) return;
+        if (!_published.add((key.company, receipt.command.operation))) return true;
         if (_published.length > 128) _published.remove(_published.first);
         _publish?.call(document, key.route, notice.session);
-        return;
+        return true;
       }
       final (conferences, paths) = await (
         checks.selectConsultation(
@@ -269,7 +300,7 @@ class DocumentFinalizationEvents {
             ..equals('CodCarrinhoPercurso', key.route),
         ),
       ).wait;
-      if (!current()) return;
+      if (!current()) return false;
       final check = conferences.single;
       final route = paths.single;
       const open = {'EM CONFERENCIA', 'EM ANDAMENTO'};
@@ -307,13 +338,14 @@ class DocumentFinalizationEvents {
           ..equals('CodEmpresa', key.company)
           ..equals('CodSepararEstoque', key.separation),
       )).single;
-      if (!current()) return;
+      if (!current()) return false;
       if (document.codEmpresa != key.company || document.codSepararEstoque != key.separation) {
         throw StateError('Separação divergente após F12 de conferência.');
       }
       _publish?.call(document, key.route, notice.session);
+      return true;
     } catch (error, stack) {
-      if (!current()) return;
+      if (!current()) return false;
       _seen.remove((key.company, key.check == null, notice.operation));
       AppLogger.warning(
         'Falha ao reler o F12 do documento',
@@ -321,6 +353,7 @@ class DocumentFinalizationEvents {
         error: error,
         stackTrace: stack,
       );
+      return false;
     } finally {
       if (_reading[key] == request) _reading.remove(key);
       _trim();

@@ -335,9 +335,48 @@ void main() {
       }
     }
 
+    for (final first in [true, false]) {
+      test('F12 antes da leitura do carrinho=$first impede histórico sem recibo', () async {
+        if (first) emitSe(automatic);
+        final pending = service.finalizations!.afterCart(1, 12, 6);
+        if (!first) emitSe(automatic);
+        expect(await pending, isFalse);
+        expect(list, isEmpty);
+        expect(detail, isEmpty);
+        receipts.row = SeparationFinalization.parse({...automatic, 'CodUsuario': 99});
+        expect(await service.finalizations!.afterCart(1, 12, 6), isFalse);
+        expect(list, isEmpty);
+        receipts.row = SeparationFinalization.parse(automatic);
+        expect(await service.finalizations!.afterCart(1, 12, 6), isTrue);
+        expect(list, hasLength(1));
+      });
+    }
+
+    test('resposta, eco e F12 concorrentes confirmam a mesma leitura', () async {
+      receipts.row = SeparationFinalization.parse(automatic);
+      final local = service.finalizations!.afterCart(1, 12, 6);
+      emitSe(automatic);
+      final echo = service.finalizations!.afterCart(1, 12, 6);
+      expect(await Future.wait([local, echo]), [true, true]);
+      expect(list, hasLength(1));
+      expect(detail, hasLength(1));
+    });
+
+    test('aviso de carrinho pode ser relido após falha da consulta do documento', () async {
+      routes.row = ExpeditionCartRouteModel.fromJson({...context, 'CodOrigem': 88});
+      cartNotice('cancelar', 'desktop');
+      await Future<void>.delayed(Duration.zero);
+      expect(list, isEmpty);
+      routes.row = ExpeditionCartRouteModel.fromJson(context);
+      receipts.row = SeparationFinalization.parse(automatic);
+      cartNotice('cancelar', 'desktop');
+      await Future<void>.delayed(Duration.zero);
+      expect(list, hasLength(1));
+    });
+
     test('queda sem aviso recupera operação do servidor sem atribuir autoria local', () async {
       socket.connectState(false);
-      await service.finalizations!.afterCart(1, 12, 6);
+      expect(await service.finalizations!.afterCart(1, 12, 6), isFalse);
       expect(receipts.reads, 0);
       receipts.row = SeparationFinalization.parse(automatic);
       socket.connectState(true);

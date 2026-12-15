@@ -1,3 +1,4 @@
+import 'package:data7_expedicao/domain/models/cart_reconciliation_failure.dart';
 import 'dart:convert';
 import 'package:data7_expedicao/data/repositories/cart_save_repository.dart';
 import 'dart:async';
@@ -66,6 +67,33 @@ class _Socket {
 }
 
 void main() {
+  for (final confirmed in [true, false]) {
+    test('salvamento com documento incerto preserva confirmação do carrinho=$confirmed', () async {
+      final socket = _Socket({
+        'Mutation': [
+          if (confirmed)
+            {
+              'CodEmpresa': 1,
+              'CodSepararEstoque': 100,
+              'CodCarrinho': 300,
+              'CodCarrinhoPercurso': 200,
+              'ItemCarrinhoPercurso': '00001',
+              'Situacao': 'SEPARADO',
+            },
+        ],
+      });
+      final repository = CartSaveRepository(socket: socket, afterCart: (_, _, _) async => false);
+      await expectLater(
+        repository.save(_buildCartRoute(), 7, [_buildSeparationItemConsultation()]),
+        throwsA(
+          isA<DataFailure>()
+              .having((e) => e.code, 'código', 'SAVE_UNCONFIRMED')
+              .having((e) => e.message.contains('Carrinho salvo.'), 'confirmado', confirmed)
+              .having((e) => e.message, 'aviso', contains('Não repita')),
+        ),
+      );
+    });
+  }
   for (final valid in [true, false]) {
     test('should validate transactional save receipt when valid=$valid', () async {
       final socket = _Socket({
@@ -82,7 +110,10 @@ void main() {
       });
       final reads = <(int, int, int)>[];
       final request = CartSaveRepository(
-        afterCart: (company, document, route) async => reads.add((company, document, route)),
+        afterCart: (company, document, route) async {
+          reads.add((company, document, route));
+          return true;
+        },
         socket: socket,
       ).save(_buildCartRoute(), 7, [_buildSeparationItemConsultation()]);
       if (valid) {
@@ -329,6 +360,25 @@ void main() {
       };
       final result = await build()(params, confirm: accept);
       expect(result.isSuccess(), isTrue);
+      expect(save.calls, 1);
+    });
+    test('estágio e físicos confirmados não ocultam documento incerto', () async {
+      save.onSave = (user) {
+        stages.item = stages.item.copyWith(
+          situacao: ExpeditionSituation.separado,
+          codUsuarioFinalizacao: user,
+          nomeUsuarioFinalizacao: 'Teste',
+          dataFinalizacao: DateTime(2026),
+          horaFinalizacao: '10:20:00',
+        );
+        items[0] = items.single.copyWith(situacao: ExpeditionItemSituation.finalizado);
+        throw CartReconciliationFailure(cartConfirmed: true, code: 'SAVE_UNCONFIRMED', outcome: 'Carrinho salvo.');
+      };
+      final result = await build()(params, confirm: accept);
+      expect(
+        result.exceptionOrNull(),
+        isA<SaveSeparationCartFailure>().having((e) => e.message, 'aviso', contains('Recarregue a separação')),
+      );
       expect(save.calls, 1);
     });
     for (final committed in [true, false]) {
