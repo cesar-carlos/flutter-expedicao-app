@@ -94,9 +94,11 @@ class _Query<T extends Object> implements BasicConsultationRepository<T> {
   _Query(this.row);
   final extra = <T>[];
   final byDocument = <int, T>{};
+  void Function()? beforeRead;
   @override
   Future<List<T>> selectConsultation(QueryBuilder queryBuilder) async {
     reads++;
+    beforeRead?.call();
     lastQuery = queryBuilder;
     for (final p in queryBuilder.params) {
       if (p.key == 'CodSepararEstoque' && byDocument.containsKey(p.value)) return [byDocument[p.value]!];
@@ -688,6 +690,15 @@ void main() {
         Future<bool> resolve() => changed.check(record, confirmed: false);
         expect(await resolve(), isFalse, reason: 'QE removida');
         scans.rows.add(SeparationItemModel.fromJson(qe));
+        versions = ['C' * 64, 'D' * 64];
+        expect(await resolve(), isFalse, reason: 'F7 e F8 restauraram a foto durante uma nova alteração');
+        versions = ['C' * 64, 'C' * 64];
+        expect(await resolve(), isTrue, reason: 'mesma foto com revisão V28 estável');
+        expect(versions, isEmpty);
+        versions = ['B' * 64, 'B' * 64];
+        expect(await resolve(), isTrue, reason: 'mesmo estágio e mesma foto estáveis');
+        expect(versions, isEmpty);
+        expect(await changed.check({...record, 'VersaoEdicao': 'inválida'}, confirmed: false), isFalse);
         scans.rows.removeAt(0);
         expect(await resolve(), isTrue, reason: 'F8 com versão nova estável');
         expect(await changed.check(record, confirmed: true), isFalse);
@@ -764,6 +775,60 @@ void main() {
         }
         expect(await verify(), isTrue);
         final originalStage = stages.row;
+        final remote = {
+          ...pending,
+          'VersaoEdicao': 'A' * 64,
+          'items': [
+            {...scan, 'SessionId': 'original'},
+          ],
+        };
+        final originalRows = scans.rows.toList();
+        final originalAudit = audit.rows.toList();
+        stages.row = originalStage.copyWith(codUsuarioFinalizacao: 97);
+        scans.rows.clear();
+        scans.rows.add(
+          SeparationItemModel.fromJson({
+            ...scan,
+            'Item': '00006',
+            'SessionId': 'outra',
+            'Situacao': cancel ? 'CA' : 'FN',
+          }),
+        );
+        if (cancel) {
+          expect(await review.check(remote, confirmed: false), isFalse, reason: 'autor da auditoria diverge');
+          audit.rows[0] = audit.rows.single.copyWith(
+            codUsuarioCancelamento: 97,
+            dataCancelamento: DateTime(2026, 12, 12),
+            horaCancelamento: '12:59:59',
+          );
+          expect(await review.check(remote, confirmed: false), isFalse, reason: 'horário de outra operação');
+          audit.rows[0] = audit.rows.single.copyWith(horaCancelamento: '13:00:00');
+        }
+        expect(await review.check(remote, confirmed: false), isTrue, reason: 'outro operador encerrou após F8 e F7');
+        expect(
+          await review.check({...remote, 'cancel': !cancel}, confirmed: false),
+          isTrue,
+          reason: 'encerramento remoto oposto ao pendente',
+        );
+        final stageBefore = stages.row;
+        var readCount = 0;
+        stages.beforeRead = () {
+          if (++readCount == 2) stages.row = stageBefore.copyWith(codUsuarioFinalizacao: 98);
+        };
+        expect(await review.check(remote, confirmed: false), isFalse, reason: 'encerramento mudou entre consultas');
+        stages.beforeRead = null;
+        stages.row = stageBefore;
+        expect(await review.check(remote, confirmed: true), isFalse, reason: 'não substituir recibo local');
+        expect(await review.check(pending, confirmed: false), isFalse, reason: 'sem versão anterior');
+        scans.rows.add(SeparationItemModel.fromJson({...scan, 'Item': '00007', 'Situacao': 'SP'}));
+        expect(await review.check(remote, confirmed: false), isFalse, reason: 'SP remanescente');
+        scans.rows
+          ..clear()
+          ..addAll(originalRows);
+        audit.rows
+          ..clear()
+          ..addAll(originalAudit);
+        stages.row = originalStage;
         for (final badTime in ['25:00:00', '11:59:59', 'invalida']) {
           stages.row = originalStage.copyWith(horaFinalizacao: badTime);
           expect(await verify(), isFalse, reason: 'encerramento inválido sem reutilização $badTime');

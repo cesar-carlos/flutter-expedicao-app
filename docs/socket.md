@@ -411,17 +411,23 @@ uma falha mostra a opção de recarregar a separação.
 
 A lixeira recusa confirmações da lista anterior. Antes de excluir uma SP,
 o coletor compara a leitura escolhida com a linha atual, incluindo estágio,
-produto, unidade, quantidade exata, separador, sessão, data e hora. A
-proteção contra reutilização do número após a consulta depende da V28
-do servidor.
+produto, unidade, quantidade exata, separador, sessão, data e hora. O
+servidor repete a comparação na transação de exclusão. A V28 reserva
+os números de SP e QE removidas. A geração de novos números também
+consulta as marcas de quebra registradas no histórico de faltas.
 
-Uma pendência sem confirmação de salvar ou cancelar pode ser encerrada
-sem atribuir sucesso quando o estágio continua aberto e a única diferença
-ativa é a inclusão ou remoção de SP. O coletor valida o histórico, cadastro,
-documento e percurso, exige uma versão diferente da enviada e relê todas
-as páginas entre duas consultas da mesma versão atual. Divergência de QE,
-alteração de uma linha existente, versão ausente ou instável e confirmação
-sem evidência de reabertura mantêm o bloqueio. Não há reenvio automático.
+Em estágio aberto, o coletor relê todas as páginas entre duas consultas
+da mesma versão atual, mesmo quando as leituras coincidem com a pendência
+versionada. Inclusões ou remoções de SP exigem versão diferente da enviada.
+Pendências legadas sem versão exigem coincidência das leituras ativas.
+
+Se outro operador salvar ou cancelar o estágio após F7/F8, o coletor pode
+encerrar a pendência versionada sem confirmação e sem atribuir sucesso
+local. Valida documento e percurso, confere as leituras finais e relê
+histórico, cadastro e auditoria. No cancelamento, autor, data e hora da
+auditoria devem coincidir com o encerramento. Divergências nas leituras
+mantidas, versões instáveis ou evidências incompletas mantêm o bloqueio.
+Não há reenvio automático.
 
 As listas completas usam `allRows()` com ordenação estável e páginas de 200.
 Na lista de produtos separados, apenas SP e FN de estágio não cancelado

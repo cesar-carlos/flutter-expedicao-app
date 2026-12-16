@@ -50,29 +50,36 @@ class PendingCartReview {
         ..equals('ItemCarrinhoPercurso', item)
         ..allRows(thenBy: ['CodProduto']),
     );
+    Future<List<ExpeditionCancellationModel>> readAudit() => audit.select(
+      query()
+        ..equals('Origem', 'CP')
+        ..equals('CodOrigem', route)
+        ..equals('ItemOrigem', item)
+        ..allRows(orderField: 'CodCancelamento'),
+    );
+    Future<
+      ({
+        ExpeditionCartRouteInternshipConsultationModel original,
+        ExpeditionCartRouteInternshipConsultationModel latest,
+      })?
+    >
+    readHistory() => CartStageHistory.recover(
+      company: company,
+      cart: cart,
+      load: stages.selectConsultation,
+      matches: (s) =>
+          s.codOrigem == id &&
+          s.origem.code == 'SE' &&
+          s.codCarrinhoPercurso == route &&
+          s.item == item &&
+          s.codUsuarioInicio == row['CodUsuarioInicio'],
+    );
     final (history, physical, rows, states, entries) = await (
-      CartStageHistory.recover(
-        company: company,
-        cart: cart,
-        load: stages.selectConsultation,
-        matches: (s) =>
-            s.codOrigem == id &&
-            s.origem.code == 'SE' &&
-            s.codCarrinhoPercurso == route &&
-            s.item == item &&
-            s.codUsuarioInicio == row['CodUsuarioInicio'],
-      ),
+      readHistory(),
       carts.select(query()..equals('CodCarrinho', cart)),
       readRows(),
       progress.selectConsultation(query()..equals('CodSepararEstoque', id)),
-      cancel
-          ? audit.select(
-              query()
-                ..equals('Origem', 'CP')
-                ..equals('CodOrigem', route)
-                ..equals('ItemOrigem', item),
-            )
-          : Future.value(<ExpeditionCancellationModel>[]),
+      readAudit(),
     ).wait;
     if (generation != documents.generation || history == null) return false;
     final stage = history.original;
@@ -112,28 +119,40 @@ class PendingCartReview {
       return generation == documents.generation;
     }
     if (generation != documents.generation || (open && confirmed)) return false;
+    final author = stage.codUsuarioFinalizacao;
+    final remote = !open && author != user;
+    final versioned = previous is String && _versionFormat.hasMatch(previous);
+    if (remote && (confirmed || !versioned)) return false;
+    final cancelled = stage.situacao.code == 'CANCELADA';
     if (!open) {
-      if (stage.codUsuarioFinalizacao != user ||
+      if (author == null ||
+          author <= 0 ||
+          (!remote && cancelled != cancel) ||
+          !validCurrent ||
           stage.dataFinalizacao == null ||
           (stage.horaFinalizacao?.trim().isEmpty ?? true)) {
         return false;
       }
-      if (cancel) {
-        if (stage.situacao.code != 'CANCELADA' ||
-            (!reused && registration != ExpeditionCartSituation.liberado) ||
-            entries.length != 1) {
+      if (cancelled) {
+        if (entries.length != 1) return false;
+        final entry = entries.single;
+        if (remote &&
+            (entry.dataCancelamento.year != stage.dataFinalizacao!.year ||
+                entry.dataCancelamento.month != stage.dataFinalizacao!.month ||
+                entry.dataCancelamento.day != stage.dataFinalizacao!.day ||
+                entry.horaCancelamento.trim() != stage.horaFinalizacao!.trim())) {
           return false;
         }
-        final entry = entries.single;
         if (entry.codEmpresa != company ||
+            entry.codCancelamento <= 0 ||
             entry.origem.code != 'CP' ||
             entry.codOrigem != route ||
             entry.itemOrigem != item ||
-            entry.codUsuarioCancelamento != user ||
+            entry.codUsuarioCancelamento != author ||
             entry.codMotivoCancelamento != 1) {
           return false;
         }
-      } else if (stage.situacao.code != 'SEPARADO' || (!reused && !savedRegistration(registration, state))) {
+      } else if (stage.situacao.code != 'SEPARADO' || entries.isNotEmpty) {
         return false;
       }
     }
@@ -154,7 +173,7 @@ class PendingCartReview {
     final seen = <String>{};
     for (final snapshot in originals) {
       final original = SeparationItemModel.fromJson(snapshot);
-      if ((open && original.situacao.code == 'FN') ||
+      if (((open || remote) && original.situacao.code == 'FN') ||
           !seen.add(original.item) ||
           !RegExp(r'^\d{5}$').hasMatch(original.item) ||
           original.item == '00000' ||
@@ -167,18 +186,18 @@ class PendingCartReview {
       }
       final scan = current.remove(original.item);
       final shortage = original.situacao.code == 'QE';
-      if (open && !shortage && scan == null) {
+      if ((open || remote) && original.situacao.code == 'SP' && scan == null) {
         if (original.sessionId.trim().isEmpty) return false;
         removed = true;
         continue;
       }
-      if (!open && cancel && shortage) {
+      if (cancelled && shortage) {
         if (scan != null) return false;
         continue;
       }
       final status = open
           ? original.situacao.code
-          : cancel
+          : cancelled
           ? 'CA'
           : shortage
           ? 'QE'
@@ -194,25 +213,83 @@ class PendingCartReview {
         return false;
       }
     }
-    if (!removed && current.values.every((r) => r.situacao.code == 'CA')) return true;
-
-    // Somente SP adicionadas ou removidas. Uma versão diferente e estável
-    // impede o comando antigo de fechar o estágio ainda aberto.
+    final unchanged = !removed && current.values.every((r) => r.situacao.code == 'CA');
+    if (remote) {
+      // O encerramento de outro operador torna o comando local inaplicável.
+      // Nunca atribuir esse encerramento ao operador da pendência.
+      if (rows.any((r) => r.situacao.code == 'FN' && r.sessionId.trim().isEmpty)) return false;
+      if (cancelled
+          ? rows.any((r) => r.situacao.code != 'CA')
+          : (!rows.any((r) => r.situacao.code == 'FN' || r.situacao.code == 'QE') ||
+                current.values.any((r) => !const {'CA', 'FN'}.contains(r.situacao.code)))) {
+        return false;
+      }
+      if (!_sameRows(rows, await readRows())) return false;
+      final auditAgain = await readAudit();
+      if (auditAgain.length != entries.length) return false;
+      if (cancelled) {
+        final a = entries.single;
+        final b = auditAgain.single;
+        if (a.codEmpresa != b.codEmpresa ||
+            a.codCancelamento != b.codCancelamento ||
+            a.origem != b.origem ||
+            a.codOrigem != b.codOrigem ||
+            a.itemOrigem != b.itemOrigem ||
+            a.codMotivoCancelamento != b.codMotivoCancelamento ||
+            a.codUsuarioCancelamento != b.codUsuarioCancelamento ||
+            a.dataCancelamento != b.dataCancelamento ||
+            a.horaCancelamento != b.horaCancelamento) {
+          return false;
+        }
+      }
+      final registrations = await carts.select(query()..equals('CodCarrinho', cart));
+      if (registrations.length != 1 ||
+          registrations.single.codEmpresa != company ||
+          registrations.single.codCarrinho != cart ||
+          registrations.single.situacao != registration ||
+          registrations.single.ativo != physical.single.ativo) {
+        return false;
+      }
+      final latest = await readHistory();
+      return generation == documents.generation &&
+          latest != null &&
+          _sameStage(stage, latest.original) &&
+          _sameStage(history.latest, latest.latest);
+    }
+    if (!open) return unchanged;
+    // Fotos legadas sem versão não permitem inferir inclusões ou remoções.
+    if (!row.containsKey('VersaoEdicao')) return unchanged;
     final read = version;
-    if (!open ||
-        reused ||
+    if (reused ||
         confirmed ||
         read == null ||
-        previous is! String ||
-        !RegExp(r'^[A-F0-9]{64}$').hasMatch(previous) ||
+        !versioned ||
         current.values.any((r) => r.situacao.code != 'CA' && r.situacao.code != 'SP')) {
       return false;
     }
     final key = editKey(stage);
     final before = await read(key);
-    if (before == previous || !RegExp(r'^[A-F0-9]{64}$').hasMatch(before)) return false;
+    if (!_versionFormat.hasMatch(before) || (!unchanged && before == previous)) return false;
+    if (!_sameRows(rows, await readRows())) return false;
+    return await read(key) == before && generation == documents.generation;
+  }
+
+  static final _versionFormat = RegExp(r'^[A-F0-9]{64}$');
+
+  bool _sameStage(ExpeditionCartRouteInternshipConsultationModel a, ExpeditionCartRouteInternshipConsultationModel b) =>
+      editKey(a) == editKey(b) &&
+      a.origem == b.origem &&
+      a.situacao == b.situacao &&
+      a.dataInicio == b.dataInicio &&
+      a.horaInicio == b.horaInicio &&
+      a.codUsuarioInicio == b.codUsuarioInicio &&
+      a.dataFinalizacao == b.dataFinalizacao &&
+      a.horaFinalizacao == b.horaFinalizacao &&
+      a.codUsuarioFinalizacao == b.codUsuarioFinalizacao;
+
+  bool _sameRows(List<SeparationItemModel> rows, List<SeparationItemModel> fresh) {
     final remaining = {for (final scan in rows) scan.item: scan};
-    for (final scan in await readRows()) {
+    for (final scan in fresh) {
       final expected = remaining.remove(scan.item);
       if (expected == null ||
           expected != scan ||
@@ -236,7 +313,7 @@ class PendingCartReview {
         return false;
       }
     }
-    return remaining.isEmpty && await read(key) == before && generation == documents.generation;
+    return remaining.isEmpty;
   }
 
   Future<bool> _matchesNewUse(
