@@ -40,6 +40,11 @@ class CartEditionRepository {
     throw DataFailure(code: '50092', message: 'Versão de edição inválida. Confira o carrinho.');
   }
 
-  Future<bool> reopened(EditKey key, int user, String previous) async =>
-      _format.hasMatch(previous) && (await _read(key, user, previous))['Reaberto'] == true;
+  Future<bool> reopened(EditKey key, int user, String previous) async {
+    if (user > 0 && _format.hasMatch(previous)) {
+      final result = (await _read(key, user, previous))['Reaberto'];
+      if (result is bool) return result;
+    }
+    throw DataFailure(code: '50092', message: 'Prova de reabertura inválida. Releia o carrinho.');
+  }
 }

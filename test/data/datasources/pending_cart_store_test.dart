@@ -159,6 +159,56 @@ void main() {
     });
   }
 
+  test('eco durante validação do recibo exige nova leitura sem repetir o envio', () async {
+    late PendingCartStore store;
+    store = PendingCartStore(() async => scope, generation: () => scope.generation, (
+      record, {
+      required confirmed,
+    }) async {
+      checks.add(confirmed);
+      if (checks.length == 1) {
+        unawaited(store.recoverDocument(1, 17));
+        return false;
+      }
+      return true;
+    });
+    await store.run(row, (_, beforeEmit) async {
+      beforeEmit();
+      sends++;
+    }, (verified) => expect(verified, isTrue));
+    expect(checks, [true, true]);
+    expect(sends, 1);
+    expect(Hive.box<String>('pending_se_carts').isEmpty, isTrue);
+  });
+
+  test('avisos F7/F8 durante recuperação invalidam a leitura e agrupam nova consulta sem reenvio', () async {
+    await open().run(row, (_, beforeEmit) async {
+      beforeEmit();
+      sends++;
+    }, (_) {});
+    var reads = 0;
+    late PendingCartStore store;
+    store = PendingCartStore(() async => scope, generation: () => scope.generation, (
+      record, {
+      required confirmed,
+    }) async {
+      if (++reads == 1) {
+        await store.recoverDocument(1, 17);
+        await store.recoverDocument(1, 17);
+        return true;
+      }
+      return reads > 2;
+    });
+    await store.recoverDocument(1, 18);
+    expect(reads, 0);
+    await store.recoverDocument(1, 17);
+    expect(reads, 2);
+    expect(Hive.box<String>('pending_se_carts').length, 1);
+    await store.recoverDocument(1, 17);
+    expect(Hive.box<String>('pending_se_carts').isEmpty, isTrue);
+    expect(sends, 1);
+  });
+
   test('reconexões durante a releitura aguardam o fim e usam apenas a sessão mais recente', () async {
     await open().run(row, (session, beforeEmit) async {
       beforeEmit();

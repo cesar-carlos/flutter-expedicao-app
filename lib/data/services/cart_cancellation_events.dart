@@ -19,6 +19,7 @@ class CartCancellationEvents {
     caseSensitive: false,
   );
   final ReadCartVersion? version;
+  final Future<void> Function(int company, int document)? recoverDocument;
   final EventService events;
   final BasicConsultationRepository<ExpeditionCartRouteInternshipConsultationModel> stages;
   final BasicConsultationRepository<SeparateConsultationModel> documents;
@@ -26,7 +27,14 @@ class CartCancellationEvents {
   int? _identity;
   final _listeners = <String, ({bool cart, EventCallback callback})>{};
   final DocumentFinalizationEvents? finalizations;
-  CartCancellationEvents(this.events, this.stages, this.documents, {this.finalizations, this.version});
+  CartCancellationEvents(
+    this.events,
+    this.stages,
+    this.documents, {
+    this.finalizations,
+    this.version,
+    this.recoverDocument,
+  });
 
   void add(EventListenerModel listener, {required bool cart}) {
     if (_listeners.isEmpty) {
@@ -181,6 +189,21 @@ class CartCancellationEvents {
           'CodCarrinho': cart,
         },
       );
+    }
+    if (!conference && (reopening || bulk || status != ExpeditionSituation.separando)) {
+      final recover = recoverDocument;
+      if (recover != null) {
+        unawaited(
+          recover(company, document).catchError((Object error, StackTrace stack) {
+            AppLogger.warning(
+              'Pendência mantida após aviso do carrinho',
+              tag: 'CartCancellationEvents',
+              error: error,
+              stackTrace: stack,
+            );
+          }),
+        );
+      }
     }
     // O recibo compacto não substitui os modelos completos usados pelas telas.
     Map<String, dynamic>? freshDocument;

@@ -110,19 +110,15 @@ class PendingCartReview {
         reused ||
         (stage.situacao.code == 'SEPARADO' && savedRegistration(registration, state)) ||
         (stage.situacao.code == 'CANCELADA' && registration == ExpeditionCartSituation.liberado);
-    if (!cancel &&
-        previous is String &&
-        validCurrent &&
-        reopened != null &&
-        await reopened!(editKey(stage), user, previous)) {
-      // O F6 atesta a foto integral do ciclo anterior mesmo após novas edições.
-      return generation == documents.generation;
-    }
-    if (generation != documents.generation || (open && confirmed)) return false;
-    final author = stage.codUsuarioFinalizacao;
-    final remote = !open && author != user;
     final versioned = previous is String && _versionFormat.hasMatch(previous);
-    if (remote && (confirmed || !versioned)) return false;
+    if (row.containsKey('VersaoEdicao') && !versioned) return false;
+    // O F6 comprova o salvamento anterior. O ciclo seguinte pode ter outras leituras e outro autor.
+    final newCycle =
+        !cancel && versioned && validCurrent && reopened != null && await reopened!(editKey(stage), user, previous);
+    if (generation != documents.generation || (open && confirmed && !newCycle)) return false;
+    final author = stage.codUsuarioFinalizacao;
+    final remote = !open && (author != user || newCycle);
+    if (remote && !newCycle && (confirmed || !versioned)) return false;
     final cancelled = stage.situacao.code == 'CANCELADA';
     if (!open) {
       if (author == null ||
@@ -184,6 +180,7 @@ class PendingCartReview {
           !original.exactQuantity.isPositive) {
         return false;
       }
+      if (newCycle) continue;
       final scan = current.remove(original.item);
       final shortage = original.situacao.code == 'QE';
       if ((open || remote) && original.situacao.code == 'SP' && scan == null) {
@@ -221,7 +218,8 @@ class PendingCartReview {
       if (cancelled
           ? rows.any((r) => r.situacao.code != 'CA')
           : (!rows.any((r) => r.situacao.code == 'FN' || r.situacao.code == 'QE') ||
-                current.values.any((r) => !const {'CA', 'FN'}.contains(r.situacao.code)))) {
+                rows.any((r) => !const {'CA', 'FN', 'QE'}.contains(r.situacao.code)) ||
+                (!newCycle && current.values.any((r) => r.situacao.code == 'QE')))) {
         return false;
       }
       if (!_sameRows(rows, await readRows())) return false;
@@ -261,16 +259,20 @@ class PendingCartReview {
     if (!row.containsKey('VersaoEdicao')) return unchanged;
     final read = version;
     if (reused ||
-        confirmed ||
+        (confirmed && !newCycle) ||
         read == null ||
         !versioned ||
-        current.values.any((r) => r.situacao.code != 'CA' && r.situacao.code != 'SP')) {
+        (!newCycle && current.values.any((r) => r.situacao.code != 'CA' && r.situacao.code != 'SP'))) {
       return false;
     }
     final key = editKey(stage);
     final before = await read(key);
-    if (!_versionFormat.hasMatch(before) || (!unchanged && before == previous)) return false;
+    if (!_versionFormat.hasMatch(before) || ((newCycle || !unchanged) && before == previous)) return false;
     if (!_sameRows(rows, await readRows())) return false;
+    if (newCycle) {
+      final latest = await readHistory();
+      if (latest == null || !_sameStage(stage, latest.original) || !_sameStage(stage, latest.latest)) return false;
+    }
     return await read(key) == before && generation == documents.generation;
   }
 

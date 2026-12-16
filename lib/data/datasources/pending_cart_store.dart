@@ -45,6 +45,29 @@ class PendingCartStore {
     }
   }
 
+  /// Um aviso pode chegar enquanto a revisão anterior ainda consulta o servidor.
+  Future<void> recoverDocument(int company, int document) async {
+    final initial = generation();
+    // Marque a consulta em curso antes de aguardar a sessão. A liberação
+    // confere o escopo completo antes de fazer a próxima leitura.
+    for (final entry in _running.entries) {
+      final active = entry.value;
+      if (active.generation == initial && entry.key == '${_prefix(active)}$company/$document') {
+        _queued[entry.key] = active;
+        return;
+      }
+    }
+    final s = await scope();
+    final key = '${_prefix(s)}$company/$document';
+    final box = await _box();
+    if (s.generation != initial || generation() != initial || !box.containsKey(key)) return;
+    if (_running.containsKey(key)) {
+      _queued[key] = s;
+      return;
+    }
+    await _recover(box, key, s);
+  }
+
   Future<void> recover() async {
     final s = await scope();
     final box = await _box();
@@ -73,7 +96,9 @@ class PendingCartStore {
           await scope() != s) {
         throw _blocked();
       }
-      if (await check(row, confirmed: row['confirmed'] == true) && await scope() == s) await box.delete(key);
+      if (await check(row, confirmed: row['confirmed'] == true) && await scope() == s && !_queued.containsKey(key)) {
+        await box.delete(key);
+      }
     } finally {
       await _release(key);
     }
@@ -150,7 +175,17 @@ class PendingCartStore {
       } finally {
         var valid = false;
         try {
-          valid = emitting && await scope() == s && await check(row, confirmed: confirmed) && await scope() == s;
+          // A leitura a seguir já cobre avisos recebidos antes da resposta.
+          if (_queued[key] == s) _queued.remove(key);
+          Future<bool> verify() async =>
+              emitting && await scope() == s && await check(row, confirmed: confirmed) && await scope() == s;
+          valid = await verify();
+          // O eco do próprio commit pode chegar durante a validação da resposta.
+          if (_queued[key] == s) {
+            _queued.remove(key);
+            valid = await verify();
+          }
+          if (_queued.containsKey(key)) valid = false;
           if (valid && !rejected) await box.delete(key);
         } catch (error, stack) {
           valid = false;

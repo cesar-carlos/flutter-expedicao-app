@@ -643,6 +643,7 @@ void main() {
           scans,
           progress,
           _Table(<ExpeditionCancellationModel>[]),
+          version: (_) async => 'C' * 64,
           reopened: (key, user, previous) async => key.item == '00001' && user == 81 && previous == 'A' * 64,
         );
         Future<bool> verify() => review.check(pending, confirmed: false);
@@ -655,6 +656,27 @@ void main() {
             await review.check({...pending, 'VersaoEdicao': version}, confirmed: true),
             !cancel && version == 'A' * 64,
           );
+        }
+        if (!cancel) {
+          final proven = {...pending, 'VersaoEdicao': 'A' * 64};
+          final versions = ['A' * 64, 'C' * 64, 'D' * 64, 'E' * 64, 'E' * 64];
+          final afterF6 = PendingCartReview(
+            service.finalizations!,
+            stages,
+            physical,
+            scans,
+            progress,
+            _Table(<ExpeditionCancellationModel>[]),
+            reopened: (_, _, _) async => true,
+            version: (_) async => versions.removeAt(0),
+          );
+          scans.rows[0] = SeparationItemModel.fromJson({...scan, 'Item': '00008'});
+          expect(await afterF6.check(proven, confirmed: false), isFalse, reason: 'versão anterior ao F6');
+          expect(await afterF6.check(proven, confirmed: true), isFalse, reason: 'novo F8 durante a recuperação');
+          expect(await afterF6.check(proven, confirmed: true), isTrue, reason: 'F6 seguido de lote estável');
+          expect(versions, isEmpty);
+          scans.rows[0] = SeparationItemModel.fromJson({...scan, 'Situacao': 'FN'});
+          expect(await review.check(proven, confirmed: true), isFalse, reason: 'F6 deixou FN no estágio aberto');
         }
         for (final change in [
           {'Situacao': 'FN'},
@@ -810,6 +832,18 @@ void main() {
           isTrue,
           reason: 'encerramento remoto oposto ao pendente',
         );
+        final afterF6 = PendingCartReview(
+          service.finalizations!,
+          stages,
+          physical,
+          scans,
+          progress,
+          audit,
+          reopened: (_, user, previous) async => user == 81 && previous == 'A' * 64,
+        );
+        final proven = {...remote, 'cancel': false};
+        expect(await afterF6.check(proven, confirmed: true), isTrue, reason: 'F6, lote e encerramento por outro autor');
+        expect(await afterF6.check({...remote, 'cancel': true}, confirmed: true), isFalse);
         final stageBefore = stages.row;
         var readCount = 0;
         stages.beforeRead = () {
@@ -822,6 +856,7 @@ void main() {
         expect(await review.check(pending, confirmed: false), isFalse, reason: 'sem versão anterior');
         scans.rows.add(SeparationItemModel.fromJson({...scan, 'Item': '00007', 'Situacao': 'SP'}));
         expect(await review.check(remote, confirmed: false), isFalse, reason: 'SP remanescente');
+        expect(await afterF6.check(proven, confirmed: true), isFalse, reason: 'F6 não valida estágio final com SP');
         scans.rows
           ..clear()
           ..addAll(originalRows);
@@ -1208,7 +1243,13 @@ void main() {
       final documents = _Query(
         SeparateConsultationModel.fromJson({...receipt, 'Situacao': 'SEPARANDO', 'DataEmissao': '2026-12-12'}),
       );
-      final service = CartCancellationEvents(events, stages, documents);
+      final reviewed = <String>[];
+      final service = CartCancellationEvents(
+        events,
+        stages,
+        documents,
+        recoverDocument: (company, document) async => reviewed.add('$company/$document'),
+      );
       final updates = <String>[];
       for (final cart in [true, false]) {
         service.add(
@@ -1264,6 +1305,7 @@ void main() {
         documents.row = openDocument;
         expect(stages.lastQuery!.shouldFetchAllPages, isTrue);
       }
+      reviewed.clear();
       final beforeStages = stages.reads;
       final beforeDocuments = documents.reads;
       if (bulk) {
@@ -1305,6 +1347,7 @@ void main() {
       );
       await Future<void>.delayed(Duration.zero);
       expect(updates, unorderedEquals([bulk ? '1/20/6/00001/5' : status, 'SEPARANDO']));
+      expect(reviewed, action == 'abrir' ? isEmpty : equals(['1/20']));
       expect(stages.reads, beforeStages + (bulk ? 0 : 1));
       expect(documents.reads, beforeDocuments + 1);
       service.remove('true');

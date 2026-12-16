@@ -100,6 +100,7 @@ void registerSocketModule(GetIt locator) {
   );
   locator.registerLazySingleton(
     () => CartCancellationEvents(
+      recoverDocument: (company, document) => locator<PendingCartStore>().recoverDocument(company, document),
       version: locator<CartEditGuard>().version,
       locator<EventService>(),
       locator<BasicConsultationRepository<ExpeditionCartRouteInternshipConsultationModel>>(),

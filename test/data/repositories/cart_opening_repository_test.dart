@@ -27,7 +27,11 @@ class _Socket {
             ...fields,
             if (mode == 'identity') 'CodEmpresa': 2,
             if (fields.containsKey('VersaoAnterior'))
-              'Reaberto': true
+              'Reaberto': switch (mode) {
+                'invalid' => 'false',
+                'negative' => false,
+                _ => true,
+              }
             else
               'VersaoEdicao': mode == 'short' ? 'A' : version,
           },
@@ -79,6 +83,14 @@ void main() {
     final repo = CartEditionRepository(socket: socket);
     expect(await repo.version(key), socket.version);
     expect(await repo.reopened(key, 5, socket.version), isTrue);
+    expect(await CartEditionRepository(socket: _Socket('negative')).reopened(key, 5, socket.version), isFalse);
+    for (final mode in ['identity', 'invalid']) {
+      await expectLater(
+        CartEditionRepository(socket: _Socket(mode)).reopened(key, 5, socket.version),
+        throwsA(anything),
+      );
+    }
+    expect(socket.requests.last['Where'], contains(equals({'key': 'VersaoAnterior', 'value': socket.version})));
     expect(socket.events, ['one separacao.carrinho.edicao', 'one separacao.carrinho.edicao']);
     expect(socket.requests.last['Where'], contains(equals({'key': 'CodUsuario', 'value': 5})));
     for (final mode in ['identity', 'short']) {

@@ -366,14 +366,21 @@ Na recuperação de salvamento, o coletor consulta a mesma chave com
 `CodUsuario` e a versão persistida em `VersaoAnterior`. Somente
 `Reaberto=true` comprova que o F6 sucedeu o salvamento daquela versão
 pelo operador, mesmo se os itens já mudaram. A prova não vale para
-cancelamento. Sem prova, continuam as verificações de foto, estado e
-autoria. Uma confirmação anterior sem versão permanece bloqueada se o
-estágio estiver aberto.
+cancelamento. Uma resposta sem o booleano `Reaberto` mantém a pendência.
+Com `false`, continuam as verificações de foto, estado e autoria. Uma
+confirmação anterior sem versão permanece bloqueada se o estágio estiver aberto.
+
+Com `true`, o coletor ainda valida o ciclo atual. Se estiver aberto,
+exige uma versão diferente da anterior e estável durante a releitura
+dos itens e do histórico. Se outro operador já salvou ou cancelou após
+o F6, confere o encerramento atual e a auditoria aplicável. A prova do
+ciclo anterior permite que o novo ciclo tenha leituras diferentes.
 
 ## F7 e F8 por setor em outro coletor
 
-O desktop executa as duas ações. O móvel acompanha os avisos após o
-commit e não envia comandos de lote.
+O desktop executa as duas ações e consulta os recibos por UUID em caso
+de perda de resposta. O móvel acompanha os avisos após o commit e não
+envia comandos de lote nem consulta os recibos do emissor.
 
 | Ação | Canal recebido | Contagem de linhas |
 | --- | --- | --- |
@@ -399,9 +406,13 @@ outro carrinho da mesma separação. O detalhe relê itens e carrinhos.
 A bipagem mantém o carrinho selecionado e só libera a edição após reler
 seu estágio e os itens. A lista de produtos separados relê as leituras
 do carrinho afetado. Um aviso durante a carga exige nova leitura.
-A contagem do aviso não altera quantidades locais nem resolve pendências
-de salvar ou cancelar. Após queda, as telas editáveis revalidam o estado
-no servidor sem reenviar mutações.
+A contagem do aviso não altera quantidades locais. Avisos de F6, F7,
+F8, salvamento ou cancelamento disparam a revisão da pendência do
+documento, se houver. Avisos durante uma revisão invalidam a leitura
+em curso e são agrupados para nova consulta. Isso também vale para o
+eco da própria gravação. Na reconexão, a recuperação abrange todas as
+pendências do operador e servidor atuais, mesmo sem aviso. Nenhuma
+dessas consultas reenvia a mutação.
 
 A validação do código de barras e o aviso de setor concluído incluem
 produtos com setor zero ou nulo. Operadores sem setor não recebem aviso
