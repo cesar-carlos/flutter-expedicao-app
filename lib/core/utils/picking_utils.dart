@@ -2,6 +2,11 @@ import 'package:data7_expedicao/domain/models/separate_item_consultation_model.d
 
 /// Utilitários para operações de picking
 class PickingUtils {
+  static int? assignedSector(int? sector) => sector == 0 ? null : sector;
+
+  static bool allowsSector(int? user, int? product) =>
+      assignedSector(user) == null || assignedSector(product) == null || user == product;
+
   // Compilada uma única vez (nível de classe) em vez de a cada comparação
   // de sort. Antes era criada dentro do comparador, recompilando a regex
   // O(n log n) vezes por ordenação.
@@ -10,7 +15,7 @@ class PickingUtils {
   /// Ordena itens por setor de estoque e depois por endereço usando ordenação natural
   ///
   /// REGRA DE NEGÓCIO:
-  /// 1. Produtos SEM setor (codSetorEstoque == null) aparecem PRIMEIRO para todos os usuários
+  /// 1. Produtos SEM setor (setor nulo ou zero) aparecem PRIMEIRO para todos os usuários
   /// 2. Depois, produtos DO setor do usuário logado (se o usuário tiver setor)
   /// 3. Dentro de cada grupo (sem setor / com setor), ordenar por endereço (ordenação natural)
   static List<SeparateItemConsultationModel> sortItemsByAddress(
@@ -18,8 +23,8 @@ class PickingUtils {
     int? userSectorCode,
   }) {
     return List.from(items)..sort((a, b) {
-      final sectorA = a.codSetorEstoque;
-      final sectorB = b.codSetorEstoque;
+      final sectorA = assignedSector(a.codSetorEstoque);
+      final sectorB = assignedSector(b.codSetorEstoque);
 
       // Priorizar produtos sem setor definido (aparecem primeiro)
       if (sectorA == null && sectorB != null) return -1;

@@ -673,6 +673,33 @@ void main() {
         stages.row = ExpeditionCartRouteInternshipConsultationModel.fromJson(stage);
         scans.rows.removeAt(1);
         expect(await verify(), isFalse);
+        final record = {...pending, 'VersaoEdicao': 'B' * 64};
+        var versions = <String>[];
+        final changed = PendingCartReview(
+          service.finalizations!,
+          stages,
+          physical,
+          scans,
+          progress,
+          _Table(<ExpeditionCancellationModel>[]),
+          version: (_) async => versions.isEmpty ? 'C' * 64 : versions.removeAt(0),
+          reopened: (_, _, _) async => false,
+        );
+        Future<bool> resolve() => changed.check(record, confirmed: false);
+        expect(await resolve(), isFalse, reason: 'QE removida');
+        scans.rows.add(SeparationItemModel.fromJson(qe));
+        scans.rows.removeAt(0);
+        expect(await resolve(), isTrue, reason: 'F8 com versão nova estável');
+        expect(await changed.check(record, confirmed: true), isFalse);
+        versions = ['B' * 64];
+        expect(await resolve(), isFalse, reason: 'mesma versão');
+        versions = ['C' * 64, 'D' * 64];
+        expect(await resolve(), isFalse, reason: 'segunda alteração durante a revisão');
+        scans.rows.add(SeparationItemModel.fromJson(scan));
+        scans.rows.add(SeparationItemModel.fromJson({...scan, 'Item': '00005'}));
+        expect(await resolve(), isTrue, reason: 'F7 adicionou SP');
+        scans.rows.add(scans.rows.last);
+        expect(await resolve(), isFalse, reason: 'item duplicado');
       });
 
       test('pendência cancel=$cancel exige cadastro, estágio, físico, recibo e auditoria aplicável', () async {

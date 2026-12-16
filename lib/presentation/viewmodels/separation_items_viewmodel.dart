@@ -120,6 +120,8 @@ class SeparationItemsViewModel extends ChangeNotifier {
     unawaited(resyncVisibleDataSilently());
   }
 
+  int _itemRevision = 0;
+  int _cartRevision = 0;
   bool _silentResyncInFlight = false;
   bool _silentResyncQueued = false;
 
@@ -175,6 +177,7 @@ class SeparationItemsViewModel extends ChangeNotifier {
   Future<void> loadSeparationItems(SeparateConsultationModel separation) async {
     if (_disposed) return;
 
+    final revision = ++_itemRevision;
     try {
       _setState(SeparateItemsState.loading);
       _clearError();
@@ -196,14 +199,18 @@ class SeparationItemsViewModel extends ChangeNotifier {
 
       if (_disposed) return;
 
-      _items = items..sort(_compareItemsByAddress);
-
-      if (_disposed) return;
+      if (revision != _itemRevision) return;
+      if (_silentResyncQueued) {
+        _state = SeparateItemsState.loaded;
+        return;
+      }
+      items.sort(_compareItemsByAddress);
 
       _items = _itemsFiltersController.applySituacaoLocal(items);
       _setState(SeparateItemsState.loaded);
     } catch (e) {
       if (_disposed) return;
+      if (revision != _itemRevision) return;
       _setError('Erro ao carregar itens da separação: ${_getErrorMessage(e)}');
     } finally {
       _flushQueuedResync();
@@ -213,6 +220,7 @@ class SeparationItemsViewModel extends ChangeNotifier {
   Future<void> loadSeparationCarts(SeparateConsultationModel separation) async {
     if (_disposed) return;
 
+    final revision = ++_cartRevision;
     _loadingCarts = true;
     try {
       final queryBuilder = QueryBuilder()
@@ -228,6 +236,7 @@ class SeparationItemsViewModel extends ChangeNotifier {
 
       if (_disposed) return;
 
+      if (revision != _cartRevision || _silentResyncQueued) return;
       final filteredCarts = _cartsFiltersController.applySituacaoLocal(carts);
 
       _carts = filteredCarts..sort((a, b) => b.item.compareTo(a.item));
@@ -235,6 +244,7 @@ class SeparationItemsViewModel extends ChangeNotifier {
       _safeNotifyListeners();
     } catch (e, s) {
       if (_disposed) return;
+      if (revision != _cartRevision) return;
       // Bug RRRR: antes era catch silencioso (sem log) que ainda
       // setava _cartsLoaded=true. Usuario via lista vazia sem
       // pista do motivo. Agora logamos e mantemos comportamento.
@@ -242,7 +252,7 @@ class SeparationItemsViewModel extends ChangeNotifier {
       _cartsLoaded = true;
       _safeNotifyListeners();
     } finally {
-      _loadingCarts = false;
+      if (revision == _cartRevision) _loadingCarts = false;
       _flushQueuedResync();
     }
   }
@@ -299,17 +309,23 @@ class SeparationItemsViewModel extends ChangeNotifier {
     }
 
     _silentResyncInFlight = true;
+    final items = ++_itemRevision;
+    final carts = ++_cartRevision;
+    bool valid() => !_disposed && !_silentResyncQueued && items == _itemRevision && carts == _cartRevision;
     try {
-      await Future.wait<void>([_loadFilteredItems(), _loadFilteredCarts()]);
-      if (_disposed) return;
+      final result = await (_readItems(), _readCarts()).wait;
+      if (!valid()) return;
+      _items = result.$1;
+      _carts = result.$2;
 
       _cartsLoaded = true;
       _clearError();
       _state = SeparateItemsState.loaded;
       _safeNotifyListeners();
     } catch (e, s) {
-      if (_disposed) return;
-      AppLogger.debug(
+      if (!valid()) return;
+      _setError('Falha ao atualizar saldos e carrinhos. Recarregue a separação antes de continuar.');
+      AppLogger.warning(
         'Falha no resync silencioso dos itens da separacao',
         tag: 'SeparationItemsVM',
         error: e,
@@ -318,6 +334,7 @@ class SeparationItemsViewModel extends ChangeNotifier {
     } finally {
       if (!_disposed) {
         _silentResyncInFlight = false;
+        if ((items != _itemRevision) != (carts != _cartRevision)) _silentResyncQueued = true;
         if (_silentResyncQueued) {
           _silentResyncQueued = false;
           unawaited(resyncVisibleDataSilently());
@@ -479,7 +496,16 @@ class SeparationItemsViewModel extends ChangeNotifier {
 
   Future<void> _loadFilteredItems() async {
     if (_separation == null) return;
+    if (isLoading) {
+      _silentResyncQueued = true;
+      return;
+    }
+    final revision = ++_itemRevision;
+    final rows = await _readItems();
+    if (!_disposed && revision == _itemRevision) _items = rows;
+  }
 
+  Future<List<SeparateItemConsultationModel>> _readItems() async {
     final queryBuilder = QueryBuilder()
       ..equals('CodEmpresa', _separation!.codEmpresa.toString())
       ..equals('CodSepararEstoque', _separation!.codSepararEstoque.toString())
@@ -493,38 +519,35 @@ class SeparationItemsViewModel extends ChangeNotifier {
       codSepararEstoque: _separation!.codSepararEstoque,
     );
 
-    if (_disposed) return;
-
     items.sort(_compareItemsByAddress);
-
-    _items = _itemsFiltersController.applySituacaoLocal(items);
+    return _itemsFiltersController.applySituacaoLocal(items);
   }
 
   Future<void> _loadFilteredCarts() async {
     if (_separation == null) return;
 
-    try {
-      final queryBuilder = QueryBuilder()
-        ..equals('CodEmpresa', _separation!.codEmpresa)
-        ..equals('CodOrigem', _separation!.codSepararEstoque.toString())
-        ..equals('Origem', ExpeditionOrigem.separacaoEstoque.code)
-        ..orderByDesc('Item')
-        ..allRows(thenBy: ['CodCarrinhoPercurso']);
-
-      _cartsFiltersController.applyToQueryWithoutSituacao(queryBuilder);
-
-      final carts = await _cartRepository.selectConsultation(queryBuilder);
-
-      if (_disposed) return;
-
-      final filteredCarts = _cartsFiltersController.applySituacaoLocal(carts);
-
-      _carts = filteredCarts..sort((a, b) => b.item.compareTo(a.item));
-    } catch (e) {
-      if (_disposed) return;
-
-      rethrow;
+    if (_loadingCarts) {
+      _silentResyncQueued = true;
+      return;
     }
+    final revision = ++_cartRevision;
+    final rows = await _readCarts();
+    if (!_disposed && revision == _cartRevision) _carts = rows;
+  }
+
+  Future<List<ExpeditionCartRouteInternshipConsultationModel>> _readCarts() async {
+    final queryBuilder = QueryBuilder()
+      ..equals('CodEmpresa', _separation!.codEmpresa)
+      ..equals('CodOrigem', _separation!.codSepararEstoque.toString())
+      ..equals('Origem', ExpeditionOrigem.separacaoEstoque.code)
+      ..orderByDesc('Item')
+      ..allRows(thenBy: ['CodCarrinhoPercurso']);
+
+    _cartsFiltersController.applyToQueryWithoutSituacao(queryBuilder);
+
+    final carts = await _cartRepository.selectConsultation(queryBuilder);
+
+    return _cartsFiltersController.applySituacaoLocal(carts)..sort((a, b) => b.item.compareTo(a.item));
   }
 
   // Ordena por endereço preservando o critério original desta tela:

@@ -55,6 +55,31 @@ class _FakeCardPickingViewModel extends Fake implements CardPickingViewModel {
 }
 
 void main() {
+  for (final user in [0, 1]) {
+    test('should consider unassigned products before prompting operator sector $user to save', () async {
+      final dialog = _RecordingDialogManager();
+      final completed = {'1'};
+      final controller = PickingFlowController(
+        viewModel: _FakeCardPickingViewModel(
+          user: _buildUserModel(sector: user),
+          currentItems: [
+            _buildItem(item: '1', codSetorEstoque: 1),
+            _buildItem(item: '2', codSetorEstoque: 0),
+          ],
+          completedItemIds: completed,
+        ),
+        dialogManager: dialog,
+        audioService: _RecordingAudioService(),
+        keyboardController: _NoOpKeyboardToggleController(),
+      );
+      await controller.checkAndShowSaveCartModal();
+      expect(dialog.saveCartDialogCount, 0);
+      completed.add('2');
+      await controller.checkAndShowSaveCartModal();
+      expect(dialog.saveCartDialogCount, user == 0 ? 0 : 1);
+    });
+  }
+
   group('PickingFlowController.checkAndShowSaveCartModal', () {
     test('mostra o modal apenas uma vez enquanto o setor permanece completo', () async {
       final dialogManager = _RecordingDialogManager();
@@ -135,13 +160,13 @@ SeparateItemConsultationModel _buildItem({required String item, required int? co
   );
 }
 
-UserSystemModel _buildUserModel() {
+UserSystemModel _buildUserModel({int sector = 1}) {
   return UserSystemModel(
     codUsuario: 10,
     nomeUsuario: 'Usuario',
     ativo: Situation.ativo,
     codEmpresa: 1,
-    codSetorEstoque: 1,
+    codSetorEstoque: sector,
     nomeSetorEstoque: 'Setor 1',
     permiteSepararForaSequencia: Situation.ativo,
     visualizaTodasSeparacoes: Situation.ativo,

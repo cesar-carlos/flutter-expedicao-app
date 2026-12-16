@@ -403,6 +403,26 @@ A contagem do aviso não altera quantidades locais nem resolve pendências
 de salvar ou cancelar. Após queda, as telas editáveis revalidam o estado
 no servidor sem reenviar mutações.
 
+A validação do código de barras e o aviso de setor concluído incluem
+produtos com setor zero ou nulo. Operadores sem setor não recebem aviso
+de conclusão de um setor específico. Na sincronização do detalhe, itens
+e carrinhos são publicados juntos. Uma consulta superada é descartada e
+uma falha mostra a opção de recarregar a separação.
+
+A lixeira recusa confirmações da lista anterior. Antes de excluir uma SP,
+o coletor compara a leitura escolhida com a linha atual, incluindo estágio,
+produto, unidade, quantidade exata, separador, sessão, data e hora. A
+proteção contra reutilização do número após a consulta depende da V28
+do servidor.
+
+Uma pendência sem confirmação de salvar ou cancelar pode ser encerrada
+sem atribuir sucesso quando o estágio continua aberto e a única diferença
+ativa é a inclusão ou remoção de SP. O coletor valida o histórico, cadastro,
+documento e percurso, exige uma versão diferente da enviada e relê todas
+as páginas entre duas consultas da mesma versão atual. Divergência de QE,
+alteração de uma linha existente, versão ausente ou instável e confirmação
+sem evidência de reabertura mantêm o bloqueio. Não há reenvio automático.
+
 As listas completas usam `allRows()` com ordenação estável e páginas de 200.
 Na lista de produtos separados, apenas SP e FN de estágio não cancelado
 somam quantidade física. CA e QE continuam visíveis no histórico. O saldo

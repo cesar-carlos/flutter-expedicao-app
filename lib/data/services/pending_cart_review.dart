@@ -14,7 +14,17 @@ import 'package:data7_expedicao/domain/services/cart_registration.dart';
 import 'package:data7_expedicao/domain/services/cart_stage_history.dart';
 
 class PendingCartReview {
-  PendingCartReview(this.documents, this.stages, this.carts, this.scans, this.progress, this.audit, {this.reopened});
+  PendingCartReview(
+    this.documents,
+    this.stages,
+    this.carts,
+    this.scans,
+    this.progress,
+    this.audit, {
+    this.reopened,
+    this.version,
+  });
+  final ReadCartVersion? version;
   final CheckReopening? reopened;
   final DocumentFinalizationEvents documents;
   final BasicConsultationRepository<ExpeditionCartRouteInternshipConsultationModel> stages;
@@ -33,6 +43,13 @@ class PendingCartReview {
     final user = row['CodUsuario'] as int;
     QueryBuilder query() => QueryBuilder()..equals('CodEmpresa', company);
     final generation = documents.generation;
+    Future<List<SeparationItemModel>> readRows() => scans.select(
+      query()
+        ..equals('CodSepararEstoque', id)
+        ..equals('CodCarrinhoPercurso', route)
+        ..equals('ItemCarrinhoPercurso', item)
+        ..allRows(thenBy: ['CodProduto']),
+    );
     final (history, physical, rows, states, entries) = await (
       CartStageHistory.recover(
         company: company,
@@ -46,13 +63,7 @@ class PendingCartReview {
             s.codUsuarioInicio == row['CodUsuarioInicio'],
       ),
       carts.select(query()..equals('CodCarrinho', cart)),
-      scans.select(
-        query()
-          ..equals('CodSepararEstoque', id)
-          ..equals('CodCarrinhoPercurso', route)
-          ..equals('ItemCarrinhoPercurso', item)
-          ..allRows(thenBy: ['CodProduto']),
-      ),
+      readRows(),
       progress.selectConsultation(query()..equals('CodSepararEstoque', id)),
       cancel
           ? audit.select(
@@ -139,6 +150,7 @@ class PendingCartReview {
     }
     final originals = (row['items'] as List).cast<Map<String, dynamic>>();
     if (!cancel && originals.isEmpty) return false;
+    var removed = false;
     final seen = <String>{};
     for (final snapshot in originals) {
       final original = SeparationItemModel.fromJson(snapshot);
@@ -155,6 +167,11 @@ class PendingCartReview {
       }
       final scan = current.remove(original.item);
       final shortage = original.situacao.code == 'QE';
+      if (open && !shortage && scan == null) {
+        if (original.sessionId.trim().isEmpty) return false;
+        removed = true;
+        continue;
+      }
       if (!open && cancel && shortage) {
         if (scan != null) return false;
         continue;
@@ -177,7 +194,49 @@ class PendingCartReview {
         return false;
       }
     }
-    return current.values.every((r) => r.situacao.code == 'CA');
+    if (!removed && current.values.every((r) => r.situacao.code == 'CA')) return true;
+
+    // Somente SP adicionadas ou removidas. Uma versão diferente e estável
+    // impede o comando antigo de fechar o estágio ainda aberto.
+    final read = version;
+    if (!open ||
+        reused ||
+        confirmed ||
+        read == null ||
+        previous is! String ||
+        !RegExp(r'^[A-F0-9]{64}$').hasMatch(previous) ||
+        current.values.any((r) => r.situacao.code != 'CA' && r.situacao.code != 'SP')) {
+      return false;
+    }
+    final key = editKey(stage);
+    final before = await read(key);
+    if (before == previous || !RegExp(r'^[A-F0-9]{64}$').hasMatch(before)) return false;
+    final remaining = {for (final scan in rows) scan.item: scan};
+    for (final scan in await readRows()) {
+      final expected = remaining.remove(scan.item);
+      if (expected == null ||
+          expected != scan ||
+          expected.codCarrinhoPercurso != scan.codCarrinhoPercurso ||
+          expected.itemCarrinhoPercurso != scan.itemCarrinhoPercurso ||
+          expected.situacao != scan.situacao ||
+          expected.codProduto != scan.codProduto ||
+          expected.codUnidadeMedida != scan.codUnidadeMedida ||
+          expected.codSeparador != scan.codSeparador ||
+          expected.sessionId != scan.sessionId ||
+          expected.dataSeparacao != scan.dataSeparacao ||
+          expected.horaSeparacao != scan.horaSeparacao ||
+          expected.exactQuantity != scan.exactQuantity ||
+          !RegExp(r'^\d{5}$').hasMatch(scan.item) ||
+          scan.item == '00000' ||
+          scan.codProduto <= 0 ||
+          scan.codSeparador <= 0 ||
+          scan.codUnidadeMedida.trim().isEmpty ||
+          !scan.exactQuantity.isPositive ||
+          (scan.situacao.code == 'SP' && scan.sessionId.trim().isEmpty)) {
+        return false;
+      }
+    }
+    return remaining.isEmpty && await read(key) == before && generation == documents.generation;
   }
 
   Future<bool> _matchesNewUse(

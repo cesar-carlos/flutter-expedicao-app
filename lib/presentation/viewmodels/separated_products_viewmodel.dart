@@ -187,7 +187,7 @@ class SeparatedProductsViewModel extends ChangeNotifier {
       _safeNotifyListeners();
     } catch (e, s) {
       if (_disposed) return;
-      if (_editGuard != null) _setError(AppFailure.forUser(e, fallback: 'Recarregue o carrinho.'));
+      _setError(AppFailure.forUser(e, fallback: 'Recarregue o carrinho.'));
       AppLogger.debug(
         'Falha no resync silencioso dos produtos separados',
         tag: 'SeparatedProductsVM',
@@ -300,7 +300,17 @@ class SeparatedProductsViewModel extends ChangeNotifier {
         _errorMessage = warning;
         return warning == null;
       }
-      final params = _createDeleteParams(item);
+      final stage = _cartRouteInternshipConsultation!;
+      if (!_items.any((row) => identical(row, item)) ||
+          item.codEmpresa != stage.codEmpresa ||
+          item.codSepararEstoque != stage.codOrigem ||
+          item.codCarrinho != stage.codCarrinho ||
+          item.codCarrinhoPercurso != stage.codCarrinhoPercurso ||
+          item.itemCarrinhoPercurso != stage.item) {
+        _setError('A lista mudou. Confira a leitura atual antes de excluir.');
+        return false;
+      }
+      final params = DeleteItemSeparationParams(item);
       final result = await _deleteItemSeparationUseCase.call(params);
 
       return await result.fold(
@@ -352,14 +362,6 @@ class SeparatedProductsViewModel extends ChangeNotifier {
     _hasError = true;
     _errorMessage = message;
     _safeNotifyListeners();
-  }
-
-  DeleteItemSeparationParams _createDeleteParams(SeparationItemConsultationModel item) {
-    return DeleteItemSeparationParams(
-      codEmpresa: _cartRouteInternshipConsultation!.codEmpresa,
-      codSepararEstoque: _cartRouteInternshipConsultation!.codOrigem,
-      item: item.item,
-    );
   }
 
   void startCartEventMonitoring() {

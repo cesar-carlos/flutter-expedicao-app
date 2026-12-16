@@ -54,6 +54,9 @@ class DeleteItemSeparationUseCase {
       if (separationItem.situacao != ExpeditionItemSituation.separado) {
         return businessFailure('Somente leituras SP podem ser excluídas.');
       }
+      if (!params.matches(separationItem)) {
+        return failure(DataFailure(code: '50092', message: 'Leitura alterada. Recarregue e confirme a leitura atual.'));
+      }
       final separateItem = await _findSeparateItem(separationItem);
       if (separateItem == null) {
         return failure(DataFailure.notFound('Item base para o produto ${separationItem.codProduto}'));

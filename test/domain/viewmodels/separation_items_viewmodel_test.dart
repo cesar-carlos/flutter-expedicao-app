@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:data7_expedicao/core/results/index.dart';
 import 'package:data7_expedicao/di/locator.dart';
@@ -368,6 +369,32 @@ void main() {
       expect(viewModel.isLoading, isFalse);
       expect(viewModel.carts.first.codCarrinho, 101);
       expect(viewModel.carts, hasLength(2));
+    });
+
+    test('should keep the last complete pair and flag a failed balance reload', () async {
+      itemRepository.onSelect = (_) async => [buildItem()];
+      await viewModel.loadSeparationItems(buildSeparation());
+      itemRepository.onSelect = (_) async => [buildItem(codProduto: 8)];
+      cartRepository.onSelect = (_) async => throw StateError('offline');
+      await viewModel.resyncVisibleDataSilently();
+      expect(viewModel.hasError, isTrue);
+      expect(viewModel.items.single.codProduto, 1);
+      cartRepository.onSelect = (_) async => [buildCart()];
+      await viewModel.resyncVisibleDataSilently();
+      expect(viewModel.hasError, isFalse);
+      expect(viewModel.items.single.codProduto, 8);
+    });
+
+    test('should discard old balances when a later refresh finishes first', () async {
+      await viewModel.loadSeparationItems(buildSeparation());
+      final slow = Completer<List<SeparateItemConsultationModel>>();
+      itemRepository.onSelect = (_) => slow.future;
+      final first = viewModel.resyncVisibleDataSilently();
+      itemRepository.onSelect = (_) async => [buildItem(codProduto: 8)];
+      await viewModel.refresh();
+      slow.complete([buildItem()]);
+      await first;
+      expect(viewModel.items.single.codProduto, 8);
     });
 
     test('cart event performs authoritative resync and removes stale carts that moved away', () async {

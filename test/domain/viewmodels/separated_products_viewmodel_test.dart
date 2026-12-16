@@ -300,6 +300,15 @@ void main() {
       });
     }
 
+    test('should reject a dialog opened before F8 even if the item number returns', () async {
+      repository.onSelect = (_) async => [buildSeparatedItem()];
+      await viewModel.loadSeparatedProducts(buildCart());
+      final old = viewModel.items.single;
+      await viewModel.resyncVisibleDataSilently();
+      expect(await viewModel.deleteItem(old), isFalse);
+      expect(viewModel.errorMessage, contains('lista mudou'));
+    });
+
     test('cart event ignores unrelated carts', () async {
       final cart = buildCart();
       final firstItem = buildSeparatedItem(item: '1');

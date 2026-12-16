@@ -11,6 +11,7 @@ import 'package:data7_expedicao/domain/models/pagination/query_builder.dart';
 import 'package:data7_expedicao/domain/models/separate_item_model.dart';
 import 'package:data7_expedicao/domain/models/separate_model.dart';
 import 'package:data7_expedicao/domain/models/separation_item_model.dart';
+import 'package:data7_expedicao/domain/models/separation_item_consultation_model.dart';
 import 'package:data7_expedicao/domain/models/situation/expedition_item_situation_model.dart';
 import 'package:data7_expedicao/domain/models/situation/expedition_situation_model.dart';
 import 'package:data7_expedicao/domain/repositories/basic_repository.dart';
@@ -22,9 +23,36 @@ import '../../../support/in_memory_separate_model_repository.dart';
 import '../../../support/in_memory_separation_item_repositories.dart';
 
 void main() {
-  const validParams = DeleteItemSeparationParams(codEmpresa: 1, codSepararEstoque: 100, item: '00001');
+  final validParams = DeleteItemSeparationParams(SeparationItemConsultationModel.fromJson(_separationRow().toJson()));
 
   group('DeleteItemSeparationUseCase', () {
+    for (final change in <String, dynamic>{
+      'CodProduto': 2,
+      'CodCarrinhoPercurso': 999,
+      'ItemCarrinhoPercurso': '00002',
+      'SessionId': 'outra',
+      'CodSeparador': 7,
+      'Quantidade': '2.0001',
+      'CodUnidadeMedida': 'CX',
+      'HoraSeparacao': '15:00:00',
+    }.entries) {
+      test('should preserve replacement SP when ${change.key} changes during confirmation', () async {
+        final scans = InMemorySeparationItemRepository([
+          SeparationItemModel.fromJson({..._separationRow().toJson(), change.key: change.value}),
+        ]);
+        final useCase = DeleteItemSeparationUseCase(
+          separateItemRepository: InMemorySeparateItemRepository([_separateItemRow()]),
+          separationItemRepository: scans,
+          separateRepository: InMemorySeparateModelRepository([_headerSeparando()]),
+          userSessionService: FakeUserSessionService(),
+        );
+        expect(
+          (await useCase(validParams)).exceptionOrNull(),
+          isA<DataFailure>().having((f) => f.code, 'code', '50092'),
+        );
+        expect(scans.rows, hasLength(1));
+      });
+    }
     test('recusa gravações genéricas FN e CA antes de acessar o socket', () async {
       final repository = SeparationItemRepositoryImpl();
       for (final status in [ExpeditionItemSituation.finalizado, ExpeditionItemSituation.cancelado]) {
@@ -56,9 +84,7 @@ void main() {
         userSessionService: FakeUserSessionService(),
       );
 
-      final result = await useCase.call(
-        const DeleteItemSeparationParams(codEmpresa: 1, codSepararEstoque: 100, item: 'X1'),
-      );
+      final result = await useCase.call(validParams);
 
       expect(result.isError(), isTrue);
       expect(result.exceptionOrNull(), isA<DataFailure>());
@@ -72,9 +98,7 @@ void main() {
         userSessionService: FakeUserSessionService(),
       );
 
-      final result = await useCase.call(
-        const DeleteItemSeparationParams(codEmpresa: 0, codSepararEstoque: 100, item: '1'),
-      );
+      final result = await useCase.call(DeleteItemSeparationParams(validParams.expected.copyWith(codEmpresa: 0)));
 
       expect(result.isError(), isTrue);
       expect(result.exceptionOrNull(), isA<ValidationFailure>());

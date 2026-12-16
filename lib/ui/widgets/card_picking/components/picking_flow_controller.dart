@@ -1,3 +1,4 @@
+import 'package:data7_expedicao/core/utils/picking_utils.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:go_router/go_router.dart';
 
@@ -80,14 +81,14 @@ class PickingFlowController {
   }
 
   Future<void> checkAndShowSaveCartModal() async {
-    final userSectorCode = viewModel.userModel?.codSetorEstoque;
+    final userSectorCode = PickingUtils.assignedSector(viewModel.userModel?.codSetorEstoque);
     if (userSectorCode == null) {
       _hasShownSaveCartAfterSectorCompletion = false;
       return;
     }
 
     final sectorItems = viewModel.items
-        .where((item) => item.codSetorEstoque == null || item.codSetorEstoque == userSectorCode)
+        .where((item) => PickingUtils.allowsSector(userSectorCode, item.codSetorEstoque))
         .toList();
 
     if (sectorItems.isEmpty) {

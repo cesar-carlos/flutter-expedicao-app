@@ -35,14 +35,14 @@ class BarcodeValidationService {
       return BarcodeValidationResult.empty();
     }
 
+    userSectorCode = PickingUtils.assignedSector(userSectorCode);
     final nextItem =
         expectedItem ?? PickingUtils.findNextItemToPick(items, isItemCompleted, userSectorCode: userSectorCode);
 
     if (nextItem == null) {
       if (userSectorCode != null) {
         final hasItemsForSector = items.any(
-          (item) =>
-              !isItemCompleted(item.item) && (item.codSetorEstoque == null || item.codSetorEstoque == userSectorCode),
+          (item) => !isItemCompleted(item.item) && PickingUtils.allowsSector(userSectorCode, item.codSetorEstoque),
         );
 
         if (!hasItemsForSector) {
@@ -56,13 +56,16 @@ class BarcodeValidationService {
     final isValid = PickingUtils.validateBarcode(scannedBarcode, nextItem);
 
     if (isValid) {
+      if (userSectorCode != null && !PickingUtils.allowsSector(userSectorCode, nextItem.codSetorEstoque)) {
+        return BarcodeValidationResult.wrongSector(scannedBarcode, nextItem, userSectorCode);
+      }
       return BarcodeValidationResult.valid(nextItem);
     } else {
       final scannedItem = _findItemByBarcode(items, scannedBarcode);
 
       if (scannedItem != null && userSectorCode != null) {
         final productSector = scannedItem.codSetorEstoque;
-        if (productSector != null && productSector != userSectorCode) {
+        if (!PickingUtils.allowsSector(userSectorCode, productSector)) {
           return BarcodeValidationResult.wrongSector(scannedBarcode, scannedItem, userSectorCode);
         }
       }

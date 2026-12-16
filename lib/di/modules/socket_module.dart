@@ -80,6 +80,7 @@ void registerSocketModule(GetIt locator) {
         locator<BasicConsultationRepository<SeparateProgressConsultationModel>>(),
         locator<BasicRepository<ExpeditionCancellationModel>>(),
         reopened: locator<CartEditionRepository>().reopened,
+        version: locator<CartEditionRepository>().version,
       ).check,
       generation: () => locator<DocumentFinalizationEvents>().generation,
     ),
