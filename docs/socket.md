@@ -347,13 +347,28 @@ se o estágio anunciado for o último uso inequívoco, com carrinho ativo,
 sem dados de finalização e com estágio e documento em `SEPARANDO`.
 Se uma das consultas falhar, descarta o resultado parcial.
 
-Após queda, a reabertura não comprova um salvamento ou cancelamento
-anterior. Uma confirmação já recebida continua pendente se o estágio
-estiver aberto. Sem confirmação, a recuperação exige cadastro ativo em
-`EM SEPARACAO` e a foto original completa. Uma edição posterior ou uma
-QE ausente mantém o bloqueio. O móvel não converte itens nem reenvia
-comandos. Para salvar ou cancelar novamente, consulte as leituras atuais
-e confirme a nova operação.
+O móvel exige a V27 do servidor. O picking e a lista editável revalidam o
+estágio ao entrar, reconectar ou receber alteração. A consulta
+`separacao.carrinho.edicao` recebe no `Where` empresa, separação, carrinho,
+percurso e item do estágio. O servidor confere cadastro, documento, percurso
+e todas as leituras do estágio. Um físico `FN` residual impede edição,
+salvamento e cancelamento. Um setor sem saldo pode voltar ao picking se
+houver uma leitura `SP` ou `QE` do estágio no setor ou sem setor definido.
+As permissões de edição, salvamento e exclusão continuam independentes.
+
+A consulta devolve `VersaoEdicao` com 64 dígitos hexadecimais maiúsculos.
+O coletor compara a versão antes e depois de carregar os itens e após o
+diálogo. O servidor volta a compará-la na transação. Uma nova reabertura
+muda a versão mesmo se todos os itens forem iguais. Em conflito, confira o
+estado e confirme de novo. O móvel não converte itens nem repete comandos.
+
+Na recuperação de salvamento, o coletor consulta a mesma chave com
+`CodUsuario` e a versão persistida em `VersaoAnterior`. Somente
+`Reaberto=true` comprova que o F6 sucedeu o salvamento daquela versão
+pelo operador, mesmo se os itens já mudaram. A prova não vale para
+cancelamento. Sem prova, continuam as verificações de foto, estado e
+autoria. Uma confirmação anterior sem versão permanece bloqueada se o
+estágio estiver aberto.
 
 ## Separar tudo em outro coletor
 
@@ -409,8 +424,8 @@ já prevista. O coletor não volta às gravações individuais em caso de erro.
 O [repositório](../lib/data/repositories/cart_save_repository.dart) envia
 uma única mutação em `separacao.carrinho.salvar` com `CodEmpresa`,
 `CodSepararEstoque`, `CodCarrinho`, `CodCarrinhoPercurso`,
-`ItemCarrinhoPercurso`, `CodUsuario` e `Itens`. A lista inclui todas as
-páginas de SP, FN e QE, sem CA. Cada registro contém `Item` da leitura ou
+`ItemCarrinhoPercurso`, `CodUsuario`, `VersaoEdicao` e `Itens`. A lista inclui todas as
+páginas de SP e QE, sem CA. Cada registro contém `Item` da leitura ou
 marca, `CodProduto`, `Situacao` e `Quantidade` positiva em texto decimal
 com quatro casas. Os itens do estágio e das leituras têm cinco dígitos.
 
@@ -520,7 +535,7 @@ hexadecimais.
 | Ação | Gravação e conferência |
 | --- | --- |
 | **Produtos Separados → Cancelar falta** | Confirmar o total. Enviar uma marca persistida com sua versão em `separacao.item.delete`. Conferir o recibo e preservar o físico. |
-| **Cancelar carrinho** | Mostrar produtos, marcas e totais. Enviar uma vez `separacao.carrinho.cancelar` com `CodEmpresa`, `CodSepararEstoque`, `CodCarrinho`, `CodCarrinhoPercurso`, `ItemCarrinhoPercurso`, `CodUsuario` e `Quebras`. |
+| **Cancelar carrinho** | Mostrar produtos, marcas e totais. Enviar uma vez `separacao.carrinho.cancelar` com `CodEmpresa`, `CodSepararEstoque`, `CodCarrinho`, `CodCarrinhoPercurso`, `ItemCarrinhoPercurso`, `CodUsuario`, `VersaoEdicao` e `Quebras`. |
 
 Cada entrada de `Quebras` contém `ItemMarca`, `CodProduto` e `VersaoQuebra`.
 Envie exatamente o conjunto apresentado ao operador. Se a lista estava
@@ -533,7 +548,7 @@ substituir a operação por gravações avulsas.
 Exija recibo único do carrinho com a mesma chave e situação `CANCELADA`.
 Releia estágio, carrinho, itens, documento e auditoria CP do percurso
 e estágio originais. O carrinho físico pode já estar em outro uso.
-Para cada leitura SP ou FN anterior à confirmação, confira a mesma chave
+Para cada leitura SP anterior à confirmação, confira a mesma chave
 em CA, com produto, unidade, separador e quantidade preservados. A ausência
 de itens ativos por si só não comprova o cancelamento. Uma leitura ausente
 ou divergente exige revisão mesmo com auditoria.

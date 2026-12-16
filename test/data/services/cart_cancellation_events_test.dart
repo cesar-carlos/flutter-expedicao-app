@@ -1,3 +1,4 @@
+import 'package:data7_expedicao/domain/services/cart_edit_guard.dart';
 import 'package:data7_expedicao/domain/models/situation/expedition_situation_model.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'package:data7_expedicao/data/services/user_session_service.dart';
@@ -238,6 +239,40 @@ class _Receipts extends Fake implements ISeparationFinalizationRepository {
 }
 
 void main() {
+  test('reconexão sem aviso relê estágio e valida edição só enquanto aberto', () async {
+    final stage = ExpeditionCartRouteInternshipConsultationModel.fromJson({
+      'CodEmpresa': 1,
+      'CodOrigem': 12,
+      'CodCarrinho': 3,
+      'CodCarrinhoPercurso': 6,
+      'Item': '00001',
+      'Origem': 'SE',
+      'Ativo': 'S',
+      'CodUsuarioInicio': 5,
+      'DataInicio': '2026-12-12',
+      'HoraInicio': '12:00:00',
+      'Situacao': 'SEPARANDO',
+    });
+    final stages = _Query(stage);
+    var reads = 0;
+    final guard = CartEditGuard(stages, (key) async {
+      reads++;
+      return 'A' * 64;
+    });
+    final closed = stage.copyWith(
+      situacao: ExpeditionSituation.separado,
+      dataFinalizacao: stage.dataInicio,
+      horaFinalizacao: '13:00:00',
+      codUsuarioFinalizacao: 5,
+    );
+    expect(await guard.refresh(closed), same(stage));
+    stages.row = closed;
+    expect(await guard.refresh(stage), same(closed));
+    expect(reads, 1);
+    stages.row = stage.copyWith(codUsuarioInicio: 7);
+    await expectLater(guard.refresh(stage), throwsA(anything));
+  });
+
   group('F12 remoto de conferência', () {
     late _Receipts receipts;
     const channel = 'conferencia.finalizar.listen';
@@ -606,12 +641,19 @@ void main() {
           scans,
           progress,
           _Table(<ExpeditionCancellationModel>[]),
+          reopened: (key, user, previous) async => key.item == '00001' && user == 81 && previous == 'A' * 64,
         );
         Future<bool> verify() => review.check(pending, confirmed: false);
         socket.connectState(false);
         socket.connectState(true);
         expect(await verify(), isTrue);
         expect(await review.check(pending, confirmed: true), isFalse);
+        for (final version in ['A' * 64, 'B' * 64]) {
+          expect(
+            await review.check({...pending, 'VersaoEdicao': version}, confirmed: true),
+            !cancel && version == 'A' * 64,
+          );
+        }
         for (final change in [
           {'Situacao': 'FN'},
           {'Quantidade': '1.0002'},

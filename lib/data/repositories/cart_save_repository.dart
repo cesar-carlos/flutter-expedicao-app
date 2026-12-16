@@ -16,8 +16,9 @@ class CartSaveRepository implements ICartSaveRepository {
   Future<void> save(
     ExpeditionCartRouteInternshipModel stage,
     int operatorId,
-    List<SeparationItemConsultationModel> items,
-  ) async {
+    List<SeparationItemConsultationModel> items, {
+    String? version,
+  }) async {
     final key = {
       'CodEmpresa': stage.codEmpresa,
       'CodSepararEstoque': stage.codOrigem,
@@ -32,6 +33,7 @@ class CartSaveRepository implements ICartSaveRepository {
         ...key,
         'CodUsuarioInicio': stage.codUsuarioInicio,
         'CodUsuario': operatorId,
+        'VersaoEdicao': ?version,
         'cancel': false,
         'items': [for (final item in items) cartScanSnapshot(item.toJson())],
       },
@@ -47,6 +49,7 @@ class CartSaveRepository implements ICartSaveRepository {
           entityJson: {
             ...key,
             'CodUsuario': operatorId,
+            'VersaoEdicao': ?version,
             'Itens': [
               for (final row in items)
                 {

@@ -1,3 +1,4 @@
+import 'package:data7_expedicao/domain/services/cart_edit_guard.dart';
 import 'package:data7_expedicao/domain/services/cart_registration.dart';
 import 'package:data7_expedicao/core/results/index.dart';
 import 'package:data7_expedicao/domain/models/cart_cancellation.dart';
@@ -36,7 +37,9 @@ class CancelCartUseCase {
   final bool shortageEnabled;
   final _pending = Expando<int>();
 
+  final ReadCartVersion? version;
   CancelCartUseCase({
+    this.version,
     this.generation,
     required this.stages,
     required this.scans,
@@ -119,7 +122,11 @@ class CancelCartUseCase {
           );
         }
         if (stage.situacao != ExpeditionSituation.separando) throw const StockShortageFailure('Estágio já encerrado.');
+        final editVersion = await version?.call(editKey(stage));
         final rows = await readScans(stage);
+        if (rows.any((row) => row.situacao == ExpeditionItemSituation.finalizado)) {
+          throw const StockShortageFailure('Leitura FN em estágio aberto. Revise o carrinho.', code: '50092');
+        }
         if (rows.any(
           (r) =>
               r.codEmpresa != stage.codEmpresa ||
@@ -179,13 +186,10 @@ class CancelCartUseCase {
             verified.add(await _verify(mark, stage, requested, user));
           }
         }
-        final physical = rows.where(
-          (row) =>
-              row.situacao == ExpeditionItemSituation.separado || row.situacao == ExpeditionItemSituation.finalizado,
-        );
+        final physical = rows.where((row) => row.situacao == ExpeditionItemSituation.separado);
         if (selected == null &&
             (rows.map((row) => row.item).toSet().length != rows.length ||
-                rows.any((row) => !const {'SP', 'FN', 'CA', 'QE'}.contains(row.situacao.code)) ||
+                rows.any((row) => !const {'SP', 'CA', 'QE'}.contains(row.situacao.code)) ||
                 physical.any(
                   (row) =>
                       !RegExp(r'^\d{5}$').hasMatch(row.item) ||
@@ -197,10 +201,14 @@ class CancelCartUseCase {
                 ))) {
           throw const StockShortageFailure('Itens inconsistentes. Confira o carrinho antes de cancelar.');
         }
+        if (editVersion != null && await version!(editKey(stage)) != editVersion) {
+          throw const StockShortageFailure('Carrinho alterado durante a consulta.', code: '50092');
+        }
         final request = CartCancellation(
           stage,
           user.codUsuario,
           verified,
+          version: editVersion,
           individual: selected != null,
           physicalScans: physical,
         );
@@ -261,6 +269,12 @@ class CancelCartUseCase {
     _pending[request] = null;
     if ((await _operator(request.stage)).codUsuario != request.operatorId || initial != (generation?.call() ?? 0)) {
       throw const StockShortageFailure('Operador ou conexão alterada. Confirme novamente.');
+    }
+    if (request.version != null && await version!(editKey(request.stage)) != request.version) {
+      throw const StockShortageFailure('Carrinho alterado. Confira novamente.', code: '50092');
+    }
+    if (initial != (generation?.call() ?? 0)) {
+      throw const StockShortageFailure('Conexão alterada. Confirme novamente.');
     }
     if (request.individual) {
       await editCartItems(

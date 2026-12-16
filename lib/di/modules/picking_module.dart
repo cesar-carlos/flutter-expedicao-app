@@ -1,3 +1,4 @@
+import 'package:data7_expedicao/domain/services/cart_edit_guard.dart';
 import 'package:data7_expedicao/data/datasources/pending_cart_store.dart';
 import 'package:data7_expedicao/data/services/document_finalization_events.dart';
 import 'package:data7_expedicao/domain/services/stock_shortage_pending_guard.dart';
@@ -34,7 +35,21 @@ import 'package:data7_expedicao/domain/usecases/delete_item_separation/delete_it
 import 'package:data7_expedicao/domain/usecases/save_separation_cart/save_separation_cart_usecase.dart';
 import 'package:data7_expedicao/presentation/viewmodels/card_picking_viewmodel.dart';
 
+import 'package:data7_expedicao/domain/models/separation_item_consultation_model.dart';
+import 'package:data7_expedicao/domain/usecases/cancel_cart/cancel_cart_usecase.dart';
+import 'package:data7_expedicao/presentation/viewmodels/separated_products_viewmodel.dart';
+
 void registerPickingModule(GetIt locator) {
+  locator.registerFactory(
+    () => SeparatedProductsViewModel.withDependencies(
+      locator<BasicConsultationRepository<SeparationItemConsultationModel>>(),
+      locator<DeleteItemSeparationUseCase>(),
+      locator<SeparateCartInternshipEventRepository>(),
+      locator<CancelCartUseCase>(),
+      locator<CartEditGuard>(),
+      locator<ISocketConnectionPort>(),
+    ),
+  );
   locator.registerLazySingleton<StockShortagePendingGuard>(
     () => StockShortagePendingGuard(
       store: locator<IStockShortagePendingStore>(),
@@ -64,7 +79,10 @@ void registerPickingModule(GetIt locator) {
   locator.registerLazySingleton<PickingStateManager>(() => PickingStateManager());
 
   locator.registerLazySingleton<CartValidationService>(
-    () => CartValidationService(repository: locator<BasicConsultationRepository<SeparateItemConsultationModel>>()),
+    () => CartValidationService(
+      scans: locator<BasicConsultationRepository<SeparationItemConsultationModel>>(),
+      repository: locator<BasicConsultationRepository<SeparateItemConsultationModel>>(),
+    ),
   );
 
   locator.registerLazySingleton<SeparateItemUnitConversionsService>(
@@ -98,6 +116,7 @@ void registerPickingModule(GetIt locator) {
 
   locator.registerFactory<CardPickingViewModel>(
     () => CardPickingViewModel.withDependencies(
+      editGuard: locator<CartEditGuard>(),
       shortageStore: locator<IStockShortagePendingStore>(),
       shortageConfig: locator<IAppConfigService>(),
       socket: locator<ISocketConnectionPort>(),

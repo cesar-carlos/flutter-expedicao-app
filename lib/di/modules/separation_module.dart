@@ -1,3 +1,4 @@
+import 'package:data7_expedicao/domain/services/cart_edit_guard.dart';
 import 'package:data7_expedicao/data/datasources/pending_cart_store.dart';
 import 'package:data7_expedicao/data/services/document_finalization_events.dart';
 import 'package:data7_expedicao/data/repositories/separation_finalization_repository.dart';
@@ -188,6 +189,7 @@ void registerSeparationModule(GetIt locator) {
   );
   locator.registerLazySingleton<SaveSeparationCartUseCase>(
     () => SaveSeparationCartUseCase(
+      version: locator<CartEditGuard>().version,
       generation: () => locator<DocumentFinalizationEvents>().generation,
       shortageGuard: locator<StockShortagePendingGuard>(),
       cartRouteInternshipRepository: locator<BasicRepository<ExpeditionCartRouteInternshipModel>>(),

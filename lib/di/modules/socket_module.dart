@@ -1,3 +1,5 @@
+import 'package:data7_expedicao/domain/services/cart_edit_guard.dart';
+import 'package:data7_expedicao/data/repositories/cart_edition_repository.dart';
 import 'package:data7_expedicao/core/network/socket_config.dart';
 import 'package:data7_expedicao/data/datasources/pending_cart_store.dart';
 import 'package:data7_expedicao/data/services/pending_cart_review.dart';
@@ -52,6 +54,13 @@ void registerSocketModule(GetIt locator) {
   );
 
   locator.registerLazySingleton(ActiveSeparations.new);
+  locator.registerLazySingleton(() => const CartEditionRepository());
+  locator.registerLazySingleton(
+    () => CartEditGuard(
+      locator<BasicConsultationRepository<ExpeditionCartRouteInternshipConsultationModel>>(),
+      locator<CartEditionRepository>().version,
+    ),
+  );
   locator.registerLazySingleton(
     () => PendingCartStore(
       () async {
@@ -70,6 +79,7 @@ void registerSocketModule(GetIt locator) {
         locator<BasicRepository<SeparationItemModel>>(),
         locator<BasicConsultationRepository<SeparateProgressConsultationModel>>(),
         locator<BasicRepository<ExpeditionCancellationModel>>(),
+        reopened: locator<CartEditionRepository>().reopened,
       ).check,
       generation: () => locator<DocumentFinalizationEvents>().generation,
     ),
@@ -89,6 +99,7 @@ void registerSocketModule(GetIt locator) {
   );
   locator.registerLazySingleton(
     () => CartCancellationEvents(
+      version: locator<CartEditGuard>().version,
       locator<EventService>(),
       locator<BasicConsultationRepository<ExpeditionCartRouteInternshipConsultationModel>>(),
       locator<BasicConsultationRepository<SeparateConsultationModel>>(),

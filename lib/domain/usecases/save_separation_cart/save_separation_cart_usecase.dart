@@ -1,3 +1,4 @@
+import 'package:data7_expedicao/domain/services/cart_edit_guard.dart';
 import 'package:data7_expedicao/domain/models/stock_shortage_quantity.dart';
 import 'package:data7_expedicao/domain/services/cart_registration.dart';
 import 'package:data7_expedicao/domain/models/cart_reconciliation_failure.dart';
@@ -35,7 +36,9 @@ class SaveSeparationCartUseCase {
   final BasicRepository<ExpeditionCartModel> _cartRepository;
   final IUserSessionService _userSessionService;
 
+  final ReadCartVersion? version;
   SaveSeparationCartUseCase({
+    this.version,
     this.generation,
     this.checkPending,
     required this.repository,
@@ -88,6 +91,13 @@ class SaveSeparationCartUseCase {
 
       await shortageGuard?.ensureResolved(params.codEmpresa, params.codSepararEstoque);
       await checkPending?.call(params.codEmpresa, params.codSepararEstoque);
+      final editVersion = await version?.call((
+        company: params.codEmpresa,
+        document: params.codSepararEstoque,
+        cart: params.codCarrinho,
+        route: params.codCarrinhoPercurso,
+        item: params.itemCarrinhoPercurso,
+      ));
       final (separateProgress, itemsSeparation, cartRouteInternship) = await _wait3(
         _findSeparateProgress(params),
         _findItemsSeparation(params.codEmpresa, params.codCarrinhoPercurso, params.itemCarrinhoPercurso),
@@ -120,11 +130,14 @@ class SaveSeparationCartUseCase {
         return Failure(SaveSeparationCartFailure.noItems());
       }
 
+      if (itemsSeparation.any((item) => item.situacao == ExpeditionItemSituation.finalizado)) {
+        return Failure(
+          SaveSeparationCartFailure(code: '50092', message: 'Leitura FN em estágio aberto. Revise o carrinho.'),
+        );
+      }
       final hasSeparatedItems = itemsSeparation.any(
         (item) =>
-            item.situacao == ExpeditionItemSituation.separado ||
-            item.situacao == ExpeditionItemSituation.finalizado ||
-            item.situacao == ExpeditionItemSituation.quebraEstoque,
+            item.situacao == ExpeditionItemSituation.separado || item.situacao == ExpeditionItemSituation.quebraEstoque,
       );
 
       if (!hasSeparatedItems) {
@@ -192,7 +205,7 @@ class SaveSeparationCartUseCase {
             !RegExp(r'^\d{5}$').hasMatch(row.item) ||
             row.item == '00000' ||
             row.codProduto <= 0 ||
-            !const {'SP', 'FN', 'QE'}.contains(row.situacao.code) ||
+            !const {'SP', 'QE'}.contains(row.situacao.code) ||
             row.codSeparador <= 0 ||
             row.codUnidadeMedida.trim().isEmpty ||
             !row.exactQuantity.isPositive) {
@@ -202,8 +215,18 @@ class SaveSeparationCartUseCase {
       final user = appUser!.userSystemModel!;
       if (user.codUsuario <= 0) return Failure(SaveSeparationCartFailure.userNotAuthenticated());
       final shortages = active.where((row) => row.situacao == ExpeditionItemSituation.quebraEstoque).length;
+      if (editVersion != null && await version!(editKey(cartRouteInternship)) != editVersion) {
+        return Failure(
+          SaveSeparationCartFailure(code: '50092', message: 'Carrinho alterado durante a consulta. Recarregue.'),
+        );
+      }
       if (!await confirm(active.length - shortages, shortages)) {
         return Failure(SaveSeparationCartFailure(code: 'SAVE_CANCELLED', message: 'Finalização cancelada.'));
+      }
+      if (editVersion != null && await version!(editKey(cartRouteInternship)) != editVersion) {
+        return Failure(
+          SaveSeparationCartFailure(code: '50092', message: 'Carrinho alterado durante a confirmação. Recarregue.'),
+        );
       }
       if ((await _userSessionService.loadUserSession())?.userSystemModel?.codUsuario != user.codUsuario) {
         return Failure(SaveSeparationCartFailure(message: 'Operador alterado. Confirme novamente.'));
@@ -215,7 +238,7 @@ class SaveSeparationCartUseCase {
         );
       }
       try {
-        await repository.save(cartRouteInternship, user.codUsuario, active);
+        await repository.save(cartRouteInternship, user.codUsuario, active, version: editVersion);
       } catch (error, stack) {
         final failure = AppFailure.fromCaught(error);
         AppLogger.warning(
@@ -267,7 +290,7 @@ class SaveSeparationCartUseCase {
         ),
       );
     } catch (e, stackTrace) {
-      if (e is AppFailure && e.code == 'CART_PENDING') {
+      if (e is AppFailure && const {'CART_PENDING', '50090', '50091', '50092'}.contains(e.code)) {
         return Failure(SaveSeparationCartFailure(code: e.code, message: e.message));
       }
       AppLogger.error(

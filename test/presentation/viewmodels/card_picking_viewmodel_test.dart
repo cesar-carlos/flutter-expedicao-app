@@ -1,3 +1,4 @@
+import 'package:data7_expedicao/domain/services/cart_edit_guard.dart';
 import 'package:data7_expedicao/domain/repositories/i_cart_save_repository.dart';
 import 'package:flutter/foundation.dart';
 import 'package:data7_expedicao/domain/services/i_socket_connection_port.dart';
@@ -314,6 +315,8 @@ SaveSeparationCartUseCase buildSaveCartUseCase(FakeUserSessionService userSessio
 class _Socket extends ChangeNotifier implements ISocketConnectionPort {
   bool paused = false;
   @override
+  bool get isConnected => !paused;
+  @override
   bool get isTrafficPaused => paused;
   @override
   void pauseForServerDisconnect() {
@@ -455,6 +458,52 @@ void main() {
       viewModel.dispose();
       socket.dispose();
       eventRepository.dispose();
+    });
+
+    test('F6 perdido durante queda requer releitura antes de editar e bloqueia nova queda', () async {
+      viewModel.dispose();
+      final open = buildCart(item: '00001');
+      var current = open.copyWith(
+        situacao: ExpeditionSituation.separado,
+        dataFinalizacao: open.dataInicio,
+        horaFinalizacao: '11:00:00',
+        codUsuarioFinalizacao: 10,
+      );
+      var fail = false;
+      final guard = CartEditGuard(FakeConsultationRepository(onSelect: (_) async => [current]), (key) async {
+        if (fail) throw StateError('FN residual');
+        return 'A' * 64;
+      });
+      viewModel = CardPickingViewModel.withDependencies(
+        socket: socket,
+        editGuard: guard,
+        repository: repository,
+        sectorStockRepository: sectorStockRepository,
+        filtersStorage: filtersStorage,
+        addItemSeparationUseCase: buildAddItemUseCase(userSessionService),
+        saveSeparationCartUseCase: buildSaveCartUseCase(userSessionService),
+        userSessionService: userSessionService,
+        cartEventRepository: eventRepository,
+        shelfScanningService: ShelfScanningService(),
+        stateManager: PickingStateManager(),
+        cartValidationService: CartValidationService(repository: repository),
+        unitConversions: buildUnitConversions(),
+      );
+
+      await viewModel.initializeCart(current, userModel: buildUserModel());
+      expect(viewModel.isCartInSeparationStatus, isFalse);
+      socket.pauseForServerDisconnect();
+      current = open;
+      await socket.reconnectAfterServerEnd();
+      await Future<void>.delayed(Duration.zero);
+      expect(viewModel.isCartInSeparationStatus, isTrue);
+      socket.pauseForServerDisconnect();
+      expect(viewModel.isCartInSeparationStatus, isFalse);
+      fail = true;
+      await socket.reconnectAfterServerEnd();
+      await Future<void>.delayed(Duration.zero);
+      expect(viewModel.isCartInSeparationStatus, isFalse);
+      expect(viewModel.hasError, isTrue);
     });
 
     test('should cancel pending resync and block new reads until manual reconnect', () async {

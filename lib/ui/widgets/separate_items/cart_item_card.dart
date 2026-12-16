@@ -176,9 +176,22 @@ class _CartItemCardState extends State<CartItemCard> {
       final localItems = widget.viewModel?.items ?? const <SeparateItemConsultationModel>[];
       if (localItems.isNotEmpty) {
         final hasItems = _coordinator.hasPendingItemsForUserSector(items: localItems, userSectorCode: userSectorCode);
-        if (!hasItems && context.mounted) {
-          _showNoItemsForSectorDialog(context, userSectorCode);
-          return;
+        if (!hasItems) {
+          try {
+            if (!await _coordinator.hasEditableScans(currentCart, userSectorCode)) {
+              if (context.mounted) _showNoItemsForSectorDialog(context, userSectorCode);
+              return;
+            }
+          } catch (error) {
+            if (context.mounted) {
+              ScaffoldMessenger.of(context).showSnackBar(
+                SnackBar(
+                  content: Text(AppFailure.forUser(error, fallback: 'Não foi possível conferir as leituras do setor.')),
+                ),
+              );
+            }
+            return;
+          }
         }
       }
     }

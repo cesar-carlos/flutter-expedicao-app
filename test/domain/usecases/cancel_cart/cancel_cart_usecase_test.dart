@@ -185,6 +185,7 @@ void main() {
     bool supervisor = false,
     bool reconciled = true,
     bool paged = false,
+    String Function()? version,
     bool blocked = false,
   }) {
     final session = FakeUserSessionService.defaultLoggedInAppUser();
@@ -193,6 +194,7 @@ void main() {
       'ExcluiCarrinhoOutroUsuario': supervisor ? 'S' : 'N',
     });
     return CancelCartUseCase(
+      version: version == null ? null : (_) async => version(),
       generation: () => generation,
       guardItems: blocked
           ? <T>(company, document, edit) async => throw DataFailure(code: 'CART_PENDING', message: 'Pendente')
@@ -304,10 +306,24 @@ void main() {
     expect(socket.writes, isEmpty);
   });
 
+  test('F6 durante a confirmação invalida o cancelamento uma única vez', () async {
+    var current = 'A' * 64;
+    final useCase = build(version: () => current);
+    final request = (await useCase.prepare(_cart)).getOrThrow();
+    current = 'B' * 64;
+    expect((await useCase(request)).isError(), isTrue);
+    current = 'A' * 64;
+    expect((await useCase(request)).isError(), isTrue);
+    expect(socket.writes, isEmpty);
+  });
+
   test('resposta perdida após commit confere auditoria do estágio sem repetir', () async {
     final original = SeparationItemModel.fromJson({..._row(3), 'Situacao': 'SP'});
     final finalized = SeparationItemModel.fromJson({..._row(4), 'Situacao': 'FN'});
     scans.rows.addAll([original, finalized]);
+    expect((await cancel.prepare(_cart)).isError(), isTrue);
+    expect(socket.writes, isEmpty);
+    scans.rows.last = SeparationItemModel.fromJson({..._row(4), 'Situacao': 'SP'});
     final request = (await cancel.prepare(_cart)).getOrThrow();
     socket.response = {'Error': 'Resposta perdida'};
     expect((await cancel(request)).isError(), isTrue);

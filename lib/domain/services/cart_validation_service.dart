@@ -6,12 +6,38 @@ import 'package:data7_expedicao/domain/models/situation/situation_model.dart';
 import 'package:data7_expedicao/domain/models/user_system_models.dart';
 import 'package:data7_expedicao/domain/repositories/basic_consultation_repository.dart';
 
+import 'package:data7_expedicao/domain/models/separation_item_consultation_model.dart';
+
 class CartValidationService {
+  final BasicConsultationRepository<SeparationItemConsultationModel>? scans;
+
+  Future<bool> hasEditableScans(ExpeditionCartRouteInternshipConsultationModel cart, int sector) async {
+    if (cart.situacao.code != 'SEPARANDO' || cart.origem.code != 'SE' || scans == null) return false;
+    final rows = await scans!.selectConsultation(
+      QueryBuilder()
+        ..equals('CodEmpresa', cart.codEmpresa)
+        ..equals('CodSepararEstoque', cart.codOrigem)
+        ..equals('CodCarrinhoPercurso', cart.codCarrinhoPercurso)
+        ..equals('ItemCarrinhoPercurso', cart.item)
+        ..allRows(thenBy: ['CodProduto']),
+    );
+    return rows.any(
+      (r) =>
+          r.codEmpresa == cart.codEmpresa &&
+          r.codSepararEstoque == cart.codOrigem &&
+          r.codCarrinho == cart.codCarrinho &&
+          r.codCarrinhoPercurso == cart.codCarrinhoPercurso &&
+          r.itemCarrinhoPercurso == cart.item &&
+          const {'SP', 'QE'}.contains(r.situacao.code) &&
+          (r.codSetorEstoque == null || r.codSetorEstoque == sector),
+    );
+  }
+
   static const int _probePageSize = 20;
 
   final BasicConsultationRepository<SeparateItemConsultationModel> _repository;
 
-  CartValidationService({required BasicConsultationRepository<SeparateItemConsultationModel> repository})
+  CartValidationService({this.scans, required BasicConsultationRepository<SeparateItemConsultationModel> repository})
     : _repository = repository;
 
   bool canEditOtherUserCart(UserSystemModel? userModel) {
@@ -98,7 +124,7 @@ class CartValidationService {
   }
 
   bool _isPendingForSector(SeparateItemConsultationModel item) {
-    return item.quantidadeSeparacao < item.quantidade;
+    return item.exactPhysical.compareTo(item.physicalTarget) < 0;
   }
 
   CartAccessValidationResult validateCartAccess({

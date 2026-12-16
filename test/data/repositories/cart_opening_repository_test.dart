@@ -1,3 +1,4 @@
+import 'package:data7_expedicao/data/repositories/cart_edition_repository.dart';
 import 'dart:convert';
 
 import 'package:data7_expedicao/data/repositories/cart_opening_repository.dart';
@@ -18,6 +19,22 @@ class _Socket {
     final payload = jsonDecode(raw) as Map<String, dynamic>;
     requests.add(payload);
     final reply = callbacks[payload['ResponseIn']]!;
+    if (event.endsWith('.edicao')) {
+      final fields = {for (final row in payload['Where'] as List) row['key'] as String: row['value']};
+      reply({
+        'Data': [
+          {
+            ...fields,
+            if (mode == 'identity') 'CodEmpresa': 2,
+            if (fields.containsKey('VersaoAnterior'))
+              'Reaberto': true
+            else
+              'VersaoEdicao': mode == 'short' ? 'A' : version,
+          },
+        ],
+      });
+      return;
+    }
     if (event.endsWith('.contexto')) {
       if (mode == 'disconnect') id = 'two';
       reply({
@@ -56,6 +73,18 @@ class _Socket {
 }
 
 void main() {
+  test('contexto de edição valida vínculo, versão e prova do ciclo anterior', () async {
+    const key = (company: 1, document: 2, cart: 3, route: 4, item: '00001');
+    final socket = _Socket('');
+    final repo = CartEditionRepository(socket: socket);
+    expect(await repo.version(key), socket.version);
+    expect(await repo.reopened(key, 5, socket.version), isTrue);
+    expect(socket.events, ['one separacao.carrinho.edicao', 'one separacao.carrinho.edicao']);
+    expect(socket.requests.last['Where'], contains(equals({'key': 'CodUsuario', 'value': 5})));
+    for (final mode in ['identity', 'short']) {
+      await expectLater(CartEditionRepository(socket: _Socket(mode)).version(key), throwsA(anything));
+    }
+  });
   Future<String> open(_Socket socket) =>
       CartOpeningRepository(socket: socket).open(company: 1, document: 2, cart: 3, route: 4, user: 5);
   test('contexto e abertura enviam apenas as chaves contratadas e preservam a versão', () async {

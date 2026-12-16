@@ -5,7 +5,8 @@ import 'dart:async';
 
 import 'package:flutter/foundation.dart';
 
-import 'package:data7_expedicao/di/locator.dart';
+import 'package:data7_expedicao/domain/services/cart_edit_guard.dart';
+import 'package:data7_expedicao/domain/services/i_socket_connection_port.dart';
 import 'package:data7_expedicao/core/results/index.dart';
 import 'package:data7_expedicao/core/utils/app_logger.dart';
 import 'package:data7_expedicao/domain/models/event_model/basic_event_model.dart';
@@ -77,22 +78,44 @@ class SeparatedProductsViewModel extends ChangeNotifier {
   bool _silentResyncQueued = false;
 
   final CancelCartUseCase? _cancel;
-  SeparatedProductsViewModel()
-    : _cancel = locator<CancelCartUseCase>(),
-      _repository = locator<BasicConsultationRepository<SeparationItemConsultationModel>>(),
-      _deleteItemSeparationUseCase = locator<DeleteItemSeparationUseCase>(),
-      _cartEventRepository = locator<SeparateCartInternshipEventRepository>();
+  final CartEditGuard? _editGuard;
+  final ISocketConnectionPort? _socket;
+  bool _verified = false;
+  int _revision = 0;
+  void _connectionChanged() {
+    _revision++;
+    _verified = false;
+    _safeNotifyListeners();
+    if (_socket?.isConnected == true && _socket?.isTrafficPaused == false) unawaited(resyncVisibleDataSilently());
+  }
+
+  Future<void> _refresh(ExpeditionCartRouteInternshipConsultationModel cart) async {
+    final revision = _revision;
+    _verified = false;
+    final stage = _isReadOnly ? cart : await _editGuard?.refresh(cart) ?? cart;
+    final items = await _loadItemsForCart(stage);
+    if (_disposed || revision != _revision) return;
+    if (stage.situacao != cart.situacao) _cartStatusChanged = true;
+    _cartRouteInternshipConsultation = stage;
+    _items = items;
+    _verified = true;
+  }
 
   SeparatedProductsViewModel.withDependencies(
     this._repository,
     this._deleteItemSeparationUseCase,
     this._cartEventRepository, [
     this._cancel,
-  ]);
+    this._editGuard,
+    this._socket,
+  ]) {
+    _socket?.addListener(_connectionChanged);
+  }
 
   @override
   void dispose() {
     _disposed = true;
+    _socket?.removeListener(_connectionChanged);
     stopCartEventMonitoring();
     super.dispose();
   }
@@ -119,7 +142,7 @@ class SeparatedProductsViewModel extends ChangeNotifier {
       _safeNotifyListeners();
 
       startCartEventMonitoring();
-      _items = await _loadItemsForCart(cart);
+      await _refresh(cart);
     } catch (e, s) {
       // Bug QQQQ: antes era `if (kDebugMode) {}` (bloco vazio).
       // Erro era silencioso, dificultando diagnostico em release.
@@ -157,13 +180,14 @@ class SeparatedProductsViewModel extends ChangeNotifier {
     _silentResyncInFlight = true;
     try {
       final cart = _cartRouteInternshipConsultation!;
-      _items = await _loadItemsForCart(cart);
+      await _refresh(cart);
       if (_disposed) return;
 
       _hasError = false;
       _safeNotifyListeners();
     } catch (e, s) {
       if (_disposed) return;
+      if (_editGuard != null) _setError(AppFailure.forUser(e, fallback: 'Recarregue o carrinho.'));
       AppLogger.debug(
         'Falha no resync silencioso dos produtos separados',
         tag: 'SeparatedProductsVM',
@@ -226,7 +250,9 @@ class SeparatedProductsViewModel extends ChangeNotifier {
   bool isItemBeingCancelled(String itemId) => _isCancelling && _cancellingItemId == itemId;
 
   bool get canCancelItems =>
-      !_isReadOnly && _cartRouteInternshipConsultation?.situacao == ExpeditionSituation.separando;
+      (_editGuard == null || _verified) &&
+      !_isReadOnly &&
+      _cartRouteInternshipConsultation?.situacao == ExpeditionSituation.separando;
 
   Future<bool> deleteItem(
     SeparationItemConsultationModel item, {
@@ -431,6 +457,8 @@ class SeparatedProductsViewModel extends ChangeNotifier {
       _cartStatusChanged = true;
     }
 
+    _verified = false;
+    _revision++;
     _cartRouteInternshipConsultation = cartData;
 
     if (oldSituation != newSituation) {

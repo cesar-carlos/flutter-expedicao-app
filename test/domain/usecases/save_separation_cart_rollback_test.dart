@@ -36,8 +36,9 @@ class _Save implements ICartSaveRepository {
   Future<void> save(
     ExpeditionCartRouteInternshipModel stage,
     int operatorId,
-    List<SeparationItemConsultationModel> items,
-  ) async {
+    List<SeparationItemConsultationModel> items, {
+    String? version,
+  }) async {
     calls++;
     sent = items;
     onSave?.call(operatorId);
@@ -139,7 +140,7 @@ void main() {
           return true;
         },
         socket: socket,
-      ).save(_buildCartRoute(), 7, [_buildSeparationItemConsultation()]);
+      ).save(_buildCartRoute(), 7, [_buildSeparationItemConsultation()], version: 'A' * 64);
       if (valid) {
         await request;
       } else {
@@ -155,6 +156,7 @@ void main() {
           'CodCarrinhoPercurso': 200,
           'ItemCarrinhoPercurso': '00001',
           'CodUsuario': 7,
+          'VersaoEdicao': 'A' * 64,
           'Itens': [
             {'Item': '00002', 'CodProduto': 10, 'Situacao': 'SP', 'Quantidade': '2.0000'},
           ],
@@ -199,17 +201,32 @@ void main() {
       items = [_buildSeparationItemConsultation()];
     });
     var generation = 1;
-    SaveSeparationCartUseCase build({BasicConsultationRepository<SeparateItemConsultationModel>? demand}) =>
-        SaveSeparationCartUseCase(
-          generation: () => generation,
-          repository: save,
-          cartRouteInternshipRepository: stages,
-          separationItemConsultationRepository: _FakeSeparationItemConsultationRepository(items: items),
-          separateItemRepository: demand ?? _FakeSeparateItemConsultationRepository(items: [_buildSeparateItem()]),
-          separateProgressRepository: progress,
-          cartRepository: carts,
-          userSessionService: FakeUserSessionService(),
-        );
+    SaveSeparationCartUseCase build({
+      String Function()? version,
+      BasicConsultationRepository<SeparateItemConsultationModel>? demand,
+    }) => SaveSeparationCartUseCase(
+      version: version == null ? null : (_) async => version(),
+      generation: () => generation,
+      repository: save,
+      cartRouteInternshipRepository: stages,
+      separationItemConsultationRepository: _FakeSeparationItemConsultationRepository(items: items),
+      separateItemRepository: demand ?? _FakeSeparateItemConsultationRepository(items: [_buildSeparateItem()]),
+      separateProgressRepository: progress,
+      cartRepository: carts,
+      userSessionService: FakeUserSessionService(),
+    );
+    test('F6 durante a confirmação bloqueia salvamento mesmo com itens iguais', () async {
+      var version = 'A' * 64;
+      final result = await build(version: () => version)(
+        params,
+        confirm: (_, _) async {
+          version = 'B' * 64;
+          return true;
+        },
+      );
+      expect(result.isError(), isTrue);
+      expect(save.calls, 0);
+    });
     test('reconexão durante a confirmação impede salvar na nova sessão', () async {
       final result = await build()(
         params,
@@ -326,7 +343,7 @@ void main() {
         if (excess) expect((result.exceptionOrNull() as SaveSeparationCartFailure).details, contains('0.0001'));
       });
     }
-    test('should send FN and SP without cancelled items or floating point excess', () async {
+    test('should block residual FN even with SP and CA in the same stage', () async {
       items[0] = items.single.copyWith(quantidade: 0.1);
       items.add(items.first.copyWith(item: '00003', quantidade: 0.2, situacao: ExpeditionItemSituation.finalizado));
       items.add(items.first.copyWith(item: '00004', situacao: ExpeditionItemSituation.cancelado));
@@ -339,8 +356,8 @@ void main() {
           }),
         ],
       );
-      expect((await build(demand: demand)(params, confirm: accept)).isSuccess(), isTrue);
-      expect(save.sent.map((r) => r.situacao.code), ['SP', 'FN']);
+      expect((await build(demand: demand)(params, confirm: accept)).isError(), isTrue);
+      expect(save.calls, 0);
     });
     test('should reject excess before sending', () async {
       final result = await build(

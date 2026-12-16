@@ -1,3 +1,4 @@
+import 'package:data7_expedicao/domain/services/cart_edit_guard.dart';
 import 'dart:async';
 import 'package:data7_expedicao/core/utils/app_logger.dart';
 import 'package:data7_expedicao/data/services/document_finalization_events.dart';
@@ -17,6 +18,7 @@ class CartCancellationEvents {
     r'^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$',
     caseSensitive: false,
   );
+  final ReadCartVersion? version;
   final EventService events;
   final BasicConsultationRepository<ExpeditionCartRouteInternshipConsultationModel> stages;
   final BasicConsultationRepository<SeparateConsultationModel> documents;
@@ -24,7 +26,7 @@ class CartCancellationEvents {
   int? _identity;
   final _listeners = <String, ({bool cart, EventCallback callback})>{};
   final DocumentFinalizationEvents? finalizations;
-  CartCancellationEvents(this.events, this.stages, this.documents, {this.finalizations});
+  CartCancellationEvents(this.events, this.stages, this.documents, {this.finalizations, this.version});
 
   void add(EventListenerModel listener, {required bool cart}) {
     if (_listeners.isEmpty) {
@@ -157,6 +159,8 @@ class CartCancellationEvents {
     Map<String, dynamic>? freshStage;
     try {
       await Future.wait<void>([
+        if (reopening && version != null)
+          version!((company: company, document: document, cart: cart, route: route, item: stage)).then<void>((_) {}),
         if (reopening)
           CartStageHistory.recover(
             company: company,

@@ -62,6 +62,9 @@ class CartSeparationCoordinator {
     );
   }
 
+  Future<bool> hasEditableScans(ExpeditionCartRouteInternshipConsultationModel cart, int sector) =>
+      _cartValidationService.hasEditableScans(cart, sector);
+
   bool hasPendingItemsForUserSector({
     required Iterable<SeparateItemConsultationModel> items,
     required int userSectorCode,

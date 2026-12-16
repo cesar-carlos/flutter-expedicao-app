@@ -27,6 +27,7 @@ class CartCancellationRepository implements ICartCancellationRepository {
         ...key,
         'CodUsuarioInicio': stage.codUsuarioInicio,
         'CodUsuario': request.operatorId,
+        'VersaoEdicao': ?request.version,
         'cancel': true,
         'items': [
           for (final item in request.physicalScans) cartScanSnapshot(item.toJson()),
@@ -42,6 +43,7 @@ class CartCancellationRepository implements ICartCancellationRepository {
           {
             ...key,
             'CodUsuario': request.operatorId,
+            'VersaoEdicao': ?request.version,
             'Quebras': [
               for (final mark in request.marks)
                 {'ItemMarca': mark.row.item, 'CodProduto': mark.row.codProduto, 'VersaoQuebra': mark.version},

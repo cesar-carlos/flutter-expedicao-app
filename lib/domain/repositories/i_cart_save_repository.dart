@@ -5,6 +5,7 @@ abstract interface class ICartSaveRepository {
   Future<void> save(
     ExpeditionCartRouteInternshipModel stage,
     int operatorId,
-    List<SeparationItemConsultationModel> items,
-  );
+    List<SeparationItemConsultationModel> items, {
+    String? version,
+  });
 }

@@ -1,3 +1,4 @@
+import 'package:data7_expedicao/domain/services/cart_edit_guard.dart';
 import 'package:data7_expedicao/data/services/document_finalization_events.dart';
 import 'package:data7_expedicao/domain/models/expedition_cart_model.dart';
 import 'package:data7_expedicao/domain/models/expedition_cart_route_internship_consultation_model.dart';
@@ -13,7 +14,8 @@ import 'package:data7_expedicao/domain/services/cart_registration.dart';
 import 'package:data7_expedicao/domain/services/cart_stage_history.dart';
 
 class PendingCartReview {
-  PendingCartReview(this.documents, this.stages, this.carts, this.scans, this.progress, this.audit);
+  PendingCartReview(this.documents, this.stages, this.carts, this.scans, this.progress, this.audit, {this.reopened});
+  final CheckReopening? reopened;
   final DocumentFinalizationEvents documents;
   final BasicConsultationRepository<ExpeditionCartRouteInternshipConsultationModel> stages;
   final BasicRepository<ExpeditionCartModel> carts;
@@ -74,7 +76,7 @@ class PendingCartReview {
     if (generation != documents.generation) return false;
     final open = stage.situacao.code == 'SEPARANDO';
     if (open) {
-      if (confirmed ||
+      if (rows.any((r) => !const {'SP', 'QE', 'CA'}.contains(r.situacao.code)) ||
           physical.single.ativo != Situation.ativo ||
           state.situacao.code != 'SEPARANDO' ||
           registration != ExpeditionCartSituation.emSeparacao ||
@@ -83,7 +85,23 @@ class PendingCartReview {
           stage.codUsuarioFinalizacao != null) {
         return false;
       }
-    } else {
+    }
+    final previous = row['VersaoEdicao'];
+    final validCurrent =
+        open ||
+        reused ||
+        (stage.situacao.code == 'SEPARADO' && savedRegistration(registration, state)) ||
+        (stage.situacao.code == 'CANCELADA' && registration == ExpeditionCartSituation.liberado);
+    if (!cancel &&
+        previous is String &&
+        validCurrent &&
+        reopened != null &&
+        await reopened!(editKey(stage), user, previous)) {
+      // O F6 atesta a foto integral do ciclo anterior mesmo após novas edições.
+      return generation == documents.generation;
+    }
+    if (generation != documents.generation || (open && confirmed)) return false;
+    if (!open) {
       if (stage.codUsuarioFinalizacao != user ||
           stage.dataFinalizacao == null ||
           (stage.horaFinalizacao?.trim().isEmpty ?? true)) {
@@ -124,7 +142,8 @@ class PendingCartReview {
     final seen = <String>{};
     for (final snapshot in originals) {
       final original = SeparationItemModel.fromJson(snapshot);
-      if (!seen.add(original.item) ||
+      if ((open && original.situacao.code == 'FN') ||
+          !seen.add(original.item) ||
           !RegExp(r'^\d{5}$').hasMatch(original.item) ||
           original.item == '00000' ||
           !const {'SP', 'FN', 'QE'}.contains(original.situacao.code) ||

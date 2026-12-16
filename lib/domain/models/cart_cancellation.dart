@@ -9,11 +9,13 @@ class CartCancellation {
   final int operatorId;
   final List<VerifiedShortage> marks;
   final List<SeparationItemModel> physicalScans;
+  final String? version;
   final bool individual;
   CartCancellation(
     this.stage,
     this.operatorId,
     Iterable<VerifiedShortage> marks, {
+    this.version,
     required this.individual,
     required Iterable<SeparationItemModel> physicalScans,
   }) : marks = List.unmodifiable(marks),

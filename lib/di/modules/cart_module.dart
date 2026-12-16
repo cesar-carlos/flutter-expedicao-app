@@ -1,3 +1,4 @@
+import 'package:data7_expedicao/domain/services/cart_edit_guard.dart';
 import 'package:data7_expedicao/data/datasources/pending_cart_store.dart';
 import 'package:data7_expedicao/data/services/document_finalization_events.dart';
 import 'package:data7_expedicao/data/repositories/cart_opening_repository.dart';
@@ -57,6 +58,7 @@ void registerCartModule(GetIt locator) {
   );
   locator.registerLazySingleton<CancelCartUseCase>(
     () => CancelCartUseCase(
+      version: locator<CartEditGuard>().version,
       generation: () => locator<DocumentFinalizationEvents>().generation,
       guardItems: locator<PendingCartStore>().editItems,
       stages: locator<BasicConsultationRepository<ExpeditionCartRouteInternshipConsultationModel>>(),

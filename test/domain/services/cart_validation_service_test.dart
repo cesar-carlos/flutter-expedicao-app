@@ -1,3 +1,4 @@
+import 'package:data7_expedicao/domain/models/separation_item_consultation_model.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 import 'package:data7_expedicao/domain/models/expedition_origem_model.dart';
@@ -70,6 +71,18 @@ void main() {
       service = CartValidationService(repository: repo);
     });
 
+    test('setor completo permite revisar SP ou QE somente do próprio estágio e setor', () async {
+      final scans = _Scans();
+      final validation = CartValidationService(repository: repo, scans: scans);
+      final stage = cart(codUsuarioInicio: 1).copyWith(item: '00001');
+      expect(validation.hasPendingItemsForUserSector(items: [item(qSep: 10, codSetor: 7)], userSectorCode: 7), isFalse);
+      for (final status in ['SP', 'QE', 'FN', 'CA']) {
+        scans.status = status;
+        expect(await validation.hasEditableScans(stage, 7), const {'SP', 'QE'}.contains(status));
+        expect(await validation.hasEditableScans(stage, 8), isFalse);
+        expect(await validation.hasEditableScans(stage.copyWith(item: '00002'), 7), isFalse);
+      }
+    });
     test('permissoes outro usuario seguem flags', () {
       final u = createTestUserSystem();
       expect(service.canEditOtherUserCart(u), isFalse);
@@ -187,5 +200,27 @@ class _FakeSeparateItemConsultationRepository implements BasicConsultationReposi
       filtered = filtered.sublist(start, end);
     }
     return filtered;
+  }
+}
+
+class _Scans implements BasicConsultationRepository<SeparationItemConsultationModel> {
+  String status = 'SP';
+  @override
+  Future<List<SeparationItemConsultationModel>> selectConsultation(QueryBuilder q) async {
+    expect(q.shouldFetchAllPages, isTrue);
+    return [
+      SeparationItemConsultationModel.fromJson({
+        'CodEmpresa': 1,
+        'CodSepararEstoque': 100,
+        'CodCarrinho': 10,
+        'CodCarrinhoPercurso': 1,
+        'ItemCarrinhoPercurso': '00001',
+        'CodSetorEstoque': 7,
+        'Item': '00003',
+        'Situacao': status,
+        'DataSeparacao': '2026-12-16',
+        'Quantidade': '2.0000',
+      }),
+    ];
   }
 }

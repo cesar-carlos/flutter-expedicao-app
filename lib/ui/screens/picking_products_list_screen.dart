@@ -1,3 +1,4 @@
+import 'package:data7_expedicao/di/locator.dart';
 import 'dart:async';
 
 import 'package:material_ui/material_ui.dart';
@@ -83,7 +84,7 @@ class _PickingProductsListScreenState extends State<PickingProductsListScreen> w
     WidgetsBinding.instance.addObserver(this);
 
     if (widget.filterType == 'completed') {
-      _separatedProductsViewModel = SeparatedProductsViewModel();
+      _separatedProductsViewModel = locator<SeparatedProductsViewModel>();
 
       _separatedProductsViewModel.addListener(_onSeparatedProductsChanged);
 
@@ -457,7 +458,13 @@ class _PickingProductsListScreenState extends State<PickingProductsListScreen> w
             itemCount: pendingItems.length,
             itemBuilder: (context, index) {
               final item = pendingItems[index];
-              return PickingProductListItem(item: item, viewModel: viewModel, isCompleted: viewModel.isItemCompleted(item.item), allowEdit: false, allowShortage: !widget.isReadOnly);
+              return PickingProductListItem(
+                item: item,
+                viewModel: viewModel,
+                isCompleted: viewModel.isItemCompleted(item.item),
+                allowEdit: false,
+                allowShortage: !widget.isReadOnly,
+              );
             },
           ),
         ),
