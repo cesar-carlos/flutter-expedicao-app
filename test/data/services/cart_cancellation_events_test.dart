@@ -72,6 +72,9 @@ class _Events extends Fake implements EventService {
     expect(
       listener.allEvent,
       const {
+        'separacao.falta.registro.listen',
+        'separacao.falta.correcao.listen',
+        'separacao.item.delete.listen',
         'separacao.finalizar.listen',
         'conferencia.carrinho.agrupar.listen',
         'conferencia.carrinho.desagrupar.listen',
@@ -243,6 +246,47 @@ class _Receipts extends Fake implements ISeparationFinalizationRepository {
 }
 
 void main() {
+  for (final channel in [
+    'separacao.falta.registro.listen',
+    'separacao.falta.correcao.listen',
+    'separacao.item.delete.listen',
+  ]) {
+    test('$channel revalida uma vez em segundo plano e rejeita aviso incompleto', () async {
+      final events = _Events();
+      final recovered = <(int, int)>[];
+      CartCancellationEvents(
+        events,
+        _Query(ExpeditionCartRouteInternshipConsultationModel.fromJson({})),
+        _Query(SeparateConsultationModel.fromJson({'DataEmissao': '2026-12-12'})),
+        recoverDocument: (company, doc) async => recovered.add((company, doc)),
+      ).monitorGrouping();
+      final deletion = channel.contains('delete');
+      void send(bool valid) => events.listeners[channel]!.callback(
+        BasicEventModel.create(
+          session: 'desktop',
+          data: {
+            'ResponseIn': 'r',
+            'Mutation': [
+              {
+                'CodEmpresa': 1,
+                'CodSepararEstoque': 5,
+                'Item': '00001',
+                if (deletion)
+                  'Situacao': valid ? 'QE' : 'SP'
+                else
+                  'Operacao': valid ? '1b37ae03-588c-4e79-be98-7de14217b8a5' : 'invalida',
+              },
+            ],
+          },
+        ),
+      );
+      send(false);
+      expect(recovered, isEmpty);
+      send(true);
+      send(true);
+      expect(recovered, [(1, 5)]);
+    });
+  }
   for (final action in ['agrupar', 'desagrupar']) {
     test('aviso de $action revisa origens e destino uma vez e rejeita recibo parcial', () async {
       final events = _Events();
@@ -299,7 +343,7 @@ void main() {
       service.monitorGrouping();
       service.add(EventListenerModel(id: 'screen', event: Event.update, callback: (_) {}), cart: true);
       service.remove('screen');
-      expect(events.listeners.length, 2);
+      expect(events.listeners.length, 5);
       final background = events.listeners['conferencia.carrinho.$action.listen']!;
       background.callback(
         BasicEventModel.create(
@@ -1053,7 +1097,14 @@ void main() {
         expect(await verify(), isTrue, reason: 'novo uso posterior ao encerramento');
         final beforeGrouping = scans.rows.single;
         scans.rows[0] = beforeGrouping.copyWith(sessionId: 'original');
-        final grouped = {...next.toJson(), 'Ativo': 'S', 'Origem': 'CO', 'Situacao': 'AGRUPADO'};
+        final grouped = {
+          ...next.toJson(),
+          'Ativo': 'S',
+          'Origem': 'CO',
+          'Situacao': 'AGRUPADO',
+          'CarrinhoAgrupador': 'N',
+          'VinculoCOValido': 'S',
+        };
         physical.rows[0] = ExpeditionCartModel.fromJson({...key, 'Situacao': 'LIBERADO'});
         for (final target in [null, 3, 8]) {
           stages.extra[0] = ExpeditionCartRouteInternshipConsultationModel.fromJson({
@@ -1071,6 +1122,38 @@ void main() {
         }
         physical.rows[0] = ExpeditionCartModel.fromJson({...key, 'Situacao': 'EM SEPARACAO'});
         expect(await verify(), isFalse, reason: 'agrupamento sem liberação');
+        physical.rows[0] = ExpeditionCartModel.fromJson({...key, 'Situacao': 'CONFERIDO'});
+        Future<bool> checkCO() => review.check({
+          ...resolved,
+          'items': [scan],
+        }, confirmed: false);
+        final undone = {...grouped, 'Situacao': 'CONFERIDO'};
+        for (final proof in ['N', null, 'S']) {
+          stages.extra[0] = ExpeditionCartRouteInternshipConsultationModel.fromJson({
+            ...undone,
+            'VinculoCOValido': proof,
+          });
+          expect(await checkCO(), proof == 'S', reason: 'desagrupamento exige prova do servidor');
+        }
+        stages.extra[0] = ExpeditionCartRouteInternshipConsultationModel.fromJson({
+          ...undone,
+          'CodCarrinhoAgrupador': 8,
+        });
+        expect(await checkCO(), isFalse, reason: 'vínculo residual');
+        stages.extra[0] = ExpeditionCartRouteInternshipConsultationModel.fromJson(undone);
+        var groupingReads = 0;
+        stages.beforeRead = () {
+          if (++groupingReads == 2) {
+            stages.extra[0] = ExpeditionCartRouteInternshipConsultationModel.fromJson({
+              ...undone,
+              'CarrinhoAgrupador': 'S',
+            });
+          }
+        };
+        expect(await checkCO(), isFalse, reason: 'destino mudou durante a revisão');
+        stages.beforeRead = null;
+        expect(await checkCO(), isTrue, reason: 'destino estável e validado');
+        physical.rows[0] = ExpeditionCartModel.fromJson({...key, 'Situacao': 'EM SEPARACAO'});
         stages.extra[0] = next;
         scans.rows[0] = beforeGrouping;
         final originalScan = scans.rows.single;
@@ -1463,7 +1546,7 @@ void main() {
           cart: cart,
         );
       }
-      expect(events.subscriptions, 10);
+      expect(events.subscriptions, 13);
       final remote = BasicEventModel.create(
         session: 'other',
         data: {

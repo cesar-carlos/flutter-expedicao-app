@@ -22,6 +22,7 @@ class ExpeditionCartRouteInternshipConsultationModel implements ICartStage {
   final ExpeditionSituation situacao;
   final Situation carrinhoAgrupador;
   final int? codCarrinhoAgrupador;
+  final bool vinculoCOValido;
   @override
   final int codCarrinho;
   final String nomeCarrinho;
@@ -51,6 +52,7 @@ class ExpeditionCartRouteInternshipConsultationModel implements ICartStage {
     required this.situacao,
     required this.carrinhoAgrupador,
     this.codCarrinhoAgrupador,
+    this.vinculoCOValido = false,
     required this.codCarrinho,
     required this.nomeCarrinho,
     required this.codigoBarrasCarrinho,
@@ -101,6 +103,7 @@ class ExpeditionCartRouteInternshipConsultationModel implements ICartStage {
       codOrigem: codOrigem ?? this.codOrigem,
       situacao: situacao ?? this.situacao,
       carrinhoAgrupador: carrinhoAgrupador ?? this.carrinhoAgrupador,
+      vinculoCOValido: vinculoCOValido,
       codCarrinhoAgrupador: codCarrinhoAgrupador ?? this.codCarrinhoAgrupador,
       codCarrinho: codCarrinho ?? this.codCarrinho,
       nomeCarrinho: nomeCarrinho ?? this.nomeCarrinho,
@@ -131,6 +134,7 @@ class ExpeditionCartRouteInternshipConsultationModel implements ICartStage {
           ExpeditionSituation.fromCode(JsonParse.parseStringOr(json['Situacao'], '')) ??
           ExpeditionSituation.naoLocalizada,
       carrinhoAgrupador: Situation.fromCodeWithFallback(JsonParse.parseStringOr(json['CarrinhoAgrupador'], '')),
+      vinculoCOValido: json['VinculoCOValido'] == 'S' && const {'S', 'N'}.contains(json['CarrinhoAgrupador']),
       codCarrinhoAgrupador: JsonParse.parseInt(json['CodCarrinhoAgrupador']),
       codCarrinho: JsonParse.parseIntOr(json['CodCarrinho'], 0),
       nomeCarrinho: JsonParse.parseStringOr(json['NomeCarrinho'], ''),
@@ -166,6 +170,7 @@ class ExpeditionCartRouteInternshipConsultationModel implements ICartStage {
       'Situacao': situacao.code,
       'CarrinhoAgrupador': carrinhoAgrupador.code,
       'CodCarrinhoAgrupador': codCarrinhoAgrupador,
+      'VinculoCOValido': vinculoCOValido ? 'S' : 'N',
       'CodCarrinho': codCarrinho,
       'NomeCarrinho': nomeCarrinho,
       'CodigoBarrasCarrinho': codigoBarrasCarrinho,

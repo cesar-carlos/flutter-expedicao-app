@@ -95,6 +95,44 @@ void main() {
     await folder.delete(recursive: true);
   });
 
+  test('aviso de agrupamento invalida a revisão da reconexão antes de aguardar a sessão', () async {
+    final waiting = Completer<CartScope>();
+    final reading = Completer<void>();
+    final release = Completer<void>();
+    var delayScope = false;
+    final store = PendingCartStore(
+      () => delayScope ? waiting.future : Future.value(scope),
+      generation: () => scope.generation,
+      (record, {required confirmed}) async {
+        checks.add(confirmed);
+        if (checks.length == 2) {
+          reading.complete();
+          await release.future;
+          return true;
+        }
+        return false;
+      },
+    );
+    await store.run({...row, 'CodCarrinho': 5, 'Operacao': '1b37ae03-588c-4e79-be98-7de14217b8a5'}, (_, emit) async {
+      emit();
+      sends++;
+    }, (_) {});
+    scope = (server: initial.server, user: 7, generation: 2, session: 'new');
+    final recovery = store.recover();
+    await reading.future;
+    delayScope = true;
+    final notice = store.recoverCarts(1, {5, 6});
+    delayScope = false;
+    release.complete();
+    await recovery;
+    expect(Hive.box<String>('pending_se_carts').length, 1);
+    expect(checks, [true, true, true]);
+    waiting.complete(scope);
+    await notice;
+    expect(sends, 1);
+    expect(checks.length, 3);
+  });
+
   test('agrupamento só revisa pendências dos carrinhos e empresa afetados', () async {
     final store = open();
     for (final cart in [5, 6, 7]) {

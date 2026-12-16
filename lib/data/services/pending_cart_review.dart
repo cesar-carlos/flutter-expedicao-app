@@ -321,6 +321,8 @@ class PendingCartReview {
   bool _sameStage(ExpeditionCartRouteInternshipConsultationModel a, ExpeditionCartRouteInternshipConsultationModel b) =>
       editKey(a) == editKey(b) &&
       a.origem == b.origem &&
+      a.vinculoCOValido == b.vinculoCOValido &&
+      a.carrinhoAgrupador == b.carrinhoAgrupador &&
       a.codCarrinhoAgrupador == b.codCarrinhoAgrupador &&
       a.ativo == b.ativo &&
       a.situacao == b.situacao &&
@@ -383,10 +385,16 @@ class PendingCartReview {
       ('SE', 'SEPARANDO') => registration == ExpeditionCartSituation.emSeparacao,
       ('SE', 'CANCELADA') => registration == ExpeditionCartSituation.liberado,
       ('CO', 'CONFERINDO') => registration == ExpeditionCartSituation.emConferencia,
-      ('CO', 'CONFERIDO') => registration == ExpeditionCartSituation.conferindo,
+      ('CO', 'CONFERIDO') =>
+        registration == ExpeditionCartSituation.conferindo &&
+            latest.ativo == Situation.ativo &&
+            latest.vinculoCOValido &&
+            latest.codCarrinhoAgrupador == null,
       ('CO', 'AGRUPADO') =>
         registration == ExpeditionCartSituation.liberado &&
             latest.ativo == Situation.ativo &&
+            latest.vinculoCOValido &&
+            latest.carrinhoAgrupador == Situation.inativo &&
             (latest.codCarrinhoAgrupador ?? 0) > 0 &&
             latest.codCarrinhoAgrupador != latest.codCarrinho,
       ('CO', 'CANCELADA') => registration == ExpeditionCartSituation.separado,

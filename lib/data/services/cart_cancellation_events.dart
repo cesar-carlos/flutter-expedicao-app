@@ -38,6 +38,11 @@ class CartCancellationEvents {
     this.recoverCarts,
   });
 
+  static const _shortageChannels = [
+    'separacao.falta.registro.listen',
+    'separacao.falta.correcao.listen',
+    'separacao.item.delete.listen',
+  ];
   bool _backgroundGrouping = false;
   bool _groupingSubscribed = false;
 
@@ -57,6 +62,17 @@ class CartCancellationEvents {
           allEvent: true,
           event: Event.update,
           callback: (event) => unawaited(_grouping(event, action)),
+        ),
+      );
+    }
+    for (final channel in _shortageChannels) {
+      events.subscribe(
+        channel,
+        EventListenerModel(
+          id: '$_id-$channel',
+          allEvent: true,
+          event: channel.endsWith('.delete.listen') ? Event.delete : Event.update,
+          callback: (event) => unawaited(_shortage(event, channel)),
         ),
       );
     }
@@ -129,10 +145,69 @@ class CartCancellationEvents {
       if (!_backgroundGrouping) {
         events.unsubscribe('$_id-conferencia-agrupar');
         events.unsubscribe('$_id-conferencia-desagrupar');
+        for (final channel in _shortageChannels) {
+          events.unsubscribe('$_id-$channel');
+        }
         _groupingSubscribed = false;
       }
       events.unsubscribe('$_id-conferencia-salvar');
       events.unsubscribe('$_id-conferencia-cancelar');
+    }
+  }
+
+  Future<void> _shortage(BasicEventModel event, String channel) async {
+    final recover = recoverDocument;
+    final rows = event.data?['Mutation'];
+    final response = event.data?['ResponseIn'];
+    if (recover == null ||
+        finalizations?.acceptsEvents == false ||
+        (event.session?.trim().isEmpty ?? true) ||
+        event.data?['Error'] != null ||
+        response is! String ||
+        response.trim().isEmpty ||
+        rows is! List ||
+        rows.length != 1 ||
+        rows.single is! Map) {
+      return;
+    }
+    final row = rows.single as Map;
+    final company = row['CodEmpresa'];
+    final document = row['CodSepararEstoque'];
+    final item = row['Item'];
+    final operation = row['Operacao'];
+    final deletion = channel.endsWith('.delete.listen');
+    if (company is! int ||
+        company <= 0 ||
+        company > 2147483647 ||
+        document is! int ||
+        document <= 0 ||
+        document > 2147483647 ||
+        item is! String ||
+        !RegExp(r'^\d{5}$').hasMatch(item) ||
+        item == '00000') {
+      return;
+    }
+    if (deletion) {
+      if (row['Situacao'] != 'QE') return;
+    } else if (row.length != 4 ||
+        operation is! String ||
+        !RegExp(r'^[a-fA-F0-9]{8}-(?:[a-fA-F0-9]{4}-){3}[a-fA-F0-9]{12}$').hasMatch(operation)) {
+      return;
+    }
+    final key =
+        '$channel/${finalizations?.generation}/$company/$document/$item/${deletion ? response : operation.toLowerCase()}';
+    if (!_seen.add(key)) return;
+    if (_seen.length > 128) _seen.remove(_seen.first);
+    try {
+      await recover(company, document);
+    } catch (error, stack) {
+      _seen.remove(key);
+      AppLogger.warning(
+        'Pendência mantida após alteração de falta',
+        tag: 'CartCancellationEvents',
+        error: error,
+        stackTrace: stack,
+      );
     }
   }
 

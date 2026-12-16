@@ -242,7 +242,20 @@ sem a consulta atualizada mantém a pendência bloqueada.
 Os avisos `conferencia.carrinho.agrupar.listen` e
 `conferencia.carrinho.desagrupar.listen` acionam a revisão das pendências
 das origens e do destino na empresa e sessão do operador, inclusive entre
-telas. Um vínculo ambíguo ou destino incompatível não comprova agrupamento.
+telas. Antes de aguardar a sessão, marcar as revisões em curso dos carrinhos
+afetados para nova leitura, inclusive na reconexão. Para CO em AGRUPADO ou
+CONFERIDO exigir `VinculoCOValido=S` e comparar também `CarrinhoAgrupador`
+nas duas leituras. Um destino pode continuar recebendo outras origens após
+um desagrupamento. CONFERIDO exige ausência de vínculo ativo como origem.
+
+O servidor compara o saldo físico gravado com a soma exata de SP e FN
+de todos os estágios válidos do documento. Divergência mantém a pendência.
+Os avisos `separacao.falta.registro.listen` e `separacao.falta.correcao.listen`
+trazem Session, ResponseIn e uma Mutation com CodEmpresa, CodSepararEstoque,
+Item e Operacao. Revisar por documento também em `separacao.item.delete.listen`
+com situação QE. Avisos repetidos são deduplicados por geração de conexão.
+O aviso apenas inicia uma leitura. A decisão continua dependendo do UUID
+de fechamento e das provas atuais do servidor.
 
 A recuperação nunca reenvia o fechamento. Uma resposta perdida com estágio ainda aberto só libera uma nova
 confirmação manual se o estado permanecer coerente. Uma rejeição definitiva

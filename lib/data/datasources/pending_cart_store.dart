@@ -17,6 +17,7 @@ class PendingCartStore {
   final PendingCheck check;
   final _edits = <String, int>{};
   final _running = <String, CartScope>{};
+  final _runningCarts = <String, int>{};
   final _queued = <String, CartScope>{};
   Future<Box<String>>? _opening;
   Future<Box<String>> _box() async {
@@ -70,10 +71,24 @@ class PendingCartStore {
   }
 
   Future<void> recoverCarts(int company, Set<int> carts) async {
+    // Invalida todas as revisões afetadas antes da primeira espera, inclusive na reconexão.
+    final initial = generation();
+    final marked = <String>{};
+    for (final entry in _running.entries) {
+      final active = entry.value;
+      if (active.generation == initial &&
+          entry.key.startsWith('${_prefix(active)}$company/') &&
+          carts.contains(_runningCarts[entry.key])) {
+        _queued[entry.key] = active;
+        marked.add(entry.key);
+      }
+    }
     final s = await scope();
+    if (s.generation != initial) return;
     final box = await _box();
     final prefix = '${_prefix(s)}$company/';
     for (final key in box.keys.whereType<String>().where((k) => k.startsWith(prefix)).toList()) {
+      if (marked.contains(key)) continue;
       if (await scope() != s) return;
       final raw = box.get(key);
       if (raw == null) continue;
@@ -132,6 +147,7 @@ class PendingCartStore {
       final raw = box.get(key);
       if (raw == null) return;
       final row = jsonDecode(raw) as Map<String, dynamic>;
+      if (row['CodCarrinho'] is int) _runningCarts[key] = row['CodCarrinho'];
       if (row['CodUsuario'] != s.user ||
           key != '${_prefix(s)}${row['CodEmpresa']}/${row['CodSepararEstoque']}' ||
           await scope() != s) {
@@ -176,6 +192,7 @@ class PendingCartStore {
     final key = '${_prefix(s)}${row['CodEmpresa']}/${row['CodSepararEstoque']}';
     if (s.user != row['CodUsuario'] || _running.containsKey(key) || _edits.containsKey(key)) throw _blocked();
     _running[key] = s;
+    if (row['CodCarrinho'] is int) _runningCarts[key] = row['CodCarrinho'];
     try {
       final box = await _box();
       if (box.containsKey(key)) throw _blocked();
@@ -256,6 +273,7 @@ class PendingCartStore {
 
   Future<void> _release(String key) async {
     _running.remove(key);
+    _runningCarts.remove(key);
     final next = _queued.remove(key);
     if (next != null) {
       try {
