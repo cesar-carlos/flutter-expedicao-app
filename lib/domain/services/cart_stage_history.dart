@@ -56,7 +56,15 @@ abstract final class CartStageHistory {
       )) {
         continue;
       }
-      if (identical(original, last)) return (original: original, latest: last);
+      if (original.situacao == ExpeditionSituation.separando) {
+        if (identical(original, last) &&
+            original.dataFinalizacao == null &&
+            (original.horaFinalizacao?.trim().isEmpty ?? true) &&
+            original.codUsuarioFinalizacao == null) {
+          return (original: original, latest: last);
+        }
+        continue;
+      }
       final end = original.dataFinalizacao;
       final time = original.horaFinalizacao?.trim();
       if (end == null ||
@@ -73,6 +81,7 @@ abstract final class CartStageHistory {
       final start = stamp(original.dataInicio, original.horaInicio);
       final finish = stamp(end, time);
       if (finish.compareTo(start) < 0) continue;
+      if (identical(original, last)) return (original: original, latest: last);
       final later = <DateTime>{};
       var valid = true;
       for (final row in rows) {

@@ -179,6 +179,7 @@ void main() {
   late _Guard guard;
   late CancelCartUseCase cancel;
   final reads = <(int, int, int)>[];
+  var generation = 1;
   CancelCartUseCase build({
     bool enabled = true,
     bool supervisor = false,
@@ -192,6 +193,7 @@ void main() {
       'ExcluiCarrinhoOutroUsuario': supervisor ? 'S' : 'N',
     });
     return CancelCartUseCase(
+      generation: () => generation,
       guardItems: blocked
           ? <T>(company, document, edit) async => throw DataFailure(code: 'CART_PENDING', message: 'Pendente')
           : null,
@@ -224,6 +226,14 @@ void main() {
     ]);
     guard = _Guard();
     cancel = build();
+  });
+
+  test('reconexão invalida o cancelamento preparado e consome a confirmação', () async {
+    final request = (await cancel.prepare(_cart)).getOrThrow();
+    generation++;
+    expect((await cancel(request)).isError(), isTrue);
+    expect((await cancel(request)).isError(), isTrue);
+    expect(socket.writes, isEmpty);
   });
 
   test('pendência surgida após confirmação impede exclusão individual de QE', () async {

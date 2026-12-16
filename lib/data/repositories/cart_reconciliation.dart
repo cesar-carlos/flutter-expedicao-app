@@ -6,7 +6,7 @@ typedef CartReconciliation = Future<bool> Function(int company, int document, in
 
 /// A confirmação do carrinho e a validação do documento são independentes.
 Future<void> reconcileCartMutation({
-  required Future<void> Function() send,
+  required Future<void> Function(String? session, void Function()? beforeEmit) send,
   required Future<bool> Function() verify,
   required String confirmedMessage,
   required String pendingCode,
@@ -17,7 +17,7 @@ Future<void> reconcileCartMutation({
   Future<bool> valid() async => store == null ? await verify() : verified;
   try {
     if (store == null) {
-      await send();
+      await send(null, null);
     } else {
       await store.run(snapshot, send, (result) {
         verified = result;
@@ -41,6 +41,14 @@ Future<void> reconcileCartMutation({
 }
 
 Map<String, dynamic> cartScanSnapshot(Map<String, dynamic> row) => {
-  for (final field in const ['Item', 'Situacao', 'CodProduto', 'CodUnidadeMedida', 'Quantidade', 'CodSeparador'])
+  for (final field in const [
+    'Item',
+    'Situacao',
+    'CodProduto',
+    'CodUnidadeMedida',
+    'Quantidade',
+    'CodSeparador',
+    'SessionId',
+  ])
     field: row[field],
 };

@@ -11,7 +11,6 @@ import 'package:data7_expedicao/domain/models/situation/expedition_item_situatio
 import 'package:data7_expedicao/domain/models/situation/expedition_situation_model.dart';
 import 'package:data7_expedicao/domain/models/situation/situation_model.dart';
 import 'package:data7_expedicao/domain/models/stock_shortage.dart';
-import 'package:data7_expedicao/domain/models/stock_shortage_quantity.dart';
 import 'package:data7_expedicao/domain/models/user_system_models.dart';
 import 'package:data7_expedicao/domain/repositories/basic_consultation_repository.dart';
 import 'package:data7_expedicao/domain/repositories/basic_repository.dart';
@@ -24,6 +23,7 @@ import 'package:data7_expedicao/domain/services/stock_shortage_pending_guard.dar
 typedef CartStage = ExpeditionCartRouteInternshipConsultationModel;
 
 class CancelCartUseCase {
+  final int Function()? generation;
   final BasicConsultationRepository<CartStage> stages;
   final BasicRepository<SeparationItemModel> scans;
   final BasicRepository<SeparateItemModel> lines;
@@ -34,9 +34,10 @@ class CancelCartUseCase {
   final ICartCancellationRepository repository;
   final StockShortagePendingGuard guard;
   final bool shortageEnabled;
-  final _pending = Expando<bool>();
+  final _pending = Expando<int>();
 
   CancelCartUseCase({
+    this.generation,
     required this.stages,
     required this.scans,
     required this.lines,
@@ -95,6 +96,7 @@ class CancelCartUseCase {
             cart.situacao != ExpeditionSituation.separando) {
           throw const StockShortageFailure('Selecione um estágio de separação aberto.');
         }
+        final initial = generation?.call() ?? 0;
         final user = await _operator(cart);
         await checkPending?.call(cart.codEmpresa, cart.codOrigem);
         final stage = selected != null
@@ -155,7 +157,7 @@ class CancelCartUseCase {
                 selected.codProduto != marks.single.codProduto ||
                 selected.codUnidadeMedida != marks.single.codUnidadeMedida ||
                 selected.codSeparador != marks.single.codSeparador ||
-                selected.quantidade != marks.single.quantidade)) {
+                selected.exactQuantity != marks.single.exactQuantity)) {
           throw const StockShortageFailure('A falta selecionada mudou. Confira o item novamente.');
         }
         final verified = <VerifiedShortage>[];
@@ -190,8 +192,8 @@ class CancelCartUseCase {
                       row.item == '00000' ||
                       row.codProduto <= 0 ||
                       row.codSeparador <= 0 ||
-                      !row.quantidade.isFinite ||
-                      row.quantidade <= 0,
+                      row.codUnidadeMedida.trim().isEmpty ||
+                      !row.exactQuantity.isPositive,
                 ))) {
           throw const StockShortageFailure('Itens inconsistentes. Confira o carrinho antes de cancelar.');
         }
@@ -202,7 +204,7 @@ class CancelCartUseCase {
           individual: selected != null,
           physicalScans: physical,
         );
-        _pending[request] = true;
+        _pending[request] = initial;
         return request;
       });
 
@@ -243,7 +245,7 @@ class CancelCartUseCase {
         context.product != mark.codProduto ||
         context.unit != mark.codUnidadeMedida ||
         !context.shortage.isPositive ||
-        context.shortage != StockShortageQuantity.parse(mark.quantidade.toStringAsFixed(4)) ||
+        context.shortage != mark.exactQuantity ||
         fields['ItemMarca'] != mark.item ||
         fields['CodCarrinho'] != stage.codCarrinho ||
         fields['CodCarrinhoPercurso'] != stage.codCarrinhoPercurso ||
@@ -254,10 +256,11 @@ class CancelCartUseCase {
   }
 
   Future<Result<Unit>> call(CartCancellation request) => safeCall(() async {
-    if (_pending[request] != true) throw const StockShortageFailure('Confirme novamente o cancelamento.');
+    final initial = _pending[request];
+    if (initial == null) throw const StockShortageFailure('Confirme novamente o cancelamento.');
     _pending[request] = null;
-    if ((await _operator(request.stage)).codUsuario != request.operatorId) {
-      throw const StockShortageFailure('Operador alterado. Confirme novamente.');
+    if ((await _operator(request.stage)).codUsuario != request.operatorId || initial != (generation?.call() ?? 0)) {
+      throw const StockShortageFailure('Operador ou conexão alterada. Confirme novamente.');
     }
     if (request.individual) {
       await editCartItems(

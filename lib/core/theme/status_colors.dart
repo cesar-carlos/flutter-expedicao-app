@@ -87,6 +87,7 @@ extension ExpeditionItemSituationColors on ExpeditionItemSituation {
 
 extension ExpeditionCartSituationColors on ExpeditionCartSituation {
   Color get color => switch (this) {
+    ExpeditionCartSituation.cancelada => AppColors.error,
     ExpeditionCartSituation.liberado => AppColors.info,
     ExpeditionCartSituation.separadoParcial ||
     ExpeditionCartSituation.pendenciaEstoque ||

@@ -1,7 +1,7 @@
+import 'package:data7_expedicao/domain/models/stock_shortage_quantity.dart';
 import 'package:data7_expedicao/domain/services/cart_registration.dart';
 import 'package:data7_expedicao/domain/models/cart_reconciliation_failure.dart';
 import 'package:data7_expedicao/domain/services/cart_stage_history.dart';
-import 'package:data7_expedicao/domain/models/stock_shortage_quantity.dart';
 import 'package:data7_expedicao/domain/repositories/i_cart_save_repository.dart';
 import 'package:data7_expedicao/domain/services/stock_shortage_pending_guard.dart';
 import 'package:data7_expedicao/core/results/index.dart';
@@ -23,6 +23,7 @@ import 'package:data7_expedicao/domain/models/pagination/query_builder.dart';
 import 'package:data7_expedicao/domain/repositories/basic_repository.dart';
 
 class SaveSeparationCartUseCase {
+  final int Function()? generation;
   final CheckPendingCart? checkPending;
   final ICartSaveRepository repository;
   final _saving = <(int, int, String)>{};
@@ -35,6 +36,7 @@ class SaveSeparationCartUseCase {
   final IUserSessionService _userSessionService;
 
   SaveSeparationCartUseCase({
+    this.generation,
     this.checkPending,
     required this.repository,
     this.shortageGuard,
@@ -77,6 +79,7 @@ class SaveSeparationCartUseCase {
         tag: 'SaveSeparationCartUseCase',
       );
 
+      final initial = generation?.call();
       final appUser = await _userSessionService.loadUserSession();
       if (appUser?.userSystemModel == null) {
         AppLogger.warning('Usuário não autenticado ao salvar carrinho', tag: 'SaveSeparationCartUseCase');
@@ -190,8 +193,9 @@ class SaveSeparationCartUseCase {
             row.item == '00000' ||
             row.codProduto <= 0 ||
             !const {'SP', 'FN', 'QE'}.contains(row.situacao.code) ||
-            !row.quantidade.isFinite ||
-            row.quantidade <= 0) {
+            row.codSeparador <= 0 ||
+            row.codUnidadeMedida.trim().isEmpty ||
+            !row.exactQuantity.isPositive) {
           return Failure(SaveSeparationCartFailure(message: 'Dados divergentes. Recarregue os itens antes de salvar.'));
         }
       }
@@ -205,6 +209,11 @@ class SaveSeparationCartUseCase {
         return Failure(SaveSeparationCartFailure(message: 'Operador alterado. Confirme novamente.'));
       }
       await shortageGuard?.ensureResolved(params.codEmpresa, params.codSepararEstoque);
+      if (initial != generation?.call()) {
+        return Failure(
+          SaveSeparationCartFailure(message: 'Sessão alterada. Recarregue o carrinho e confirme novamente.'),
+        );
+      }
       try {
         await repository.save(cartRouteInternship, user.codUsuario, active);
       } catch (error, stack) {
@@ -387,7 +396,10 @@ class SaveSeparationCartUseCase {
                 current.codCarrinhoPercurso == p.codCarrinhoPercurso &&
                 current.itemCarrinhoPercurso == p.itemCarrinhoPercurso &&
                 current.codProduto == row.codProduto &&
-                current.quantidade == row.quantidade &&
+                current.exactQuantity == row.exactQuantity &&
+                current.codSeparador == row.codSeparador &&
+                current.sessionId == row.sessionId &&
+                current.codUnidadeMedida == row.codUnidadeMedida &&
                 current.situacao ==
                     (row.situacao == ExpeditionItemSituation.quebraEstoque
                         ? ExpeditionItemSituation.quebraEstoque
@@ -470,7 +482,7 @@ class SaveSeparationCartUseCase {
 
       for (final item in validSeparationItems) {
         final codProduto = item.codProduto;
-        final quantidade = StockShortageQuantity.parse(item.quantidade.toString()).scaledValue;
+        final quantidade = item.exactQuantity.scaledValue;
 
         quantidadesSeparadasPorProduto[codProduto] =
             (quantidadesSeparadasPorProduto[codProduto] ?? BigInt.zero) + quantidade;
@@ -480,21 +492,20 @@ class SaveSeparationCartUseCase {
 
       for (final separateItem in separateItems) {
         final codProduto = separateItem.codProduto;
-        final quantidadeSolicitada = separateItem.quantidade;
+        final quantidadeSolicitada = separateItem.exactQuantity;
         final physical = quantidadesSeparadasPorProduto[codProduto] ?? BigInt.zero;
 
-        if (physical > StockShortageQuantity.parse(quantidadeSolicitada.toString()).scaledValue) {
-          final quantidadeSeparada = physical.toDouble() / 10000;
+        if (physical > quantidadeSolicitada.scaledValue) {
           AppLogger.warning(
-            'Quantidade separada excede solicitada para produto ${separateItem.nomeProduto} (Cod: $codProduto) - Solicitado: $quantidadeSolicitada, Separado: $quantidadeSeparada',
+            'Quantidade separada excede solicitada para produto ${separateItem.nomeProduto} (Cod: $codProduto) - Solicitado: ${quantidadeSolicitada.wireValue}, Separado: ${StockShortageQuantity.formatScaled(physical)}',
             tag: 'SaveSeparationCartUseCase',
           );
 
           return SaveSeparationCartFailure.excessSeparatedQuantity(
             produtoNome: separateItem.nomeProduto,
             codProduto: codProduto,
-            quantidadeSolicitada: quantidadeSolicitada,
-            quantidadeSeparada: quantidadeSeparada,
+            quantidadeSolicitada: quantidadeSolicitada.scaledValue,
+            quantidadeSeparada: physical,
           );
         }
       }

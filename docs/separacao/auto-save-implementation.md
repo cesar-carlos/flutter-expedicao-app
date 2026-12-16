@@ -69,12 +69,18 @@ Consulte o [contrato de finalização](../socket.md#f12-do-documento-de-separaç
 para conferir os estados aceitos na reconexão.
 
 Antes do envio, o coletor persiste a pendência local por operador e servidor.
+Se a sessão mudar antes da emissão, o coletor interrompe a operação, remove
+a pendência sem envio e solicita nova confirmação. Se a emissão já começou,
+o coletor mantém a proteção até esclarecer o resultado.
 Após reiniciar ou reconectar, exige recibo V26 para o fechamento automático
 e relê as separações ativas mesmo sem aviso. Se a resposta se perder,
 o coletor consulta o histórico, o cadastro, o progresso e os itens sem
 reenviar a operação. Para reconhecer o
 salvamento, verifica o estágio original, o autor e a finalização, compara
-os itens e verifica a cronologia de uma eventual reutilização. O cadastro
+os itens e verifica a cronologia de uma eventual reutilização. O coletor
+ignora percursos cancelados ao localizar o percurso da separação ativa.
+Mesmo após sucesso, uma diferença de 0,0001 na quantidade de uma leitura
+impede a baixa da pendência. O cadastro
 deve corresponder ao uso atual. A recuperação só admite um novo uso
 iniciado depois do encerramento original. Se o resultado
 continuar incerto, reabra o carrinho pela lista e confira os dados.

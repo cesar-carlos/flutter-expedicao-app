@@ -205,6 +205,30 @@ void main() {
         expect(line.writes, 0);
       });
     }
+    for (final changedSession in [false, true]) {
+      test('bloqueia bipagem com operador divergente ou troca durante edição (troca=$changedSession)', () async {
+        final scans = _TrackingSeparationRepo();
+        var generation = 1;
+        final session = FakeUserSessionService.defaultLoggedInAppUser();
+        final other = UserSystemModel.fromJson({...user().toMap(), 'CodUsuario': 42});
+        final useCase = AddItemSeparationUseCase(
+          generation: () => generation,
+          guardItems: <T>(company, document, edit) async {
+            if (changedSession) generation++;
+            return edit();
+          },
+          separateItemRepository: ServerBalanceRepository([separateAvailable()], 8),
+          separationItemRepository: scans,
+          userSessionService: FakeUserSessionService(
+            session: changedSession ? session : session.copyWith(userSystemModel: other),
+          ),
+        );
+        final result = await useCase(baseParams(), userSystem: user());
+        expect(result.exceptionOrNull(), isA<AuthFailure>());
+        expect(scans._rows, isEmpty);
+      });
+    }
+
     test('pendência de carrinho impede bipagem', () async {
       final scans = _TrackingSeparationRepo();
       final line = ServerBalanceRepository([separateAvailable()], 8);

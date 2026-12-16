@@ -61,7 +61,7 @@ void registerSocketModule(GetIt locator) {
           throw StateError('Sessão indisponível para validar o carrinho.');
         }
         final generation = locator<DocumentFinalizationEvents>().generation;
-        return (server: SocketConfig.socketUrl, user: user, session: '$generation/$session');
+        return (server: SocketConfig.socketUrl, user: user, session: session, generation: generation);
       },
       PendingCartReview(
         locator<DocumentFinalizationEvents>(),
@@ -71,6 +71,7 @@ void registerSocketModule(GetIt locator) {
         locator<BasicConsultationRepository<SeparateProgressConsultationModel>>(),
         locator<BasicRepository<ExpeditionCancellationModel>>(),
       ).check,
+      generation: () => locator<DocumentFinalizationEvents>().generation,
     ),
   );
   locator.registerLazySingleton(

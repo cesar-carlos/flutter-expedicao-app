@@ -12,6 +12,8 @@ import 'package:data7_expedicao/domain/repositories/basic_repository.dart';
 /// Preserva os timeouts originais (`shortNetworkTimeout` no select,
 /// `networkTimeout` nas mutations) para manter comportamento existente.
 class SeparationItemRepositoryImpl implements BasicRepository<SeparationItemModel> {
+  SeparationItemRepositoryImpl({this.generation});
+  final int Function()? generation;
   static const String _selectEvent = 'separacao.item.select';
   static const String _insertEvent = 'separacao.item.insert';
   static const String _deleteEvent = 'separacao.item.delete';
@@ -29,8 +31,13 @@ class SeparationItemRepositoryImpl implements BasicRepository<SeparationItemMode
   @override
   Future<List<SeparationItemModel>> insert(SeparationItemModel entity) {
     _requireScan(entity);
+    final initial = generation?.call();
     return SocketRequestHelper.mutation<SeparationItemModel>(
       baseEvent: _insertEvent,
+      beforeEmit: () {
+        if (initial != generation?.call()) throw DataError(message: 'Sessão alterada durante a bipagem.');
+      },
+      expectedSession: entity.sessionId,
       entityJson: entity.toJson(),
       fromJson: SeparationItemModel.fromJson,
       timeout: UIConstants.networkTimeout,

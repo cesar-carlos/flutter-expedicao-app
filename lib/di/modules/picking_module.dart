@@ -1,4 +1,5 @@
 import 'package:data7_expedicao/data/datasources/pending_cart_store.dart';
+import 'package:data7_expedicao/data/services/document_finalization_events.dart';
 import 'package:data7_expedicao/domain/services/stock_shortage_pending_guard.dart';
 import 'package:uuid/uuid.dart';
 import 'package:data7_expedicao/core/network/socket_config.dart';
@@ -74,6 +75,7 @@ void registerPickingModule(GetIt locator) {
 
   locator.registerLazySingleton<AddItemSeparationUseCase>(
     () => AddItemSeparationUseCase(
+      generation: () => locator<DocumentFinalizationEvents>().generation,
       guardItems: locator<PendingCartStore>().editItems,
       shortageGuard: locator<StockShortagePendingGuard>(),
       separateItemRepository: locator<BasicRepository<SeparateItemModel>>(),

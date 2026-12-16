@@ -1,4 +1,5 @@
 import 'package:data7_expedicao/core/utils/app_helper.dart';
+import 'package:data7_expedicao/domain/models/stock_shortage_quantity.dart';
 import 'package:data7_expedicao/core/utils/json_parse_helpers.dart';
 import 'package:data7_expedicao/domain/models/situation/expedition_item_situation_model.dart';
 import 'package:data7_expedicao/core/results/index.dart';
@@ -38,6 +39,9 @@ class SeparationItemConsultationModel {
   final DateTime dataSeparacao;
   final String horaSeparacao;
   final double quantidade;
+  // O double atende à UI. A foto e a reconciliação usam o texto original.
+  final String? quantityText;
+  late final StockShortageQuantity exactQuantity = StockShortageQuantity.parse(quantityText ?? quantidade.toString());
 
   SeparationItemConsultationModel({
     required this.codEmpresa,
@@ -74,6 +78,7 @@ class SeparationItemConsultationModel {
     required this.dataSeparacao,
     required this.horaSeparacao,
     required this.quantidade,
+    this.quantityText,
   });
 
   SeparationItemConsultationModel copyWith({
@@ -147,6 +152,7 @@ class SeparationItemConsultationModel {
       dataSeparacao: dataSeparacao ?? this.dataSeparacao,
       horaSeparacao: horaSeparacao ?? this.horaSeparacao,
       quantidade: quantidade ?? this.quantidade,
+      quantityText: quantidade == null ? quantityText : null,
     );
   }
 
@@ -156,7 +162,8 @@ class SeparationItemConsultationModel {
       codSepararEstoque: JsonParse.parseIntOr(json['CodSepararEstoque'], 0),
       item: JsonParse.parseStringOr(json['Item'], ''),
       sessionId: JsonParse.parseStringOr(json['SessionId'], ''),
-      situacao: ExpeditionItemSituation.fromCode(JsonParse.parseStringOr(json['Situacao'], '')) ??
+      situacao:
+          ExpeditionItemSituation.fromCode(JsonParse.parseStringOr(json['Situacao'], '')) ??
           ExpeditionItemSituation.pendente,
       codCarrinho: JsonParse.parseIntOr(json['CodCarrinho'], 0),
       nomeCarrinho: JsonParse.parseStringOr(json['NomeCarrinho'], ''),
@@ -187,6 +194,7 @@ class SeparationItemConsultationModel {
       dataSeparacao: AppHelper.tryStringToDate(json['DataSeparacao']),
       horaSeparacao: JsonParse.parseStringOr(json['HoraSeparacao'], '00:00:00'),
       quantidade: AppHelper.stringToDouble(json['Quantidade']),
+      quantityText: json['Quantidade']?.toString(),
     );
   }
 
@@ -231,7 +239,7 @@ class SeparationItemConsultationModel {
       'NomeSeparador': nomeSeparador,
       'DataSeparacao': dataSeparacao.toIso8601String(),
       'HoraSeparacao': horaSeparacao,
-      'Quantidade': quantidade.toStringAsFixed(4),
+      'Quantidade': exactQuantity.wireValue,
     };
   }
 

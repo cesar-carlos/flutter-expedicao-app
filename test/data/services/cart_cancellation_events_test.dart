@@ -1,3 +1,4 @@
+import 'package:data7_expedicao/domain/models/situation/expedition_situation_model.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'package:data7_expedicao/data/services/user_session_service.dart';
 import '../../support/fake_user_session_service.dart';
@@ -53,11 +54,12 @@ class _Table<T> extends Fake implements BasicRepository<T> {
 
 class _Routes extends Fake implements BasicRepository<ExpeditionCartRouteModel> {
   late ExpeditionCartRouteModel row;
+  final history = <ExpeditionCartRouteModel>[];
   QueryBuilder? query;
   @override
   Future<List<ExpeditionCartRouteModel>> select(QueryBuilder queryBuilder) async {
     query = queryBuilder;
-    return [row];
+    return [row, if (queryBuilder.shouldFetchAllPages) ...history];
   }
 }
 
@@ -84,16 +86,20 @@ class _Events extends Fake implements EventService {
   }
 }
 
-class _Query<T> implements BasicConsultationRepository<T> {
+class _Query<T extends Object> implements BasicConsultationRepository<T> {
   T row;
   QueryBuilder? lastQuery;
   int reads = 0;
   _Query(this.row);
   final extra = <T>[];
+  final byDocument = <int, T>{};
   @override
   Future<List<T>> selectConsultation(QueryBuilder queryBuilder) async {
     reads++;
     lastQuery = queryBuilder;
+    for (final p in queryBuilder.params) {
+      if (p.key == 'CodSepararEstoque' && byDocument.containsKey(p.value)) return [byDocument[p.value]!];
+    }
     return [row, ...extra];
   }
 }
@@ -601,6 +607,12 @@ void main() {
           );
         }
         expect(await verify(), isTrue);
+        final originalStage = stages.row;
+        for (final badTime in ['25:00:00', '11:59:59', 'invalida']) {
+          stages.row = originalStage.copyWith(horaFinalizacao: badTime);
+          expect(await verify(), isFalse, reason: 'encerramento inválido sem reutilização $badTime');
+        }
+        stages.row = originalStage;
         final next = ExpeditionCartRouteInternshipConsultationModel.fromJson({
           ...key,
           'CodCarrinhoPercurso': 2,
@@ -616,6 +628,57 @@ void main() {
         expect(await verify(), isFalse, reason: 'cadastro incompatível com o novo uso');
         physical.rows[0] = ExpeditionCartModel.fromJson({...key, 'Situacao': 'EM SEPARACAO'});
         expect(await verify(), isTrue, reason: 'novo uso posterior ao encerramento');
+        final originalScan = scans.rows.single;
+        final exact = {...scan, 'Quantidade': '99999999999999.9999', 'SessionId': 'leitura'};
+        final persisted = {
+          ...pending,
+          'items': [exact],
+        };
+        for (final confirmed in [true, false]) {
+          for (final change in <Map<String, dynamic>>[
+            {},
+            {'Quantidade': '99999999999999.9998'},
+            {'SessionId': 'outra'},
+            {'CodSeparador': 9},
+            {'CodUnidadeMedida': 'CX'},
+            {'CodProduto': 55},
+            {'Item': '00003'},
+          ]) {
+            scans.rows[0] = SeparationItemModel.fromJson({...exact, 'Situacao': cancel ? 'CA' : 'FN', ...change});
+            expect(
+              await review.check(persisted, confirmed: confirmed),
+              change.isEmpty,
+              reason: 'confirmado=$confirmed $change',
+            );
+          }
+        }
+        scans.rows[0] = originalScan;
+        stages.extra[0] = next.copyWith(
+          situacao: ExpeditionSituation.separado,
+          dataFinalizacao: next.dataInicio,
+          horaFinalizacao: '14:00:00',
+          codUsuarioFinalizacao: 25,
+        );
+        physical.rows[0] = ExpeditionCartModel.fromJson({...key, 'Situacao': 'SEPARADO'});
+        expect(await verify(), isFalse, reason: 'progresso de outro documento');
+        for (final origin in ['OB', 'CP']) {
+          for (final status in ['SEPARANDO', 'SEPARADO', 'SEPARADO PARCIAL', 'PENDENCIA ESTOQUE']) {
+            progress.byDocument[19] = SeparateProgressConsultationModel.fromJson({
+              ...key,
+              'CodSepararEstoque': 19,
+              'Origem': origin,
+              'CodOrigem': 45,
+              'Situacao': status,
+              'ProcessoSeparacao': status == 'SEPARADO' ? 'N' : 'S',
+            });
+            final released = origin == 'CP' && status.startsWith('SEPARADO');
+            for (final registration in ['LIBERADO', 'SEPARADO']) {
+              physical.rows[0] = ExpeditionCartModel.fromJson({...key, 'Situacao': registration});
+              expect(await verify(), released == (registration == 'LIBERADO'), reason: '$origin $status $registration');
+            }
+          }
+        }
+        physical.rows[0] = ExpeditionCartModel.fromJson({...key, 'Situacao': 'EM SEPARACAO'});
         for (final time in ['12:30:00', '13:00:00', '25:00:00']) {
           stages.extra[0] = next.copyWith(horaInicio: time);
           expect(await verify(), isFalse, reason: 'uso inválido ou simultâneo $time');
@@ -646,6 +709,19 @@ void main() {
         expect(savedRegistration(ExpeditionCartSituation.separado, state), isFalse);
       });
     }
+    for (final other in ['CANCELADA', 'SEPARADO', 'DESCONHECIDA']) {
+      test('reconexão com segundo percurso $other exige um único não cancelado', () async {
+        routes.history.add(
+          ExpeditionCartRouteModel.fromJson({...context, 'CodCarrinhoPercurso': 90, 'Situacao': other}),
+        );
+        service.finalizations!.active.watch(service, () => [documents.row]);
+        socket.connectState(false);
+        socket.connectState(true);
+        await Future<void>.delayed(Duration.zero);
+        expect(list, hasLength(other == 'CANCELADA' ? 1 : 0));
+      });
+    }
+
     test('reconecta documento ativo sem aviso fora dos 16 recentes e exige V26', () async {
       final monitor = service.finalizations!;
       final open = SeparateConsultationModel.fromJson({...documents.row.toJson(), 'Situacao': 'SEPARANDO'});

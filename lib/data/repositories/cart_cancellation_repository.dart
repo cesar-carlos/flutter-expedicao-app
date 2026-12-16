@@ -36,7 +36,7 @@ class CartCancellationRepository implements ICartCancellationRepository {
       confirmedMessage: 'Carrinho cancelado.',
       pendingCode: 'CANCEL_UNCONFIRMED',
       verify: () => afterCart(stage.codEmpresa, stage.codOrigem, stage.codCarrinhoPercurso),
-      send: () async {
+      send: (session, beforeEmit) async {
         await _send(
           'separacao.carrinho.cancelar',
           {
@@ -48,6 +48,8 @@ class CartCancellationRepository implements ICartCancellationRepository {
             ],
           },
           {...key, 'Situacao': 'CANCELADA'},
+          session: session,
+          beforeEmit: beforeEmit,
         );
       },
     );
@@ -74,9 +76,17 @@ class CartCancellationRepository implements ICartCancellationRepository {
     );
   }
 
-  Future<void> _send(String event, Map<String, dynamic> payload, Map<String, dynamic> expected) async {
+  Future<void> _send(
+    String event,
+    Map<String, dynamic> payload,
+    Map<String, dynamic> expected, {
+    String? session,
+    void Function()? beforeEmit,
+  }) async {
     final rows = await SocketRequestHelper.mutation<Map<String, dynamic>>(
       baseEvent: event,
+      expectedSession: session,
+      beforeEmit: beforeEmit,
       singleElementList: true,
       entityJson: payload,
       fromJson: (row) => row,

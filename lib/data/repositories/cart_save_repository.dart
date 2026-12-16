@@ -4,7 +4,6 @@ import 'package:data7_expedicao/core/results/index.dart';
 import 'package:data7_expedicao/data/repositories/cart_reconciliation.dart';
 import 'package:data7_expedicao/domain/models/expedition_cart_route_internship_model.dart';
 import 'package:data7_expedicao/domain/models/separation_item_consultation_model.dart';
-import 'package:data7_expedicao/domain/models/stock_shortage_quantity.dart';
 import 'package:data7_expedicao/domain/repositories/i_cart_save_repository.dart';
 
 class CartSaveRepository implements ICartSaveRepository {
@@ -39,9 +38,11 @@ class CartSaveRepository implements ICartSaveRepository {
       confirmedMessage: 'Carrinho salvo.',
       pendingCode: 'SAVE_UNCONFIRMED',
       verify: () => afterCart(stage.codEmpresa, stage.codOrigem, stage.codCarrinhoPercurso),
-      send: () async {
+      send: (session, beforeEmit) async {
         final rows = await SocketRequestHelper.mutation<Map<String, dynamic>>(
           baseEvent: 'separacao.carrinho.salvar',
+          expectedSession: session,
+          beforeEmit: beforeEmit,
           singleElementList: true,
           entityJson: {
             ...key,
@@ -52,7 +53,7 @@ class CartSaveRepository implements ICartSaveRepository {
                   'Item': row.item,
                   'CodProduto': row.codProduto,
                   'Situacao': row.situacao.code,
-                  'Quantidade': StockShortageQuantity.parse(row.quantidade.toString()).wireValue,
+                  'Quantidade': row.exactQuantity.wireValue,
                 },
             ],
           },

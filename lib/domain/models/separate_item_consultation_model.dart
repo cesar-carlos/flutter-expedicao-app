@@ -1,5 +1,6 @@
 import 'package:data7_expedicao/domain/models/stock_shortage_coverage.dart';
 import 'package:data7_expedicao/core/utils/app_helper.dart';
+import 'package:data7_expedicao/domain/models/stock_shortage_quantity.dart';
 import 'package:data7_expedicao/core/utils/app_logger.dart';
 import 'package:data7_expedicao/core/utils/json_parse_helpers.dart';
 import 'package:data7_expedicao/domain/models/expedition_origem_model.dart';
@@ -40,6 +41,9 @@ class SeparateItemConsultationModel {
   final int codLocalArmazenagem;
   final String nomeLocaArmazenagem;
   final double quantidade;
+  // O double atende à UI. A foto e a reconciliação usam o texto original.
+  final String? quantityText;
+  late final StockShortageQuantity exactQuantity = StockShortageQuantity.parse(quantityText ?? quantidade.toString());
   final double quantidadeInterna;
   final double quantidadeExterna;
   final double quantidadeSeparacao;
@@ -48,7 +52,7 @@ class SeparateItemConsultationModel {
 
   /// Cobertura da linha com as leituras atuais, inclusive as pendentes de envio.
   StockShortageCoverage pickingCoverage(int pickedQuantity) => StockShortageCoverage.fromValues(
-    shortageCoverage?.demand.wireValue ?? quantidade.toStringAsFixed(4),
+    shortageCoverage?.demand.wireValue ?? exactQuantity.wireValue,
     pickedQuantity,
     shortageCoverage?.shortage.wireValue ?? (quantidadeFaltaEstoque ?? 0).toStringAsFixed(4),
   );
@@ -89,6 +93,7 @@ class SeparateItemConsultationModel {
     required this.codLocalArmazenagem,
     required this.nomeLocaArmazenagem,
     required this.quantidade,
+    this.quantityText,
     required this.quantidadeInterna,
     required this.quantidadeExterna,
     required this.quantidadeSeparacao,
@@ -165,6 +170,7 @@ class SeparateItemConsultationModel {
       codLocalArmazenagem: codLocalArmazenagem ?? this.codLocalArmazenagem,
       nomeLocaArmazenagem: nomeLocaArmazenagem ?? this.nomeLocaArmazenagem,
       quantidade: quantidade ?? this.quantidade,
+      quantityText: quantidade == null ? quantityText : null,
       quantidadeInterna: quantidadeInterna ?? this.quantidadeInterna,
       quantidadeExterna: quantidadeExterna ?? this.quantidadeExterna,
       quantidadeSeparacao: quantidadeSeparacao ?? this.quantidadeSeparacao,
@@ -251,6 +257,7 @@ class SeparateItemConsultationModel {
       codLocalArmazenagem: JsonParse.parseIntOr(json['CodLocalArmazenagem'], 0),
       nomeLocaArmazenagem: JsonParse.parseStringOr(json['NomeLocaArmazenagem'], ''),
       quantidade: AppHelper.stringToDouble(json['Quantidade']),
+      quantityText: json['Quantidade']?.toString(),
       quantidadeInterna: AppHelper.stringToDouble(json['QuantidadeInterna']),
       quantidadeExterna: AppHelper.stringToDouble(json['QuantidadeExterna']),
       quantidadeSeparacao: AppHelper.stringToDouble(json['QuantidadeSeparacao']),
@@ -295,11 +302,12 @@ class SeparateItemConsultationModel {
       'EnderecoDescricao': enderecoDescricao,
       'CodLocalArmazenagem': codLocalArmazenagem,
       'NomeLocaArmazenagem': nomeLocaArmazenagem,
-      'Quantidade': quantidade.toStringAsFixed(4),
+      'Quantidade': exactQuantity.wireValue,
       'QuantidadeInterna': quantidadeInterna.toStringAsFixed(4),
       'QuantidadeExterna': quantidadeExterna.toStringAsFixed(4),
-      if (quantidadeFaltaEstoque != null) 'QuantidadeFaltaEstoque': quantidadeFaltaEstoque!.toStringAsFixed(4),
-      'QuantidadeSeparacao': quantidadeSeparacao.toStringAsFixed(4),
+      if (quantidadeFaltaEstoque != null)
+        'QuantidadeFaltaEstoque': shortageCoverage?.shortage.wireValue ?? quantidadeFaltaEstoque!.toStringAsFixed(4),
+      'QuantidadeSeparacao': shortageCoverage?.physical.wireValue ?? quantidadeSeparacao.toStringAsFixed(4),
       'UnidadeMedidas': unidadeMedidas.map((unidade) => unidade.toJson()).toList(),
     };
   }

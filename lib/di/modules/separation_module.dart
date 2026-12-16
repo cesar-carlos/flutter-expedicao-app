@@ -124,7 +124,9 @@ void registerSeparationModule(GetIt locator) {
 
   locator.registerLazySingleton<BasicRepository<SeparateItemModel>>(() => SeparateItemRepositoryImpl());
 
-  locator.registerLazySingleton<BasicRepository<SeparationItemModel>>(() => SeparationItemRepositoryImpl());
+  locator.registerLazySingleton<BasicRepository<SeparationItemModel>>(
+    () => SeparationItemRepositoryImpl(generation: () => locator<DocumentFinalizationEvents>().generation),
+  );
 
   locator.registerLazySingleton<BasicConsultationRepository<SeparateItemConsultationModel>>(
     () => SeparateItemConsultationRepositoryImpl(),
@@ -186,6 +188,7 @@ void registerSeparationModule(GetIt locator) {
   );
   locator.registerLazySingleton<SaveSeparationCartUseCase>(
     () => SaveSeparationCartUseCase(
+      generation: () => locator<DocumentFinalizationEvents>().generation,
       shortageGuard: locator<StockShortagePendingGuard>(),
       cartRouteInternshipRepository: locator<BasicRepository<ExpeditionCartRouteInternshipModel>>(),
       separationItemConsultationRepository: locator<BasicConsultationRepository<SeparationItemConsultationModel>>(),

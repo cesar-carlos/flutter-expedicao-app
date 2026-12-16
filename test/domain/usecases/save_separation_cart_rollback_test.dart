@@ -94,6 +94,30 @@ void main() {
       );
     });
   }
+  test('preserva quatro casas na consulta, cópia e emissão do F12', () async {
+    final socket = _Socket({
+      'Mutation': [
+        {
+          'CodEmpresa': 1,
+          'CodSepararEstoque': 100,
+          'CodCarrinho': 300,
+          'CodCarrinhoPercurso': 200,
+          'ItemCarrinhoPercurso': '00001',
+          'Situacao': 'SEPARADO',
+        },
+      ],
+    });
+    const amount = '99999999999999.9999';
+    final item = SeparationItemConsultationModel.fromJson({
+      ..._buildSeparationItemConsultation().toJson(),
+      'Quantidade': amount,
+    }).copyWith();
+    expect(item.toJson()['Quantidade'], amount);
+    expect(item.copyWith(quantidade: 1).toJson()['Quantidade'], '1.0000');
+    await CartSaveRepository(socket: socket, afterCart: (_, _, _) async => true).save(_buildCartRoute(), 7, [item]);
+    expect(socket.sent!['Mutation'][0]['Itens'][0]['Quantidade'], amount);
+  });
+
   for (final valid in [true, false]) {
     test('should validate transactional save receipt when valid=$valid', () async {
       final socket = _Socket({
@@ -174,8 +198,10 @@ void main() {
       };
       items = [_buildSeparationItemConsultation()];
     });
+    var generation = 1;
     SaveSeparationCartUseCase build({BasicConsultationRepository<SeparateItemConsultationModel>? demand}) =>
         SaveSeparationCartUseCase(
+          generation: () => generation,
           repository: save,
           cartRouteInternshipRepository: stages,
           separationItemConsultationRepository: _FakeSeparationItemConsultationRepository(items: items),
@@ -184,6 +210,18 @@ void main() {
           cartRepository: carts,
           userSessionService: FakeUserSessionService(),
         );
+    test('reconexão durante a confirmação impede salvar na nova sessão', () async {
+      final result = await build()(
+        params,
+        confirm: (_, _) async {
+          generation++;
+          return true;
+        },
+      );
+      expect(result.isError(), isTrue);
+      expect(save.calls, 0);
+    });
+
     test('should flag an inconsistent stage when a valid receipt arrives', () async {
       save.onSave = null;
       final result = await build()(params, confirm: accept);
@@ -268,6 +306,26 @@ void main() {
       expect(save.sent.single.situacao, ExpeditionItemSituation.quebraEstoque);
       expect(save.calls, 1);
     });
+    for (final excess in [false, true]) {
+      test('valida demanda com diferença de 0,0001 no limite decimal (excesso=$excess)', () async {
+        items[0] = SeparationItemConsultationModel.fromJson({
+          ...items.single.toJson(),
+          'Quantidade': '99999999999999.9999',
+        });
+        final demand = _FakeSeparateItemConsultationRepository(
+          items: [
+            SeparateItemConsultationModel.fromJson({
+              ..._buildSeparateItem().toJson(),
+              'Quantidade': excess ? '99999999999999.9998' : '99999999999999.9999',
+            }),
+          ],
+        );
+        final result = await build(demand: demand)(params, confirm: accept);
+        expect(result.isError(), excess);
+        expect(save.calls, excess ? 0 : 1);
+        if (excess) expect((result.exceptionOrNull() as SaveSeparationCartFailure).details, contains('0.0001'));
+      });
+    }
     test('should send FN and SP without cancelled items or floating point excess', () async {
       items[0] = items.single.copyWith(quantidade: 0.1);
       items.add(items.first.copyWith(item: '00003', quantidade: 0.2, situacao: ExpeditionItemSituation.finalizado));

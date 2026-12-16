@@ -29,6 +29,7 @@ import 'package:data7_expedicao/core/results/index.dart';
 /// - Inserir item na tabela separation_item
 /// - Reler a quantidade de separação calculada pelo servidor
 class AddItemSeparationUseCase {
+  final int Function()? generation;
   final GuardCartItems? guardItems;
   final StockShortagePendingGuard? shortageGuard;
   final BasicRepository<SeparateItemModel> _separateItemRepository;
@@ -38,6 +39,7 @@ class AddItemSeparationUseCase {
   static const _uuid = Uuid();
 
   AddItemSeparationUseCase({
+    this.generation,
     this.guardItems,
     this.shortageGuard,
     required BasicRepository<SeparateItemModel> separateItemRepository,
@@ -69,6 +71,7 @@ class AddItemSeparationUseCase {
       }
 
       // 2. Verificar usuário autenticado (usar fornecido ou carregar)
+      final initial = generation?.call();
       UserSystemModel user = userSystem ?? await _loadUserSystem();
 
       // 3. Buscar item de separação disponível
@@ -98,11 +101,14 @@ class AddItemSeparationUseCase {
         _recordOperationEnd(operationId, started, false);
         return failure(AddItemSeparationFailure.invalidParams('Empresa da sessão divergente.'));
       }
+      if (user.codUsuario != params.codSeparador || initial != generation?.call()) {
+        throw AuthFailure.unauthenticated();
+      }
       final result = await editCartItems(
         guardItems,
         params.codEmpresa,
         params.codSepararEstoque,
-        () => _writeScan(params),
+        () => _writeScan(params, initial),
       );
       final success = result.isSuccess();
       _recordOperationEnd(operationId, started, success);
@@ -138,8 +144,12 @@ class AddItemSeparationUseCase {
     return appUser!.userSystemModel!;
   }
 
-  Future<Result<AddItemSeparationSuccess>> _writeScan(AddItemSeparationParams params) async {
+  Future<Result<AddItemSeparationSuccess>> _writeScan(AddItemSeparationParams params, int? initial) async {
     await shortageGuard?.ensureResolved(params.codEmpresa, params.codSepararEstoque, item: params.itemSepararEstoque);
+    final operator = (await _userSessionService.loadUserSession())?.userSystemModel;
+    if (operator?.codUsuario != params.codSeparador || initial != generation?.call()) {
+      throw AuthFailure.unauthenticated();
+    }
     final scan = _createSeparationItem(params, params.codEmpresa);
     SeparationItemModel? inserted;
     try {
@@ -215,7 +225,7 @@ class AddItemSeparationUseCase {
       row.codUnidadeMedida == expected.codUnidadeMedida &&
       row.sessionId == expected.sessionId &&
       row.situacao == ExpeditionItemSituation.separado &&
-      row.quantidade == expected.quantidade;
+      row.exactQuantity == expected.exactQuantity;
 
   Future<SeparateItemModel?> _findSeparateItem(AddItemSeparationParams params) async {
     final rows = await _separateItemRepository.select(

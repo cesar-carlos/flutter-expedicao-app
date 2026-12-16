@@ -160,23 +160,48 @@ também `EM CONFERENCIA`, `EM ANDAMENTO`, `EM PAUSA`, `CONFERIDO`,
 `EM EMBALAGEM`, `EMBALANDO`, `EMBALADO`, `EM ENTREGA`, `ENTREGUE`
 ou `FINALIZADA` no percurso sem alterar o documento. A recuperação após reconexão
 relê os documentos da lista e do detalhe pelo percurso SE único, mesmo
-quando nenhum aviso chegou. O limite de 16 contextos em memória vale
+quando nenhum aviso chegou. O coletor lê todas as páginas de percursos,
+descarta apenas os de situação `CANCELADA` e exige um único percurso
+restante. Situação desconhecida não equivale a cancelamento.
+O limite de 16 contextos em memória vale
 apenas para avisos recentes.
 
 Antes de enviar o salvamento ou cancelamento SE, o coletor grava no Hive
-uma pendência por servidor, operador, empresa e documento. A restauração
+uma pendência por servidor, operador, empresa e documento. A confirmação
+vale apenas na sessão em que foi preparada. Se a conexão ou o operador
+mudar antes da emissão, o coletor exige nova confirmação e apaga somente
+a pendência que comprovadamente não chegou à emissão. A partir da tentativa
+de emissão, uma resposta incerta exige releitura. A bipagem também verifica
+o operador e a sessão original antes de gravar.
+
+A restauração
 da sessão, o login e cada reconexão iniciam a recuperação mesmo sem telas
 de separação abertas. A troca de operador ou servidor invalida consultas e
 avisos anteriores. Se a conexão mudar durante um envio ou uma releitura,
 o coletor aguarda o término e consulta a pendência na sessão mais recente.
+
+Para salvar e cancelar, a quantidade recebida como texto decimal mantém
+até 14 dígitos inteiros e quatro casas decimais. A soma e a comparação
+usam inteiros escalados por 10.000. O F12 e a foto local usam texto com
+quatro casas. O servidor precisa preservar esse texto desde o SQL, pois
+o coletor não consegue recuperar casas já arredondadas na origem.
 
 A recuperação verifica o histórico, cadastro, leituras de todas as páginas,
 progresso, documento, percurso, recibo e auditoria aplicável. Antes de uma
 nova confirmação, o estágio precisa ser o último uso. Na recuperação de
 um estágio encerrado, aceita reutilização SE ou CO somente se o uso posterior
 começar depois do encerramento original e o cadastro corresponder ao uso
-mais recente. Horários simultâneos, sobrepostos ou inválidos mantêm o
+mais recente. Se o último estágio SE estiver separado, o coletor consulta
+o progresso do documento desse estágio. Exige cadastro LIBERADO em CP
+separada integral ou parcialmente e SEPARADO nos demais casos válidos.
+Mesmo sem reutilização, o encerramento deve ter horário válido e não pode
+anteceder a abertura. Horários simultâneos entre usos, sobrepostos ou inválidos mantêm o
 bloqueio. Os itens e a auditoria continuam vinculados ao estágio original.
+Mesmo após resposta de sucesso, o coletor compara item, produto, unidade,
+quantidade exata, separador, situação esperada e a sessão da leitura
+quando presente na foto. Fotos antigas sem `SessionId` continuam válidas.
+No cancelamento, cada físico deve estar em CA e cada QE deve ter sido
+removida. Divergências mantêm a pendência para nova consulta.
 
 A recuperação não envia mutações. Uma resposta perdida com estágio ainda aberto só libera uma nova
 confirmação manual se o estado permanecer coerente. Uma rejeição definitiva

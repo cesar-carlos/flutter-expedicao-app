@@ -60,7 +60,8 @@ class CartCancellationReview {
               current.codProduto == original.codProduto &&
               current.codUnidadeMedida == original.codUnidadeMedida &&
               current.codSeparador == original.codSeparador &&
-              current.quantidade == original.quantidade &&
+              current.exactQuantity == original.exactQuantity &&
+              current.sessionId == original.sessionId &&
               current.situacao == (open ? original.situacao : ExpeditionItemSituation.cancelado);
         })) {
       throw const StockShortageFailure('Leituras físicas divergentes. Solicite revisão antes de continuar.');

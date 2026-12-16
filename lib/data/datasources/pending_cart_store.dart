@@ -5,12 +5,13 @@ import 'package:hive/hive.dart';
 import 'package:data7_expedicao/core/utils/app_logger.dart';
 import 'package:data7_expedicao/core/results/index.dart';
 
-typedef CartScope = ({String server, int user, String session});
+typedef CartScope = ({String server, int user, String session, int generation});
 typedef PendingCheck = Future<bool> Function(Map<String, dynamic> record, {required bool confirmed});
 
 /// Uma pendência por documento e operador. Nunca guarda uma função de reenvio.
 class PendingCartStore {
-  PendingCartStore(this.scope, this.check);
+  PendingCartStore(this.scope, this.check, {required this.generation});
+  final int Function() generation;
   final Future<CartScope> Function() scope;
   final PendingCheck check;
   final _edits = <String, int>{};
@@ -98,24 +99,43 @@ class PendingCartStore {
     }
   }
 
-  Future<void> run(Map<String, dynamic> row, Future<void> Function() send, void Function(bool valid) finish) async {
+  Future<void> run(
+    Map<String, dynamic> row,
+    Future<void> Function(String session, void Function() beforeEmit) send,
+    void Function(bool valid) finish,
+  ) async {
+    final initial = generation();
     final s = await scope();
+    if (initial != s.generation) throw _blocked();
     final key = '${_prefix(s)}${row['CodEmpresa']}/${row['CodSepararEstoque']}';
     if (s.user != row['CodUsuario'] || _running.containsKey(key) || _edits.containsKey(key)) throw _blocked();
     _running[key] = s;
     try {
       final box = await _box();
       if (box.containsKey(key)) throw _blocked();
-      await box.put(key, jsonEncode(row));
-      await box.flush();
-      if (await scope() != s) throw _blocked();
+      var emitting = false;
       var confirmed = false;
       var rejected = false;
       try {
-        await send();
+        await box.put(key, jsonEncode(row));
+        await box.flush();
+        if (await scope() != s) throw _blocked();
+        await send(s.session, () {
+          if (generation() != initial) throw _blocked();
+          emitting = true;
+        });
         confirmed = true;
         await box.put(key, jsonEncode({...row, 'confirmed': true}));
       } catch (error) {
+        if (!emitting) {
+          // Nenhuma tentativa chegou ao emit. A chave segue sob nossa trava.
+          await box.delete(key);
+          throw DataFailure(
+            code: 'CART_PENDING',
+            message: 'Comando não enviado. Recarregue o carrinho e confirme novamente.',
+            exception: error,
+          );
+        }
         rejected =
             !confirmed &&
             const {
@@ -130,7 +150,7 @@ class PendingCartStore {
       } finally {
         var valid = false;
         try {
-          valid = await scope() == s && await check(row, confirmed: confirmed) && await scope() == s;
+          valid = emitting && await scope() == s && await check(row, confirmed: confirmed) && await scope() == s;
           if (valid && !rejected) await box.delete(key);
         } catch (error, stack) {
           valid = false;

@@ -19,7 +19,9 @@ final class StockShortageQuantity implements Comparable<StockShortageQuantity> {
 
   bool get isPositive => scaledValue > BigInt.zero;
 
-  String get wireValue {
+  String get wireValue => formatScaled(scaledValue);
+
+  static String formatScaled(BigInt scaledValue) {
     final scale = BigInt.from(10000);
     return '${scaledValue ~/ scale}.${(scaledValue % scale).toString().padLeft(4, '0')}';
   }

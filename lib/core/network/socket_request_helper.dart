@@ -130,6 +130,7 @@ class SocketRequestHelper {
     required Map<String, dynamic> entityJson,
     bool singleElementList = false,
     String? expectedSession,
+    void Function()? beforeEmit,
     required T Function(Map<String, dynamic>) fromJson,
     Duration? timeout,
     dynamic socket,
@@ -143,6 +144,7 @@ class SocketRequestHelper {
         return jsonEncode(envelope);
       },
       expectedSession: expectedSession,
+      beforeEmit: beforeEmit,
       extractList: extractMutationList,
       fromJson: fromJson,
       timeout: timeout,
@@ -153,6 +155,7 @@ class SocketRequestHelper {
   static Future<List<T>> _execute<T>({
     required String baseEvent,
     String? expectedSession,
+    void Function()? beforeEmit,
     required String Function(String sessionId, String responseId) buildPayload,
     required List<dynamic> Function(Map<String, dynamic> response) extractList,
     required T Function(Map<String, dynamic>) fromJson,
@@ -208,7 +211,9 @@ class SocketRequestHelper {
               (watchDisconnect && !SocketConfig.isConnected))) {
         throw DataError(message: lostConnectionMessage);
       }
-      activeSocket.emit(event, buildPayload(sessionId, responseId));
+      final payload = buildPayload(sessionId, responseId);
+      beforeEmit?.call();
+      activeSocket.emit(event, payload);
     } catch (e, s) {
       activeSocket.off(responseId);
       if (watchDisconnect) {

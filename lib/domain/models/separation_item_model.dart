@@ -1,4 +1,5 @@
 import 'package:data7_expedicao/core/utils/app_helper.dart';
+import 'package:data7_expedicao/domain/models/stock_shortage_quantity.dart';
 import 'package:data7_expedicao/core/utils/json_parse_helpers.dart';
 import 'package:data7_expedicao/domain/models/situation/expedition_item_situation_model.dart';
 import 'package:data7_expedicao/core/results/index.dart';
@@ -18,6 +19,9 @@ class SeparationItemModel {
   final int codProduto;
   final String codUnidadeMedida;
   final double quantidade;
+  // O double atende à UI. A foto e a reconciliação usam o texto original.
+  final String? quantityText;
+  late final StockShortageQuantity exactQuantity = StockShortageQuantity.parse(quantityText ?? quantidade.toString());
 
   SeparationItemModel({
     required this.codEmpresa,
@@ -34,6 +38,7 @@ class SeparationItemModel {
     required this.codProduto,
     required this.codUnidadeMedida,
     required this.quantidade,
+    this.quantityText,
   });
 
   SeparationItemModel copyWith({
@@ -67,6 +72,7 @@ class SeparationItemModel {
       codProduto: codProduto ?? this.codProduto,
       codUnidadeMedida: codUnidadeMedida ?? this.codUnidadeMedida,
       quantidade: quantidade ?? this.quantidade,
+      quantityText: quantidade == null ? quantityText : null,
     );
   }
 
@@ -86,6 +92,7 @@ class SeparationItemModel {
       codProduto: model.codProduto,
       codUnidadeMedida: model.codUnidadeMedida,
       quantidade: model.quantidade,
+      quantityText: model.quantityText,
     );
   }
 
@@ -96,7 +103,8 @@ class SeparationItemModel {
       codSepararEstoque: JsonParse.parseIntOr(json['CodSepararEstoque'], 0),
       item: JsonParse.parseStringOr(json['Item'], ''),
       sessionId: JsonParse.parseStringOr(json['SessionId'], ''),
-      situacao: ExpeditionItemSituation.fromCode(JsonParse.parseStringOr(json['Situacao'], '')) ??
+      situacao:
+          ExpeditionItemSituation.fromCode(JsonParse.parseStringOr(json['Situacao'], '')) ??
           ExpeditionItemSituation.pendente,
       codCarrinhoPercurso: JsonParse.parseIntOr(json['CodCarrinhoPercurso'], 0),
       itemCarrinhoPercurso: JsonParse.parseStringOr(json['ItemCarrinhoPercurso'], ''),
@@ -107,6 +115,7 @@ class SeparationItemModel {
       codProduto: JsonParse.parseIntOr(json['CodProduto'], 0),
       codUnidadeMedida: JsonParse.parseStringOr(json['CodUnidadeMedida'], ''),
       quantidade: AppHelper.stringToDouble(json['Quantidade']),
+      quantityText: json['Quantidade']?.toString(),
     );
   }
 
@@ -131,7 +140,7 @@ class SeparationItemModel {
       "HoraSeparacao": horaSeparacao,
       "CodProduto": codProduto,
       "CodUnidadeMedida": codUnidadeMedida,
-      "Quantidade": quantidade.toStringAsFixed(4),
+      "Quantidade": exactQuantity.wireValue,
     };
   }
 

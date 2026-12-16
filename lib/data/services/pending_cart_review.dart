@@ -69,7 +69,8 @@ class PendingCartReview {
       return false;
     }
     final registration = physical.single.situacao;
-    if (reused && !_matchesNewUse(history.latest, registration)) return false;
+    if (reused && !await _matchesNewUse(history.latest, registration)) return false;
+    if (generation != documents.generation) return false;
     final open = stage.situacao.code == 'SEPARANDO';
     if (open) {
       if (confirmed ||
@@ -116,8 +117,21 @@ class PendingCartReview {
         )) {
       return false;
     }
-    final originals = (row['items'] as List).cast<Map<String, dynamic>>().map(SeparationItemModel.fromJson);
-    for (final original in originals) {
+    final originals = (row['items'] as List).cast<Map<String, dynamic>>();
+    if (!cancel && originals.isEmpty) return false;
+    final seen = <String>{};
+    for (final snapshot in originals) {
+      final original = SeparationItemModel.fromJson(snapshot);
+      if (!seen.add(original.item) ||
+          !RegExp(r'^\d{5}$').hasMatch(original.item) ||
+          original.item == '00000' ||
+          !const {'SP', 'FN', 'QE'}.contains(original.situacao.code) ||
+          original.codProduto <= 0 ||
+          original.codSeparador <= 0 ||
+          original.codUnidadeMedida.trim().isEmpty ||
+          !original.exactQuantity.isPositive) {
+        return false;
+      }
       final scan = current.remove(original.item);
       final shortage = original.situacao.code == 'QE';
       if (!open && cancel && shortage) {
@@ -135,7 +149,9 @@ class PendingCartReview {
           scan.situacao.code != status ||
           scan.codProduto != original.codProduto ||
           scan.codUnidadeMedida != original.codUnidadeMedida ||
-          scan.quantidade != original.quantidade ||
+          scan.exactQuantity != original.exactQuantity ||
+          // As fotos anteriores à atualização não incluíam a sessão da leitura.
+          (snapshot.containsKey('SessionId') && scan.sessionId != original.sessionId) ||
           scan.codSeparador != original.codSeparador) {
         return false;
       }
@@ -143,12 +159,28 @@ class PendingCartReview {
     return current.values.every((r) => r.situacao.code == 'CA');
   }
 
-  bool _matchesNewUse(ExpeditionCartRouteInternshipConsultationModel latest, ExpeditionCartSituation registration) {
+  Future<bool> _matchesNewUse(
+    ExpeditionCartRouteInternshipConsultationModel latest,
+    ExpeditionCartSituation registration,
+  ) async {
+    if (latest.origem.code == 'SE' && latest.situacao.code == 'SEPARADO') {
+      final rows = await progress.selectConsultation(
+        QueryBuilder()
+          ..equals('CodEmpresa', latest.codEmpresa)
+          ..equals('CodSepararEstoque', latest.codOrigem),
+      );
+      if (rows.length != 1) return false;
+      final state = rows.single;
+      return state.codEmpresa == latest.codEmpresa &&
+          state.codSepararEstoque == latest.codOrigem &&
+          state.codOrigem > 0 &&
+          const {'CP', 'OB'}.contains(state.origem.code) &&
+          const {'SEPARANDO', 'SEPARADO', 'SEPARADO PARCIAL', 'PENDENCIA ESTOQUE'}.contains(state.situacao.code) &&
+          savedRegistration(registration, state);
+    }
     return switch ((latest.origem.code, latest.situacao.code)) {
       ('SE', 'SEPARANDO') => registration == ExpeditionCartSituation.emSeparacao,
       ('SE', 'CANCELADA') => registration == ExpeditionCartSituation.liberado,
-      ('SE', 'SEPARADO') =>
-        registration == ExpeditionCartSituation.separado || registration == ExpeditionCartSituation.liberado,
       ('CO', 'CONFERINDO') => registration == ExpeditionCartSituation.emConferencia,
       ('CO', 'CONFERIDO') => registration == ExpeditionCartSituation.conferindo,
       ('CO', 'CANCELADA') => registration == ExpeditionCartSituation.separado,

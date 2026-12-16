@@ -151,7 +151,7 @@ class DocumentFinalizationEvents {
             ..equals('Origem', 'SE')
             ..equals('CodOrigem', id)
             ..allRows(orderField: 'CodCarrinhoPercurso'),
-        )).single;
+        )).where((path) => path.situacao != ExpeditionCartSituation.cancelada).single;
         if (generation != _generation) return;
         if (route.codEmpresa != company ||
             route.origem.code != 'SE' ||

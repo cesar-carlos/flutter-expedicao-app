@@ -1,3 +1,4 @@
+import 'package:data7_expedicao/domain/models/stock_shortage_quantity.dart';
 import 'package:data7_expedicao/domain/models/expedition_cart_route_internship_model.dart';
 import 'package:data7_expedicao/core/results/app_failure.dart';
 
@@ -82,17 +83,18 @@ class SaveSeparationCartFailure extends AppFailure {
   factory SaveSeparationCartFailure.excessSeparatedQuantity({
     required String produtoNome,
     required int codProduto,
-    required double quantidadeSolicitada,
-    required double quantidadeSeparada,
+    required BigInt quantidadeSolicitada,
+    required BigInt quantidadeSeparada,
   }) {
+    final format = StockShortageQuantity.formatScaled;
     final excesso = quantidadeSeparada - quantidadeSolicitada;
     return SaveSeparationCartFailure(
       message: 'Quantidade separada excede a solicitada',
       details:
           'Produto: $produtoNome (Cód: $codProduto)\n'
-          'Solicitado: $quantidadeSolicitada\n'
-          'Separado: $quantidadeSeparada\n'
-          'Excesso: $excesso',
+          'Solicitado: ${format(quantidadeSolicitada)}\n'
+          'Separado: ${format(quantidadeSeparada)}\n'
+          'Excesso: ${format(excesso)}',
     );
   }
 

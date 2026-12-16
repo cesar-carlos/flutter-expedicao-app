@@ -1,4 +1,5 @@
 enum ExpeditionCartSituation {
+  cancelada('CANCELADA', 'Cancelada'),
   liberado('LIBERADO', 'Liberado'),
   emSeparacao('EM SEPARACAO', 'Em Separação'),
   separadoParcial('SEPARADO PARCIAL', 'Separado parcial'),
