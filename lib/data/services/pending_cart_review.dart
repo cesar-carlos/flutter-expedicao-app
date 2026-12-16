@@ -6,6 +6,7 @@ import 'package:data7_expedicao/domain/models/pagination/query_builder.dart';
 import 'package:data7_expedicao/domain/models/separate_progress_consultation_model.dart';
 import 'package:data7_expedicao/domain/models/separation_item_model.dart';
 import 'package:data7_expedicao/domain/models/situation/expedition_cart_situation_model.dart';
+import 'package:data7_expedicao/domain/models/situation/situation_model.dart';
 import 'package:data7_expedicao/domain/repositories/basic_repository.dart';
 import 'package:data7_expedicao/domain/repositories/basic_consultation_repository.dart';
 import 'package:data7_expedicao/domain/services/cart_registration.dart';
@@ -74,6 +75,7 @@ class PendingCartReview {
     final open = stage.situacao.code == 'SEPARANDO';
     if (open) {
       if (confirmed ||
+          physical.single.ativo != Situation.ativo ||
           state.situacao.code != 'SEPARANDO' ||
           registration != ExpeditionCartSituation.emSeparacao ||
           entries.isNotEmpty ||

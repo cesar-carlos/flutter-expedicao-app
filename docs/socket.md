@@ -339,6 +339,22 @@ Os eventos pós-commit `separacao.carrinho.abrir.listen` e
 relê o estágio e o documento para atualizar as telas. Só o desktop envia
 a reabertura por F6.
 
+No F6, o servidor volta os físicos do estágio de `FN` para `SP` na mesma
+transação, sem alterar `QE`, `CA`, quantidades ou autoria. O móvel exige
+um aviso com sessão, identificador de resposta e os seis campos do recibo.
+Consulta todas as páginas do histórico do carrinho e só atualiza as telas
+se o estágio anunciado for o último uso inequívoco, com carrinho ativo,
+sem dados de finalização e com estágio e documento em `SEPARANDO`.
+Se uma das consultas falhar, descarta o resultado parcial.
+
+Após queda, a reabertura não comprova um salvamento ou cancelamento
+anterior. Uma confirmação já recebida continua pendente se o estágio
+estiver aberto. Sem confirmação, a recuperação exige cadastro ativo em
+`EM SEPARACAO` e a foto original completa. Uma edição posterior ou uma
+QE ausente mantém o bloqueio. O móvel não converte itens nem reenvia
+comandos. Para salvar ou cancelar novamente, consulte as leituras atuais
+e confirme a nova operação.
+
 ## Separar tudo em outro coletor
 
 O aplicativo móvel recebe `separacao.carrinho.separarTudo.listen` após o

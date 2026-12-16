@@ -8,6 +8,7 @@ import 'package:data7_expedicao/domain/models/pagination/query_builder.dart';
 import 'package:data7_expedicao/domain/models/separate_consultation_model.dart';
 import 'package:data7_expedicao/domain/models/situation/expedition_situation_model.dart';
 import 'package:data7_expedicao/domain/repositories/basic_consultation_repository.dart';
+import 'package:data7_expedicao/domain/services/cart_stage_history.dart';
 import 'package:data7_expedicao/domain/services/event_service.dart';
 
 class CartCancellationEvents {
@@ -58,7 +59,8 @@ class CartCancellationEvents {
             id: '$_id-$action',
             allEvent: action == 'salvar' || action == 'cancelar',
             event: Event.update,
-            callback: (event) => unawaited(_handle(event, status, bulk: action == 'separarTudo')),
+            callback: (event) =>
+                unawaited(_handle(event, status, bulk: action == 'separarTudo', reopening: action == 'reabrir')),
           ),
         );
       }
@@ -83,6 +85,7 @@ class CartCancellationEvents {
     BasicEventModel event,
     ExpeditionSituation status, {
     bool bulk = false,
+    bool reopening = false,
     bool conference = false,
   }) async {
     if (finalizations?.acceptsEvents == false) return;
@@ -97,6 +100,9 @@ class CartCancellationEvents {
       return;
     }
     final row = rows.single as Map;
+    if (reopening && (row.length != 6 || (event.session?.trim().isEmpty ?? true) || event.data?['Error'] != null)) {
+      return;
+    }
     if (conference || bulk) {
       final user = row['CodUsuario'];
       final cancellation = conference && status == ExpeditionSituation.cancelada;
@@ -143,7 +149,7 @@ class CartCancellationEvents {
     if (reconcile && ((event.session?.trim().isEmpty ?? true) || event.data?['Error'] != null)) return;
     final key = conference || bulk
         ? '${bulk ? "SE" : "CO"}/${status.code}/$company/${row['Operacao']}'
-        : '${status.code}/${event.session}/$response/$company/$document/$route/$stage/$cart';
+        : '$reopening/$generation/${status.code}/${event.session}/$response/$company/$document/$route/$stage/$cart';
     if (!_seen.add(key)) return;
     if (_seen.length > 128) _seen.remove(_seen.first);
     // O recibo compacto não substitui os modelos completos usados pelas telas.
@@ -151,26 +157,42 @@ class CartCancellationEvents {
     Map<String, dynamic>? freshStage;
     try {
       await Future.wait<void>([
-        stages
-            .selectConsultation(
-              QueryBuilder()
-                ..equals('CodEmpresa', company)
-                ..equals('CodCarrinhoPercurso', route)
-                ..equals('Item', stage),
-            )
-            .then((values) {
-              final current = values.single;
-              if (current.codEmpresa != company ||
-                  current.codOrigem != document ||
-                  current.origem.code != (conference ? 'CO' : 'SE') ||
-                  current.codCarrinhoPercurso != route ||
-                  current.item != stage ||
-                  current.codCarrinho != cart ||
-                  (!bulk && current.situacao != status)) {
-                throw StateError('Estágio divergente após alteração do carrinho.');
-              }
-              freshStage = current.toJson();
-            }),
+        if (reopening)
+          CartStageHistory.recover(
+            company: company,
+            cart: cart,
+            load: stages.selectConsultation,
+            matches: (s) =>
+                s.origem.code == 'SE' &&
+                s.codOrigem == document &&
+                s.codCarrinhoPercurso == route &&
+                s.item == stage &&
+                s.situacao == status,
+          ).then((history) {
+            if (history == null) throw StateError('Reabertura sem estágio atual válido.');
+            freshStage = history.original.toJson();
+          })
+        else
+          stages
+              .selectConsultation(
+                QueryBuilder()
+                  ..equals('CodEmpresa', company)
+                  ..equals('CodCarrinhoPercurso', route)
+                  ..equals('Item', stage),
+              )
+              .then((values) {
+                final current = values.single;
+                if (current.codEmpresa != company ||
+                    current.codOrigem != document ||
+                    current.origem.code != (conference ? 'CO' : 'SE') ||
+                    current.codCarrinhoPercurso != route ||
+                    current.item != stage ||
+                    current.codCarrinho != cart ||
+                    (!bulk && current.situacao != status)) {
+                  throw StateError('Estágio divergente após alteração do carrinho.');
+                }
+                freshStage = current.toJson();
+              }),
         if (reconcile)
           monitor.afterCart(company, document, route).then((valid) {
             if (!valid && generation == monitor.generation) _seen.remove(key);
@@ -184,13 +206,19 @@ class CartCancellationEvents {
               )
               .then((values) {
                 final current = values.single;
-                if (current.codEmpresa != company || current.codSepararEstoque != document) {
+                if (current.codEmpresa != company ||
+                    current.codSepararEstoque != document ||
+                    (reopening && current.situacao != ExpeditionSituation.separando)) {
                   throw StateError('Separação divergente após alteração do carrinho.');
                 }
                 freshDocument = current.toJson();
               }),
       ]);
     } catch (error, stack) {
+      if (reopening) {
+        freshStage = null;
+        freshDocument = null;
+      }
       if (generation == finalizations?.generation) _seen.remove(key);
       AppLogger.warning(
         'Falha ao reler alteração remota do carrinho',

@@ -546,6 +546,93 @@ void main() {
     }
 
     for (final cancel in [false, true]) {
+      test('F6 após queda exige foto SP e QE íntegra e não desfaz confirmação cancel=$cancel', () async {
+        final key = {
+          ...automatic,
+          'CodCarrinho': 3,
+          'ItemCarrinhoPercurso': '00001',
+          'CodUsuarioInicio': 5,
+          'Ativo': 'S',
+          'Situacao': 'SEPARANDO',
+        };
+        final scan = {
+          ...key,
+          'Item': '00002',
+          'CodProduto': 7,
+          'CodUnidadeMedida': 'UN',
+          'CodSeparador': 5,
+          'Quantidade': '1.0001',
+          'SessionId': 'original',
+          'Situacao': 'SP',
+          'DataSeparacao': '2026-12-12',
+        };
+        final qe = {...scan, 'Item': '00003', 'Situacao': 'QE'};
+        final pending = {
+          ...key,
+          'cancel': cancel,
+          'items': [scan, qe],
+        };
+        final stage = {
+          ...key,
+          'Item': '00001',
+          'Origem': 'SE',
+          'CodOrigem': 12,
+          'DataInicio': '2026-12-12',
+          'HoraInicio': '12:00:00',
+        };
+        final stages = _Query(ExpeditionCartRouteInternshipConsultationModel.fromJson(stage));
+        final physical = _Table([
+          ExpeditionCartModel.fromJson({...key, 'Situacao': 'EM SEPARACAO'}),
+        ]);
+        final scans = _Table([
+          SeparationItemModel.fromJson(scan),
+          SeparationItemModel.fromJson(qe),
+          SeparationItemModel.fromJson({...scan, 'Item': '00004', 'Situacao': 'CA'}),
+        ]);
+        routes.row = ExpeditionCartRouteModel.fromJson({...context, 'Situacao': 'EM SEPARACAO'});
+        documents.row = SeparateConsultationModel.fromJson({...documents.row.toJson(), 'Situacao': 'SEPARANDO'});
+        final progress = _Query(
+          SeparateProgressConsultationModel.fromJson({
+            ...key,
+            'Origem': 'OB',
+            'CodOrigem': documents.row.codOrigem,
+            'ProcessoSeparacao': 'S',
+          }),
+        );
+        final review = PendingCartReview(
+          service.finalizations!,
+          stages,
+          physical,
+          scans,
+          progress,
+          _Table(<ExpeditionCancellationModel>[]),
+        );
+        Future<bool> verify() => review.check(pending, confirmed: false);
+        socket.connectState(false);
+        socket.connectState(true);
+        expect(await verify(), isTrue);
+        expect(await review.check(pending, confirmed: true), isFalse);
+        for (final change in [
+          {'Situacao': 'FN'},
+          {'Quantidade': '1.0002'},
+          {'SessionId': 'outra'},
+        ]) {
+          scans.rows[0] = SeparationItemModel.fromJson({...scan, ...change});
+          expect(await verify(), isFalse);
+        }
+        scans.rows[0] = SeparationItemModel.fromJson(scan);
+        for (final change in [
+          {'NomeUsuarioFinalizacao': 'Anterior'},
+          {'Ativo': 'N'},
+        ]) {
+          stages.row = ExpeditionCartRouteInternshipConsultationModel.fromJson({...stage, ...change});
+          expect(await verify(), isFalse);
+        }
+        stages.row = ExpeditionCartRouteInternshipConsultationModel.fromJson(stage);
+        scans.rows.removeAt(1);
+        expect(await verify(), isFalse);
+      });
+
       test('pendência cancel=$cancel exige cadastro, estágio, físico, recibo e auditoria aplicável', () async {
         final key = {...automatic, 'CodCarrinho': 3, 'ItemCarrinhoPercurso': '00001', 'CodUsuarioInicio': 5};
         final scan = {
@@ -975,6 +1062,9 @@ void main() {
           'Origem': 'SE',
           'CodOrigem': 20,
           'Item': '00001',
+          'CodUsuarioInicio': 5,
+          'Ativo': 'S',
+          'HoraInicio': '09:00:00',
           'DataInicio': '2026-12-12',
         }),
       );
@@ -1004,6 +1094,34 @@ void main() {
         },
       );
       final notify = events.listeners['separacao.carrinho.$action.listen']!.callback;
+      if (action == 'reabrir') {
+        for (final extra in [
+          {'Error': '50092'},
+          {
+            'Mutation': [
+              {...receipt, 'Itens': []},
+            ],
+          },
+        ]) {
+          notify(BasicEventModel.create(session: 'desktop', data: {...remote.data!, ...extra}));
+        }
+        expect(stages.reads, 0);
+        final original = stages.row;
+        stages.row = original.copyWith(horaFinalizacao: '10:00:00');
+        notify(remote);
+        await Future<void>.delayed(Duration.zero);
+        expect(updates, isEmpty);
+        stages.row = original;
+        final openDocument = documents.row;
+        documents.row = SeparateConsultationModel.fromJson({...openDocument.toJson(), 'Situacao': 'SEPARADO'});
+        notify(remote);
+        await Future<void>.delayed(Duration.zero);
+        expect(updates, isEmpty);
+        documents.row = openDocument;
+        expect(stages.lastQuery!.shouldFetchAllPages, isTrue);
+      }
+      final beforeStages = stages.reads;
+      final beforeDocuments = documents.reads;
       if (action == 'separarTudo') {
         for (final changes in [
           {'Operacao': 'abc'},
@@ -1041,8 +1159,8 @@ void main() {
       );
       await Future<void>.delayed(Duration.zero);
       expect(updates, unorderedEquals([status, 'SEPARANDO']));
-      expect(stages.reads, 1);
-      expect(documents.reads, 1);
+      expect(stages.reads, beforeStages + 1);
+      expect(documents.reads, beforeDocuments + 1);
       service.remove('true');
       expect(events.listeners, isNotEmpty);
       service.remove('false');

@@ -3,6 +3,7 @@ import 'package:data7_expedicao/domain/models/expedition_origem_model.dart';
 import 'package:data7_expedicao/domain/models/i_cart_stage.dart';
 import 'package:data7_expedicao/domain/models/pagination/query_builder.dart';
 import 'package:data7_expedicao/domain/models/situation/expedition_situation_model.dart';
+import 'package:data7_expedicao/domain/models/situation/situation_model.dart';
 
 abstract final class CartStageHistory {
   static final _clock = RegExp(r'^([01]\d|2[0-3]):[0-5]\d:[0-5]\d$');
@@ -60,7 +61,9 @@ abstract final class CartStageHistory {
         if (identical(original, last) &&
             original.dataFinalizacao == null &&
             (original.horaFinalizacao?.trim().isEmpty ?? true) &&
-            original.codUsuarioFinalizacao == null) {
+            original.codUsuarioFinalizacao == null &&
+            (original.nomeUsuarioFinalizacao?.trim().isEmpty ?? true) &&
+            original.ativo == Situation.ativo) {
           return (original: original, latest: last);
         }
         continue;
