@@ -34,6 +34,8 @@ class PendingCartReview {
   final BasicRepository<ExpeditionCancellationModel> audit;
 
   Future<bool> check(Map<String, dynamic> row, {required bool confirmed}) async {
+    final sealed = row.containsKey('Operacao') && !confirmed;
+    if (sealed && row['Aplicada'] != false) return false;
     final company = row['CodEmpresa'] as int;
     final id = row['CodSepararEstoque'] as int;
     final route = row['CodCarrinhoPercurso'] as int;
@@ -117,7 +119,7 @@ class PendingCartReview {
         !cancel && versioned && validCurrent && reopened != null && await reopened!(editKey(stage), user, previous);
     if (generation != documents.generation || (open && confirmed && !newCycle)) return false;
     final author = stage.codUsuarioFinalizacao;
-    final remote = !open && (author != user || newCycle);
+    final remote = !open && (sealed || author != user || newCycle);
     if (remote && !newCycle && (confirmed || !versioned)) return false;
     final cancelled = stage.situacao.code == 'CANCELADA';
     if (!open) {
@@ -212,7 +214,7 @@ class PendingCartReview {
     }
     final unchanged = !removed && current.values.every((r) => r.situacao.code == 'CA');
     if (remote) {
-      // O encerramento de outro operador torna o comando local inaplicável.
+      // O encerramento de outra sessão torna o comando local inaplicável.
       // Nunca atribuir esse encerramento ao operador da pendência.
       if (rows.any((r) => r.situacao.code == 'FN' && r.sessionId.trim().isEmpty)) return false;
       if (cancelled

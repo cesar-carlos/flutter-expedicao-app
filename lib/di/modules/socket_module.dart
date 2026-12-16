@@ -1,6 +1,7 @@
 import 'package:data7_expedicao/domain/services/cart_edit_guard.dart';
 import 'package:data7_expedicao/data/repositories/cart_edition_repository.dart';
 import 'package:data7_expedicao/core/network/socket_config.dart';
+import 'package:data7_expedicao/data/repositories/cart_operation.dart';
 import 'package:data7_expedicao/data/datasources/pending_cart_store.dart';
 import 'package:data7_expedicao/data/services/pending_cart_review.dart';
 import 'package:data7_expedicao/domain/services/active_separations.dart';
@@ -82,6 +83,7 @@ void registerSocketModule(GetIt locator) {
         reopened: locator<CartEditionRepository>().reopened,
         version: locator<CartEditionRepository>().version,
       ).check,
+      resolve: resolveCartOperation,
       generation: () => locator<DocumentFinalizationEvents>().generation,
     ),
   );

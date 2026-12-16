@@ -1,3 +1,4 @@
+import 'package:data7_expedicao/data/repositories/cart_operation.dart';
 import 'package:data7_expedicao/data/datasources/pending_cart_store.dart';
 import 'package:data7_expedicao/core/network/socket_request_helper.dart';
 import 'package:data7_expedicao/core/results/index.dart';
@@ -14,6 +15,7 @@ class CartCancellationRepository implements ICartCancellationRepository {
   @override
   Future<void> cancelCart(CartCancellation request) async {
     final stage = request.stage;
+    final operation = newCartOperation(request.version, persistent: pending != null);
     final key = {
       'CodEmpresa': stage.codEmpresa,
       'CodSepararEstoque': stage.codOrigem,
@@ -21,12 +23,13 @@ class CartCancellationRepository implements ICartCancellationRepository {
       'CodCarrinhoPercurso': stage.codCarrinhoPercurso,
       'ItemCarrinhoPercurso': stage.item,
     };
+    final identity = {...key, 'CodUsuario': request.operatorId, 'Operacao': ?operation};
+    final receipt = operation == null ? key : identity;
     await reconcileCartMutation(
       store: pending,
       snapshot: {
-        ...key,
+        ...identity,
         'CodUsuarioInicio': stage.codUsuarioInicio,
-        'CodUsuario': request.operatorId,
         'VersaoEdicao': ?request.version,
         'cancel': true,
         'items': [
@@ -41,15 +44,14 @@ class CartCancellationRepository implements ICartCancellationRepository {
         await _send(
           'separacao.carrinho.cancelar',
           {
-            ...key,
-            'CodUsuario': request.operatorId,
+            ...identity,
             'VersaoEdicao': ?request.version,
             'Quebras': [
               for (final mark in request.marks)
                 {'ItemMarca': mark.row.item, 'CodProduto': mark.row.codProduto, 'VersaoQuebra': mark.version},
             ],
           },
-          {...key, 'Situacao': 'CANCELADA'},
+          {...receipt, 'Situacao': 'CANCELADA'},
           session: session,
           beforeEmit: beforeEmit,
         );
@@ -95,10 +97,12 @@ class CartCancellationRepository implements ICartCancellationRepository {
       socket: socket,
     );
     if (rows.length != 1 ||
-        expected.entries.any((e) {
-          final actual = rows.single[e.key];
-          return actual != e.value || (e.value is int && actual is! int);
-        })) {
+        (expected.containsKey('Operacao')
+            ? !matchesCartReceipt(rows.single, expected)
+            : expected.entries.any((e) {
+                final actual = rows.single[e.key];
+                return actual != e.value || (e.value is int && actual is! int);
+              }))) {
       throw DataFailure(message: 'Recibo de cancelamento inválido. Confira o estado antes de continuar.');
     }
   }

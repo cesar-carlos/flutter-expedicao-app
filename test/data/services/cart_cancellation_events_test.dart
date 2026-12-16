@@ -605,7 +605,7 @@ void main() {
         };
         final qe = {...scan, 'Item': '00003', 'Situacao': 'QE'};
         final pending = {
-          ...key,
+          ...(Map.of(key)..remove('Operacao')),
           'cancel': cancel,
           'items': [scan, qe],
         };
@@ -748,7 +748,7 @@ void main() {
           'DataSeparacao': '2026-12-12',
         };
         final pending = {
-          ...key,
+          ...(Map.of(key)..remove('Operacao')),
           'cancel': cancel,
           'items': [scan],
         };
@@ -832,6 +832,19 @@ void main() {
           isTrue,
           reason: 'encerramento remoto oposto ao pendente',
         );
+        final resolved = {...remote, 'Operacao': receipt['Operacao'], 'Aplicada': false};
+        stages.row = originalStage;
+        if (cancel) audit.rows[0] = audit.rows.single.copyWith(codUsuarioCancelamento: 81);
+        expect(await review.check(resolved, confirmed: false), isTrue, reason: 'mesmo operador em outra sessão');
+        expect(await review.check({...resolved, 'cancel': !cancel}, confirmed: false), isTrue);
+        expect(
+          await review.check({...resolved, 'Aplicada': true}, confirmed: true),
+          isFalse,
+          reason: 'UUID aplicado exige a foto original ou prova F6',
+        );
+        expect(await review.check({...remote, 'Operacao': receipt['Operacao']}, confirmed: false), isFalse);
+        stages.row = originalStage.copyWith(codUsuarioFinalizacao: 97);
+        if (cancel) audit.rows[0] = audit.rows.single.copyWith(codUsuarioCancelamento: 97);
         final afterF6 = PendingCartReview(
           service.finalizations!,
           stages,
@@ -1219,6 +1232,10 @@ void main() {
         'CodCarrinho': 5,
         'CodCarrinhoPercurso': 6,
         'ItemCarrinhoPercurso': '00001',
+        if (action == 'salvar' || action == 'cancelar') ...{
+          'CodUsuario': 7,
+          'Operacao': '1b37ae03-588c-4e79-be98-7de14217b8a5',
+        },
         if (bulk) ...{
           'CodUsuario': 7,
           'Operacao': '1b37ae03-588c-4e79-be98-7de14217b8a5',
@@ -1308,13 +1325,13 @@ void main() {
       reviewed.clear();
       final beforeStages = stages.reads;
       final beforeDocuments = documents.reads;
-      if (bulk) {
+      if (bulk || action == 'salvar' || action == 'cancelar') {
         for (final changes in [
           {'Operacao': 'abc'},
           {count: 0},
           {count: 1.5},
           {'VersaoEdicao': 'A' * 64},
-          {'Situacao': status},
+          if (bulk) {'Situacao': status},
           {'Itens': []},
           {'CodUsuario': 0},
         ]) {
@@ -1335,12 +1352,14 @@ void main() {
       }
       notify(remote);
       notify(
-        bulk
+        receipt.containsKey('Operacao')
             ? BasicEventModel.create(
                 session: 'other',
                 data: {
                   'ResponseIn': 'duplicate',
-                  'Mutation': [receipt],
+                  'Mutation': [
+                    {...receipt, 'Operacao': receipt['Operacao'].toString().toUpperCase()},
+                  ],
                 },
               )
             : remote,

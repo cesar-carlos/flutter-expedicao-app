@@ -1,4 +1,5 @@
 import 'package:data7_expedicao/core/utils/app_helper.dart';
+import 'package:data7_expedicao/domain/models/stock_shortage_quantity.dart';
 import 'package:data7_expedicao/core/utils/json_parse_helpers.dart';
 import 'package:data7_expedicao/domain/models/expedition_origem_model.dart';
 import 'package:data7_expedicao/domain/models/situation/expedition_situation_model.dart';
@@ -23,6 +24,8 @@ class SeparationItemSummaryConsultationModel {
   final String? codProdutoEndereco;
   final String? descricaoProdutoEndereco;
   final double quantidade;
+  final String? quantityText;
+  late final StockShortageQuantity exactQuantity = StockShortageQuantity.parse(quantityText ?? quantidade.toString());
 
   SeparationItemSummaryConsultationModel({
     required this.codEmpresa,
@@ -43,6 +46,7 @@ class SeparationItemSummaryConsultationModel {
     this.codProdutoEndereco,
     this.descricaoProdutoEndereco,
     required this.quantidade,
+    this.quantityText,
   });
 
   SeparationItemSummaryConsultationModel copyWith({
@@ -84,6 +88,7 @@ class SeparationItemSummaryConsultationModel {
       codProdutoEndereco: codProdutoEndereco ?? this.codProdutoEndereco,
       descricaoProdutoEndereco: descricaoProdutoEndereco ?? this.descricaoProdutoEndereco,
       quantidade: quantidade ?? this.quantidade,
+      quantityText: quantidade == null ? quantityText : null,
     );
   }
 
@@ -93,7 +98,8 @@ class SeparationItemSummaryConsultationModel {
       codSepararEstoque: JsonParse.parseIntOr(json['CodSepararEstoque'], 0),
       origem: ExpeditionOrigem.fromCodeWithFallback(JsonParse.parseStringOr(json['Origem'], '')),
       codOrigem: JsonParse.parseIntOr(json['CodOrigem'], 0),
-      situacao: ExpeditionSituation.fromCode(JsonParse.parseStringOr(json['Situacao'], '')) ??
+      situacao:
+          ExpeditionSituation.fromCode(JsonParse.parseStringOr(json['Situacao'], '')) ??
           ExpeditionSituation.naoLocalizada,
       codCarrinhoPercurso: JsonParse.parseIntOr(json['CodCarrinhoPercurso'], 0),
       itemCarrinhoPercurso: JsonParse.parseStringOr(json['ItemCarrinhoPercurso'], ''),
@@ -108,6 +114,7 @@ class SeparationItemSummaryConsultationModel {
       codProdutoEndereco: JsonParse.parseStringOrNull(json['CodProdutoEndereco']),
       descricaoProdutoEndereco: JsonParse.parseStringOrNull(json['DescricaoProdutoEndereco']),
       quantidade: AppHelper.stringToDouble(json['Quantidade']),
+      quantityText: json['Quantidade']?.toString(),
     );
   }
 
@@ -162,7 +169,7 @@ class SeparationItemSummaryConsultationModel {
       'CodigoBarras': codigoBarras,
       'CodProdutoEndereco': codProdutoEndereco,
       'DescricaoProdutoEndereco': descricaoProdutoEndereco,
-      'Quantidade': quantidade,
+      'Quantidade': exactQuantity.wireValue,
     };
   }
 }

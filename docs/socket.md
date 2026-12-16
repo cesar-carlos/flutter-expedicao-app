@@ -203,7 +203,27 @@ quando presente na foto. Fotos antigas sem `SessionId` continuam válidas.
 No cancelamento, cada físico deve estar em CA e cada QE deve ter sido
 removida. Divergências mantêm a pendência para nova consulta.
 
-A recuperação não envia mutações. Uma resposta perdida com estágio ainda aberto só libera uma nova
+O coletor gera um UUID v4 em `Operacao` por confirmação de salvamento ou
+cancelamento e persiste o identificador com `VersaoEdicao` e a foto antes
+do envio. Para uma tentativa com UUID sem confirmação, primeiro chama
+`separacao.carrinho.salvar.resolver` ou `separacao.carrinho.cancelar.resolver`
+na sessão atual. Envia `Session=socket.id`, `ResponseIn` e uma única linha em
+`Mutation` com `CodEmpresa`, `CodSepararEstoque`, `CodCarrinhoPercurso`,
+`CodCarrinho`, `ItemCarrinhoPercurso`, `CodUsuario` e `Operacao`. A resposta
+repete essa identidade e acrescenta apenas `Aplicada` booleana. A comparação
+do UUID ignora maiúsculas. Não há aviso de resolução.
+
+Sob a trava do comando, o servidor confirma a execução ou bloqueia
+definitivamente a execução tardia daquele UUID. Com `Aplicada=true`, a
+releitura precisa confirmar a ação, o autor e a foto original ou provar
+a reabertura do salvamento por F6. Com `Aplicada=false`, outra sessão
+pode ter encerrado o estágio, inclusive com o mesmo operador. O coletor
+valida esse fechamento sem atribuir sucesso à tentativa local. Falta de
+resposta, conflito de identidade ou resultado inválido da resolução
+mantêm o bloqueio. Recibos já confirmados e pendências antigas sem UUID
+seguem diretamente para a conferência dos dados.
+
+A recuperação nunca reenvia o fechamento. Uma resposta perdida com estágio ainda aberto só libera uma nova
 confirmação manual se o estado permanecer coerente. Uma rejeição definitiva
 como `50090` ou `50092` descarta a pendência e dispara releitura. Se a
 pendência continuar incerta, `CART_PENDING` impede novo fechamento,
@@ -432,7 +452,7 @@ da mesma versão atual, mesmo quando as leituras coincidem com a pendência
 versionada. Inclusões ou remoções de SP exigem versão diferente da enviada.
 Pendências legadas sem versão exigem coincidência das leituras ativas.
 
-Se outro operador salvar ou cancelar o estágio após F7/F8, o coletor pode
+Se outra sessão salvar ou cancelar o estágio após F7/F8, o coletor pode
 encerrar a pendência versionada sem confirmação e sem atribuir sucesso
 local. Valida documento e percurso, confere as leituras finais e relê
 histórico, cadastro e auditoria. No cancelamento, autor, data e hora da
@@ -442,7 +462,8 @@ Não há reenvio automático.
 
 As listas completas usam `allRows()` com ordenação estável e páginas de 200.
 Na lista de produtos separados, apenas SP e FN de estágio não cancelado
-somam quantidade física. CA e QE continuam visíveis no histórico. O saldo
+somam quantidade física. O total geral e o de cada separador usam inteiros
+escalados e preservam quatro casas decimais. CA e QE continuam visíveis no histórico. O saldo
 do documento depende da consulta do servidor que exclui estágios cancelados.
 
 A bipagem individual envia apenas `separacao.item.insert` com uma leitura SP.
@@ -478,7 +499,7 @@ já prevista. O coletor não volta às gravações individuais em caso de erro.
 O [repositório](../lib/data/repositories/cart_save_repository.dart) envia
 uma única mutação em `separacao.carrinho.salvar` com `CodEmpresa`,
 `CodSepararEstoque`, `CodCarrinho`, `CodCarrinhoPercurso`,
-`ItemCarrinhoPercurso`, `CodUsuario`, `VersaoEdicao` e `Itens`. A lista inclui todas as
+`ItemCarrinhoPercurso`, `CodUsuario`, `Operacao`, `VersaoEdicao` e `Itens`. A lista inclui todas as
 páginas de SP e QE, sem CA. Cada registro contém `Item` da leitura ou
 marca, `CodProduto`, `Situacao` e `Quantidade` positiva em texto decimal
 com quatro casas. Os itens do estágio e das leituras têm cinco dígitos.
@@ -498,7 +519,7 @@ identificar o estágio selecionado. Persistindo empate entre percursos no
 último horário, outro uso aberto, dados inválidos ou vínculo divergente,
 interrompa a operação e confira o histórico. A reabertura por F6 é do desktop.
 
-O recibo único deve repetir as cinco chaves do carrinho e indicar
+O recibo único deve repetir as cinco chaves do carrinho, `CodUsuario` e `Operacao` e indicar
 `Situacao=SEPARADO`. O evento `separacao.carrinho.salvar.listen` dispara
 a releitura do estágio, documento, percurso e recibo em todas as sessões. Não deduza
 o encerramento do documento a partir da situação do estágio.
@@ -589,7 +610,7 @@ hexadecimais.
 | Ação | Gravação e conferência |
 | --- | --- |
 | **Produtos Separados → Cancelar falta** | Confirmar o total. Enviar uma marca persistida com sua versão em `separacao.item.delete`. Conferir o recibo e preservar o físico. |
-| **Cancelar carrinho** | Mostrar produtos, marcas e totais. Enviar uma vez `separacao.carrinho.cancelar` com `CodEmpresa`, `CodSepararEstoque`, `CodCarrinho`, `CodCarrinhoPercurso`, `ItemCarrinhoPercurso`, `CodUsuario`, `VersaoEdicao` e `Quebras`. |
+| **Cancelar carrinho** | Mostrar produtos, marcas e totais. Enviar uma vez `separacao.carrinho.cancelar` com `CodEmpresa`, `CodSepararEstoque`, `CodCarrinho`, `CodCarrinhoPercurso`, `ItemCarrinhoPercurso`, `CodUsuario`, `Operacao`, `VersaoEdicao` e `Quebras`. |
 
 Cada entrada de `Quebras` contém `ItemMarca`, `CodProduto` e `VersaoQuebra`.
 Envie exatamente o conjunto apresentado ao operador. Se a lista estava
@@ -599,7 +620,7 @@ Com a função de falta
 desativada, só é possível cancelar carrinho sem QE. Nenhuma falha autoriza
 substituir a operação por gravações avulsas.
 
-Exija recibo único do carrinho com a mesma chave e situação `CANCELADA`.
+Exija recibo único do carrinho com as cinco chaves, `CodUsuario`, `Operacao` e situação `CANCELADA`.
 Releia estágio, carrinho, itens, documento e auditoria CP do percurso
 e estágio originais. O carrinho físico pode já estar em outro uso.
 Para cada leitura SP anterior à confirmação, confira a mesma chave
@@ -607,8 +628,9 @@ em CA, com produto, unidade, separador e quantidade preservados. A ausência
 de itens ativos por si só não comprova o cancelamento. Uma leitura ausente
 ou divergente exige revisão mesmo com auditoria.
 Em todas as sessões, [CartCancellationEvents](../lib/data/services/cart_cancellation_events.dart)
-deduplica `separacao.carrinho.cancelar.listen` por sessão, resposta, empresa,
-documento, percurso e estágio. A atualização das telas usa os dados relidos.
+deduplica avisos de salvar e cancelar por ação, empresa e UUID.
+Avisos legados de seis campos continuam identificados por sessão, resposta,
+empresa, documento, percurso, estágio e carrinho. A atualização das telas usa os dados relidos.
 
 Em `[50092]`, erro ou perda de resposta, releia o estado e mantenha o aviso
 original mesmo se a consulta falhar. Se o estágio continuar aberto sem

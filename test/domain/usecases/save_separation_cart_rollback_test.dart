@@ -63,6 +63,13 @@ class _Socket {
   void emit(String event, String payload) {
     this.event = event;
     sent = jsonDecode(payload) as Map<String, dynamic>;
+    final command = sent!['Mutation'][0];
+    if (command['Operacao'] != null) {
+      for (final row in response['Mutation']) {
+        row['Operacao'] = command['Operacao'].toString().toUpperCase();
+        row['CodUsuario'] = command['CodUsuario'];
+      }
+    }
     listeners[sent!['ResponseIn']]!(jsonEncode(response));
   }
 }
@@ -156,6 +163,7 @@ void main() {
           'CodCarrinhoPercurso': 200,
           'ItemCarrinhoPercurso': '00001',
           'CodUsuario': 7,
+          'Operacao': matches(RegExp(r'^[a-f0-9-]{14}4[a-f0-9-]{21}$')),
           'VersaoEdicao': 'A' * 64,
           'Itens': [
             {'Item': '00002', 'CodProduto': 10, 'Situacao': 'SP', 'Quantidade': '2.0000'},

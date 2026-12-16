@@ -10,7 +10,8 @@ typedef PendingCheck = Future<bool> Function(Map<String, dynamic> record, {requi
 
 /// Uma pendência por documento e operador. Nunca guarda uma função de reenvio.
 class PendingCartStore {
-  PendingCartStore(this.scope, this.check, {required this.generation});
+  PendingCartStore(this.scope, this.check, {required this.generation, this.resolve});
+  final Future<bool> Function(Map<String, dynamic>, String)? resolve;
   final int Function() generation;
   final Future<CartScope> Function() scope;
   final PendingCheck check;
@@ -81,6 +82,18 @@ class PendingCartStore {
     }
   }
 
+  Future<bool> _review(Map<String, dynamic> row, CartScope s, bool confirmed) async {
+    if (await scope() != s) return false;
+    if (!confirmed && row.containsKey('Operacao')) {
+      final decide = resolve;
+      if (decide == null) throw _blocked();
+      final applied = await decide(row, s.session);
+      if (await scope() != s) return false;
+      return check({...row, 'Aplicada': applied}, confirmed: applied);
+    }
+    return check(row, confirmed: confirmed);
+  }
+
   Future<void> _recover(Box<String> box, String key, CartScope s) async {
     if (_running.containsKey(key)) {
       if (_running[key] != s) _queued[key] = s;
@@ -96,7 +109,7 @@ class PendingCartStore {
           await scope() != s) {
         throw _blocked();
       }
-      if (await check(row, confirmed: row['confirmed'] == true) && await scope() == s && !_queued.containsKey(key)) {
+      if (await _review(row, s, row['confirmed'] == true) && await scope() == s && !_queued.containsKey(key)) {
         await box.delete(key);
       }
     } finally {
@@ -178,7 +191,10 @@ class PendingCartStore {
           // A leitura a seguir já cobre avisos recebidos antes da resposta.
           if (_queued[key] == s) _queued.remove(key);
           Future<bool> verify() async =>
-              emitting && await scope() == s && await check(row, confirmed: confirmed) && await scope() == s;
+              emitting &&
+              (!rejected || !row.containsKey('Operacao')) &&
+              await _review(row, s, confirmed) &&
+              await scope() == s;
           valid = await verify();
           // O eco do próprio commit pode chegar durante a validação da resposta.
           if (_queued[key] == s) {

@@ -82,8 +82,10 @@ a pendência sem envio e solicita nova confirmação. Se a emissão já começou
 o coletor mantém a proteção até esclarecer o resultado.
 Após reiniciar ou reconectar, exige recibo V26 para o fechamento automático
 e relê as separações ativas mesmo sem aviso. Se a resposta se perder,
-o coletor consulta o histórico, o cadastro, o progresso e os itens sem
-reenviar a operação. Para reconhecer o
+o coletor resolve o UUID gravado antes do envio para impedir uma execução
+tardia. Depois consulta o histórico, o cadastro, o progresso e os itens sem
+reenviar a operação. Um fechamento feito em outra sessão do mesmo operador
+não comprova que o comando local foi aplicado. Para reconhecer o
 salvamento, verifica o estágio original, o autor e a finalização, compara
 os itens e verifica a cronologia de uma eventual reutilização. O coletor
 ignora percursos cancelados ao localizar o percurso da separação ativa.

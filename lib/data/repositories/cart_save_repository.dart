@@ -1,3 +1,4 @@
+import 'package:data7_expedicao/data/repositories/cart_operation.dart';
 import 'package:data7_expedicao/data/datasources/pending_cart_store.dart';
 import 'package:data7_expedicao/core/network/socket_request_helper.dart';
 import 'package:data7_expedicao/core/results/index.dart';
@@ -19,6 +20,7 @@ class CartSaveRepository implements ICartSaveRepository {
     List<SeparationItemConsultationModel> items, {
     String? version,
   }) async {
+    final operation = newCartOperation(version, persistent: pending != null);
     final key = {
       'CodEmpresa': stage.codEmpresa,
       'CodSepararEstoque': stage.codOrigem,
@@ -26,13 +28,14 @@ class CartSaveRepository implements ICartSaveRepository {
       'CodCarrinhoPercurso': stage.codCarrinhoPercurso,
       'ItemCarrinhoPercurso': stage.item,
     };
-    final expected = {...key, 'Situacao': 'SEPARADO'};
+    final identity = {...key, 'CodUsuario': operatorId, 'Operacao': ?operation};
+    final receipt = operation == null ? key : identity;
+    final expected = {...receipt, 'Situacao': 'SEPARADO'};
     await reconcileCartMutation(
       store: pending,
       snapshot: {
-        ...key,
+        ...identity,
         'CodUsuarioInicio': stage.codUsuarioInicio,
-        'CodUsuario': operatorId,
         'VersaoEdicao': ?version,
         'cancel': false,
         'items': [for (final item in items) cartScanSnapshot(item.toJson())],
@@ -47,8 +50,7 @@ class CartSaveRepository implements ICartSaveRepository {
           beforeEmit: beforeEmit,
           singleElementList: true,
           entityJson: {
-            ...key,
-            'CodUsuario': operatorId,
+            ...identity,
             'VersaoEdicao': ?version,
             'Itens': [
               for (final row in items)
@@ -63,11 +65,7 @@ class CartSaveRepository implements ICartSaveRepository {
           fromJson: (row) => row,
           socket: socket,
         );
-        if (rows.length != 1 ||
-            expected.entries.any((entry) {
-              final actual = rows.single[entry.key];
-              return actual != entry.value || (entry.value is int && actual is! int);
-            })) {
+        if (rows.length != 1 || !matchesCartReceipt(rows.single, expected)) {
           throw DataFailure(message: 'Recibo de salvamento inválido. Confira o estado do carrinho.');
         }
       },

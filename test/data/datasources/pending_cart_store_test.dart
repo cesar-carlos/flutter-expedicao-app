@@ -1,4 +1,6 @@
 import 'dart:async';
+import 'dart:convert';
+import 'package:data7_expedicao/data/repositories/cart_operation.dart';
 import 'dart:io';
 
 import 'package:flutter_test/flutter_test.dart';
@@ -23,6 +25,47 @@ class _ReconnectedSocket {
   void emit(String event, String payload) {
     writes++;
     throw StateError('Falha durante emissão');
+  }
+}
+
+class _ResolverSocket extends _ReconnectedSocket {
+  _ResolverSocket(super.id);
+  final events = <String>[];
+  final commands = <Map<String, dynamic>>[];
+  Map<String, dynamic> result = {};
+
+  @override
+  void emit(String event, String payload) {
+    final request = jsonDecode(payload);
+    final row = request['Mutation'].single as Map<String, dynamic>;
+    events.add(event);
+    commands.add(row);
+    if (!event.endsWith('.resolver')) {
+      final stored = jsonDecode(Hive.box<String>('pending_se_carts').values.single);
+      expect(stored['Operacao'], row['Operacao']);
+      expect(stored['VersaoEdicao'], row['VersaoEdicao']);
+      throw StateError('Resposta perdida');
+    }
+    expect(request['Session'], id);
+    expect(
+      row.keys,
+      unorderedEquals([
+        'CodEmpresa',
+        'CodSepararEstoque',
+        'CodCarrinhoPercurso',
+        'CodCarrinho',
+        'ItemCarrinhoPercurso',
+        'CodUsuario',
+        'Operacao',
+      ]),
+    );
+    listeners[request['ResponseIn']]!(
+      jsonEncode({
+        'Mutation': [
+          {...row, 'Operacao': row['Operacao'].toString().toUpperCase(), ...result},
+        ],
+      }),
+    );
   }
 }
 
@@ -53,6 +96,78 @@ void main() {
   });
 
   for (final cancel in [false, true]) {
+    for (final applied in [true, false]) {
+      test('should resolve persisted UUID before review after restart cancel=$cancel applied=$applied', () async {
+        var socket = _ResolverSocket(scope.session);
+        PendingCartStore create() => PendingCartStore(
+          () async => scope,
+          generation: () => scope.generation,
+          resolve: (record, session) => resolveCartOperation(record, session, socket: socket),
+          (record, {required confirmed}) async {
+            checks.add(confirmed);
+            return valid;
+          },
+        );
+        final store = create();
+        const stage = {
+          ...row,
+          'CodOrigem': 17,
+          'Origem': 'SE',
+          'CodCarrinho': 9,
+          'CodCarrinhoPercurso': 5,
+          'Item': '00001',
+          'CodUsuarioInicio': 7,
+          'Situacao': 'SEPARANDO',
+        };
+        final version = 'A' * 64;
+        final command = cancel
+            ? CartCancellationRepository(socket: socket, pending: store, afterCart: (_, _, _) async => true).cancelCart(
+                CartCancellation(
+                  ExpeditionCartRouteInternshipConsultationModel.fromJson(stage),
+                  7,
+                  [],
+                  individual: false,
+                  physicalScans: [],
+                  version: version,
+                ),
+              )
+            : CartSaveRepository(
+                socket: socket,
+                pending: store,
+                afterCart: (_, _, _) async => true,
+              ).save(ExpeditionCartRouteInternshipModel.fromJson(stage), 7, [], version: version);
+        await expectLater(command, throwsA(isA<DataFailure>()));
+        final channel = 'separacao.carrinho.${cancel ? "cancelar" : "salvar"}';
+        expect(socket.events, ['first $channel', 'first $channel.resolver']);
+        final operation = socket.commands.first['Operacao'];
+        expect(operation, matches(cartOperationId));
+        expect(checks, isEmpty);
+        await Hive.close();
+        Hive.init(folder.path);
+        scope = (server: initial.server, user: initial.user, generation: 2, session: 'second');
+        socket = _ResolverSocket(scope.session);
+        final restored = create();
+        valid = true;
+        for (final malformed in [
+          {'Aplicada': 1},
+          {'Aplicada': applied, 'CodUsuario': 8},
+          {'Aplicada': applied, 'Operacao': '1b37ae03-588c-4e79-be98-7de14217b8a5'},
+          {'Aplicada': applied, 'Itens': []},
+        ]) {
+          socket.result = malformed;
+          await restored.recover();
+          expect(checks, isEmpty);
+          expect(Hive.box<String>('pending_se_carts').length, 1);
+        }
+        socket.result = {'Aplicada': applied};
+        await restored.recover();
+        expect(checks, [applied]);
+        expect(socket.events, everyElement('second $channel.resolver'));
+        expect(socket.commands.map((row) => row['Operacao']), everyElement(operation));
+        expect(Hive.box<String>('pending_se_carts').isEmpty, isTrue);
+      });
+    }
+
     for (final sameSession in [false, true]) {
       test('cancel=$cancel protege a pendência conforme tentativa de emissão (mesma sessão=$sameSession)', () async {
         final socket = _ReconnectedSocket(sameSession ? initial.session : 'next');
@@ -79,13 +194,14 @@ void main() {
                   [],
                   individual: false,
                   physicalScans: [],
+                  version: 'A' * 64,
                 ),
               )
             : CartSaveRepository(
                 socket: socket,
                 pending: store,
                 afterCart: (_, _, _) async => false,
-              ).save(ExpeditionCartRouteInternshipModel.fromJson(stage), 7, []);
+              ).save(ExpeditionCartRouteInternshipModel.fromJson(stage), 7, [], version: 'A' * 64);
         if (sameSession) {
           await expectLater(
             action,
@@ -93,7 +209,7 @@ void main() {
               isA<DataFailure>().having((e) => e.code, 'code', cancel ? 'CANCEL_UNCONFIRMED' : 'SAVE_UNCONFIRMED'),
             ),
           );
-          expect(checks, [false]);
+          expect(checks, isEmpty);
           expect(Hive.box<String>('pending_se_carts').length, 1);
         } else {
           await expectLater(action, throwsA(isA<DataFailure>().having((e) => e.code, 'code', 'CART_PENDING')));

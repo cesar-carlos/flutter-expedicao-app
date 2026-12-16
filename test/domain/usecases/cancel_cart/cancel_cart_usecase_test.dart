@@ -154,7 +154,17 @@ class _Socket {
         jsonEncode(
           response ??
               {
-                'Mutation': name.endsWith('.delete') ? sent : [_receipt],
+                'Mutation': name.endsWith('.delete')
+                    ? sent
+                    : [
+                        {
+                          ..._receipt,
+                          if (sent!.single['Operacao'] != null) ...{
+                            'Operacao': sent!.single['Operacao'].toString().toUpperCase(),
+                            'CodUsuario': sent!.single['CodUsuario'],
+                          },
+                        },
+                      ],
               },
         ),
       );
@@ -304,6 +314,24 @@ void main() {
       stages.rows.removeLast();
     }
     expect(socket.writes, isEmpty);
+  });
+
+  test('should match each cancellation receipt to the operator and its unique UUID', () async {
+    final useCase = build(version: () => 'A' * 64);
+    final first = (await useCase.prepare(_cart)).getOrThrow();
+    expect((await useCase(first)).isSuccess(), isTrue);
+    final sent = socket.sent!.single;
+    expect(sent['VersaoEdicao'], 'A' * 64);
+    expect(sent['Operacao'], matches(RegExp(r'^[a-f0-9-]{14}4[a-f0-9-]{21}$')));
+    socket.response = {
+      'Mutation': [
+        {..._receipt, 'Operacao': sent['Operacao'], 'CodUsuario': 1},
+      ],
+    };
+    final next = (await useCase.prepare(_cart)).getOrThrow();
+    expect((await useCase(next)).isError(), isTrue);
+    expect(socket.sent!.single['Operacao'], isNot(sent['Operacao']));
+    expect(socket.writes, hasLength(2));
   });
 
   test('F6 durante a confirmação invalida o cancelamento uma única vez', () async {

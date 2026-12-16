@@ -1,3 +1,4 @@
+import 'package:data7_expedicao/domain/models/separation_item_summary_consultation_model.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 import 'package:data7_expedicao/domain/models/event_model/basic_event_model.dart';
@@ -193,18 +194,36 @@ void main() {
       eventRepository.dispose();
     });
 
+    test('should preserve the summary quantity across serialization and copies', () {
+      const amount = '99999999999999.9999';
+      final summary = SeparationItemSummaryConsultationModel.fromJson({'Quantidade': amount});
+      expect(summary.copyWith().toJson()['Quantidade'], amount);
+      expect(summary.copyWith(quantidade: 2).toJson()['Quantidade'], '2.0000');
+    });
+
+    test('should preserve four decimal places when summing all scans by operator', () async {
+      final scan = buildSeparatedItem().toJson();
+      repository.onSelect = (_) async => [
+        SeparationItemConsultationModel.fromJson({...scan, 'Quantidade': '99999999999999.9998'}),
+        SeparationItemConsultationModel.fromJson({...scan, 'Item': '00002', 'Quantidade': '0.0001'}),
+      ];
+      await viewModel.loadSeparatedProducts(buildCart());
+      expect(viewModel.totalQuantity, '99999999999999.9999');
+      expect(viewModel.getStatsBySeparador().values.single['totalQuantity'], viewModel.totalQuantity);
+    });
+
     test('histórico de estágio cancelado permanece visível sem somar saldo físico', () async {
       repository.onSelect = (query) async {
         expect(query.fetchAllPages, isTrue);
         return [buildSeparatedItem()];
       };
       await viewModel.loadSeparatedProducts(buildCart());
-      expect(viewModel.totalQuantity, 2);
+      expect(viewModel.totalQuantity, '2.0000');
       await viewModel.loadSeparatedProducts(buildCart(situacao: ExpeditionSituation.cancelada));
       expect(viewModel.items, hasLength(1));
       expect(viewModel.totalItems, 0);
-      expect(viewModel.totalQuantity, 0);
-      expect(viewModel.getStatsBySeparador().values.single['totalQuantity'], 0);
+      expect(viewModel.totalQuantity, '0.0000');
+      expect(viewModel.getStatsBySeparador().values.single['totalQuantity'], '0.0000');
     });
 
     test('resyncVisibleDataSilently updates items without entering loading state', () async {
@@ -296,7 +315,7 @@ void main() {
         await viewModel.loadSeparatedProducts(cart);
         await Future<void>.delayed(Duration.zero);
         expect(reads, 2);
-        expect(viewModel.totalQuantity, 2);
+        expect(viewModel.totalQuantity, '2.0000');
       });
     }
 

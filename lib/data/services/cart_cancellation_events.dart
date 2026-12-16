@@ -126,6 +126,20 @@ class CartCancellationEvents {
       return;
     }
     final bulk = bulkCount != null;
+    final closing =
+        !conference && !bulk && (status == ExpeditionSituation.separado || status == ExpeditionSituation.cancelada);
+    final identified = closing && (row.containsKey('Operacao') || row.containsKey('CodUsuario'));
+    if (closing && !identified && row.length != 6) return;
+    if (identified &&
+        (row.length != 8 ||
+            row['CodUsuario'] is! int ||
+            (row['CodUsuario'] as int) <= 0 ||
+            row['Operacao'] is! String ||
+            !_uuidV4.hasMatch(row['Operacao'] as String) ||
+            (event.session?.trim().isEmpty ?? true) ||
+            event.data?['Error'] != null)) {
+      return;
+    }
     if (conference || bulk) {
       final user = row['CodUsuario'];
       final cancellation = conference && status == ExpeditionSituation.cancelada;
@@ -170,8 +184,8 @@ class CartCancellationEvents {
         monitor != null &&
         (status == ExpeditionSituation.separado || status == ExpeditionSituation.cancelada);
     if (reconcile && ((event.session?.trim().isEmpty ?? true) || event.data?['Error'] != null)) return;
-    final key = conference || bulk
-        ? '${bulkCount ?? "CO"}/${status.code}/$company/${row['Operacao']}'
+    final key = conference || bulk || identified
+        ? '${bulkCount ?? (conference ? "CO" : "SE")}/${status.code}/$company/${(row['Operacao'] as String).toLowerCase()}'
         : '$reopening/$generation/${status.code}/${event.session}/$response/$company/$document/$route/$stage/$cart';
     if (!_seen.add(key)) return;
     if (_seen.length > 128) _seen.remove(_seen.first);

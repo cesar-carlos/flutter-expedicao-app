@@ -1,4 +1,5 @@
 import 'package:data7_expedicao/domain/models/cart_cancellation.dart';
+import 'package:data7_expedicao/domain/models/stock_shortage_quantity.dart';
 import 'package:data7_expedicao/domain/usecases/cancel_cart/cancel_cart_usecase.dart';
 import 'package:data7_expedicao/domain/models/situation/expedition_item_situation_model.dart';
 import 'dart:async';
@@ -53,7 +54,11 @@ class SeparatedProductsViewModel extends ChangeNotifier {
       (item.situacao == ExpeditionItemSituation.separado || item.situacao == ExpeditionItemSituation.finalizado);
 
   int get totalItems => _items.where(_isPhysical).length;
-  double get totalQuantity => _items.where(_isPhysical).fold(0.0, (sum, item) => sum + item.quantidade);
+  String get totalQuantity => _total(_items.where(_isPhysical));
+
+  String _total(Iterable<SeparationItemConsultationModel> rows) => StockShortageQuantity.formatScaled(
+    rows.fold<BigInt>(BigInt.zero, (sum, item) => sum + item.exactQuantity.scaledValue),
+  );
 
   bool get isCartInSeparationStatus =>
       _cartRouteInternshipConsultation?.situacao.code == _cartInSeparationCode ||
@@ -237,11 +242,7 @@ class SeparatedProductsViewModel extends ChangeNotifier {
 
     grouped.forEach((key, items) {
       final physical = items.where(_isPhysical);
-      stats[key] = {
-        'totalItems': physical.length,
-        'totalQuantity': physical.fold(0.0, (sum, item) => sum + item.quantidade),
-        'items': items,
-      };
+      stats[key] = {'totalItems': physical.length, 'totalQuantity': _total(physical), 'items': items};
     });
 
     return stats;

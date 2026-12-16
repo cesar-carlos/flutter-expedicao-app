@@ -24,7 +24,8 @@ Future<void> reconcileCartMutation({
       });
     }
   } catch (error) {
-    if (await valid()) rethrow;
+    // Uma releitura válida também pode corresponder ao fechamento de outra sessão.
+    if (await valid() && !snapshot.containsKey('Operacao')) rethrow;
     final cause = AppFailure.fromCaught(error);
     if (cause.code == 'CART_PENDING') rethrow;
     final conflict = const {'50090', '50091', '50092', 'INVALID_PAYLOAD', 'NOT_FOUND'}.contains(cause.code);

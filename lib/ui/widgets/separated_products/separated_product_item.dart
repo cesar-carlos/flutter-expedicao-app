@@ -94,7 +94,7 @@ class SeparatedProductItem extends StatelessWidget {
                         context,
                         icon: Icons.inventory_2,
                         label: 'Quantidade',
-                        value: '${item.quantidade.toStringAsFixed(2)} ${item.codUnidadeMedida}',
+                        value: '${item.exactQuantity.display} ${item.codUnidadeMedida}',
                         color: AppColors.info,
                       ),
                     ),
@@ -386,10 +386,7 @@ class SeparatedProductItem extends StatelessWidget {
             style: theme.textTheme.bodyMedium?.copyWith(fontWeight: FontWeight.bold),
           ),
         ),
-        Text(
-          'Quantidade: ${item.quantidade.toStringAsFixed(2)} ${item.codUnidadeMedida}',
-          style: theme.textTheme.bodyMedium,
-        ),
+        Text('Quantidade: ${item.exactQuantity.display} ${item.codUnidadeMedida}', style: theme.textTheme.bodyMedium),
       ],
     );
   }
