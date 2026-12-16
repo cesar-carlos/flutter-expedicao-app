@@ -97,6 +97,59 @@ void main() {
 
   for (final cancel in [false, true]) {
     for (final applied in [true, false]) {
+      test('resposta perdida só confirma UUID aplicado e validado cancel=$cancel applied=$applied', () async {
+        final socket = _ResolverSocket(scope.session)..result = {'Aplicada': applied};
+        final store = PendingCartStore(
+          () async => scope,
+          generation: () => scope.generation,
+          resolve: (record, session) => resolveCartOperation(record, session, socket: socket),
+          (record, {required confirmed}) async {
+            checks.add(confirmed);
+            return valid;
+          },
+        );
+        const stage = {
+          ...row,
+          'CodOrigem': 17,
+          'Origem': 'SE',
+          'CodCarrinho': 9,
+          'CodCarrinhoPercurso': 5,
+          'Item': '00001',
+          'CodUsuarioInicio': 7,
+          'Situacao': 'SEPARANDO',
+        };
+        Future<void> submit() => cancel
+            ? CartCancellationRepository(socket: socket, pending: store, afterCart: (_, _, _) async => true).cancelCart(
+                CartCancellation(
+                  ExpeditionCartRouteInternshipConsultationModel.fromJson(stage),
+                  7,
+                  [],
+                  individual: false,
+                  physicalScans: [],
+                  version: 'A' * 64,
+                ),
+              )
+            : CartSaveRepository(
+                socket: socket,
+                pending: store,
+                afterCart: (_, _, _) async => true,
+              ).save(ExpeditionCartRouteInternshipModel.fromJson(stage), 7, [], version: 'A' * 64);
+        valid = true;
+        if (applied) {
+          await submit();
+        } else {
+          await expectLater(submit(), throwsA(isA<DataFailure>()));
+        }
+        expect(checks, [applied]);
+        expect(Hive.box<String>('pending_se_carts').isEmpty, isTrue);
+        valid = false;
+        await expectLater(submit(), throwsA(isA<DataFailure>()));
+        expect(Hive.box<String>('pending_se_carts').length, 1);
+        expect(socket.events.where((e) => !e.endsWith('.resolver')), hasLength(2));
+        expect(socket.commands[0]['Operacao'], socket.commands[1]['Operacao']);
+        expect(socket.commands[2]['Operacao'], isNot(socket.commands[0]['Operacao']));
+      });
+
       test('should resolve persisted UUID before review after restart cancel=$cancel applied=$applied', () async {
         var socket = _ResolverSocket(scope.session);
         PendingCartStore create() => PendingCartStore(

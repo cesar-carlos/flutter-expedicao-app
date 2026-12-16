@@ -223,6 +223,15 @@ resposta, conflito de identidade ou resultado inválido da resolução
 mantêm o bloqueio. Recibos já confirmados e pendências antigas sem UUID
 seguem diretamente para a conferência dos dados.
 
+Se a resolução imediata comprovar o UUID aplicado e a releitura for válida,
+o coletor confirma a operação mesmo após perder a resposta original.
+Somente após o bloqueio definitivo do UUID, a revisão aceita inclusão,
+correção ou retirada remota de QE com leituras estáveis e sem duplicidade
+por produto e unidade. Em estágio aberto, uma foto alterada exige versão
+nova e estável. No cancelamento, data e hora da auditoria CP devem coincidir
+com o estágio, inclusive para o próprio operador. Um uso posterior CO
+agrupado exige cadastro LIBERADO e agrupador positivo distinto do carrinho.
+
 A recuperação nunca reenvia o fechamento. Uma resposta perdida com estágio ainda aberto só libera uma nova
 confirmação manual se o estado permanecer coerente. Uma rejeição definitiva
 como `50090` ou `50092` descarta a pendência e dispara releitura. Se a

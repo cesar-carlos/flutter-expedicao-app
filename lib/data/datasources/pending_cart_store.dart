@@ -82,13 +82,14 @@ class PendingCartStore {
     }
   }
 
-  Future<bool> _review(Map<String, dynamic> row, CartScope s, bool confirmed) async {
+  Future<bool> _review(Map<String, dynamic> row, CartScope s, bool confirmed, {void Function(bool)? onDecision}) async {
     if (await scope() != s) return false;
     if (!confirmed && row.containsKey('Operacao')) {
       final decide = resolve;
       if (decide == null) throw _blocked();
       final applied = await decide(row, s.session);
       if (await scope() != s) return false;
+      onDecision?.call(applied);
       return check({...row, 'Aplicada': applied}, confirmed: applied);
     }
     return check(row, confirmed: confirmed);
@@ -154,6 +155,9 @@ class PendingCartStore {
       var emitting = false;
       var confirmed = false;
       var rejected = false;
+      var applied = false;
+      Object? sendError;
+      StackTrace? sendStack;
       try {
         await box.put(key, jsonEncode(row));
         await box.flush();
@@ -164,7 +168,7 @@ class PendingCartStore {
         });
         confirmed = true;
         await box.put(key, jsonEncode({...row, 'confirmed': true}));
-      } catch (error) {
+      } catch (error, stack) {
         if (!emitting) {
           // Nenhuma tentativa chegou ao emit. A chave segue sob nossa trava.
           await box.delete(key);
@@ -184,7 +188,8 @@ class PendingCartStore {
               'NOT_FOUND',
             }.contains(AppFailure.fromCaught(error).code);
         if (rejected) await box.delete(key);
-        rethrow;
+        sendError = error;
+        sendStack = stack;
       } finally {
         var valid = false;
         try {
@@ -193,7 +198,7 @@ class PendingCartStore {
           Future<bool> verify() async =>
               emitting &&
               (!rejected || !row.containsKey('Operacao')) &&
-              await _review(row, s, confirmed) &&
+              await _review(row, s, confirmed, onDecision: (result) => applied = result) &&
               await scope() == s;
           valid = await verify();
           // O eco do próprio commit pode chegar durante a validação da resposta.
@@ -213,7 +218,10 @@ class PendingCartStore {
           );
         }
         finish(valid);
+        // A confirmação do UUID e a releitura integral substituem a resposta perdida.
+        if (valid && applied) sendError = null;
       }
+      if (sendError != null) Error.throwWithStackTrace(sendError, sendStack!);
     } finally {
       await _release(key);
     }

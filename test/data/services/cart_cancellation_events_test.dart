@@ -711,6 +711,15 @@ void main() {
         );
         Future<bool> resolve() => changed.check(record, confirmed: false);
         expect(await resolve(), isFalse, reason: 'QE removida');
+        final blocked = {...record, 'Operacao': receipt['Operacao'], 'Aplicada': false};
+        expect(await changed.check(blocked, confirmed: false), isTrue, reason: 'retirada de QE após bloqueio');
+        versions = ['B' * 64];
+        expect(await changed.check(blocked, confirmed: false), isFalse, reason: 'retirada sem alteração de versão');
+        scans.rows.add(SeparationItemModel.fromJson({...qe, 'Quantidade': '2.1234'}));
+        versions = ['C' * 64, 'D' * 64];
+        expect(await changed.check(blocked, confirmed: false), isFalse, reason: 'correção concorrente');
+        expect(await changed.check(blocked, confirmed: false), isTrue, reason: 'correção estável');
+        scans.rows.removeLast();
         scans.rows.add(SeparationItemModel.fromJson(qe));
         versions = ['C' * 64, 'D' * 64];
         expect(await resolve(), isFalse, reason: 'F7 e F8 restauraram a foto durante uma nova alteração');
@@ -792,6 +801,8 @@ void main() {
               'ItemOrigem': '00001',
               'CodUsuarioCancelamento': 81,
               'CodMotivoCancelamento': 1,
+              'DataCancelamento': '2026-12-12',
+              'HoraCancelamento': '13:00:00',
             }),
           );
         }
@@ -806,6 +817,23 @@ void main() {
         };
         final originalRows = scans.rows.toList();
         final originalAudit = audit.rows.toList();
+        if (cancel) {
+          final applied = {
+            ...remote,
+            'items': [scan],
+            'Operacao': receipt['Operacao'],
+            'Aplicada': true,
+          };
+          expect(await review.check(applied, confirmed: true), isTrue);
+          for (final invalid in [
+            originalAudit.single.copyWith(dataCancelamento: DateTime(2026, 12, 11)),
+            originalAudit.single.copyWith(horaCancelamento: '13:00:01'),
+          ]) {
+            audit.rows[0] = invalid;
+            expect(await review.check(applied, confirmed: true), isFalse);
+          }
+          audit.rows[0] = originalAudit.single;
+        }
         stages.row = originalStage.copyWith(codUsuarioFinalizacao: 97);
         scans.rows.clear();
         scans.rows.add(
@@ -837,6 +865,21 @@ void main() {
         if (cancel) audit.rows[0] = audit.rows.single.copyWith(codUsuarioCancelamento: 81);
         expect(await review.check(resolved, confirmed: false), isTrue, reason: 'mesmo operador em outra sessão');
         expect(await review.check({...resolved, 'cancel': !cancel}, confirmed: false), isTrue);
+        if (!cancel) {
+          final mark = {...scan, 'Item': '00009', 'Situacao': 'QE', 'SessionId': 'qe'};
+          final withMark = {
+            ...resolved,
+            'items': [mark],
+          };
+          expect(await review.check(withMark, confirmed: false), isTrue, reason: 'retirada antes do fechamento remoto');
+          scans.rows.add(SeparationItemModel.fromJson({...mark, 'Quantidade': '2.1234'}));
+          expect(await review.check(resolved, confirmed: false), isTrue, reason: 'nova QE remota');
+          expect(await review.check(withMark, confirmed: false), isTrue, reason: 'correção de QE remota');
+          scans.rows.add(SeparationItemModel.fromJson({...mark, 'Item': '00010'}));
+          expect(await review.check(withMark, confirmed: false), isFalse, reason: 'QE duplicada');
+          scans.rows.removeLast();
+          scans.rows.removeLast();
+        }
         expect(
           await review.check({...resolved, 'Aplicada': true}, confirmed: true),
           isFalse,
@@ -897,6 +940,28 @@ void main() {
         expect(await verify(), isFalse, reason: 'cadastro incompatível com o novo uso');
         physical.rows[0] = ExpeditionCartModel.fromJson({...key, 'Situacao': 'EM SEPARACAO'});
         expect(await verify(), isTrue, reason: 'novo uso posterior ao encerramento');
+        final beforeGrouping = scans.rows.single;
+        scans.rows[0] = beforeGrouping.copyWith(sessionId: 'original');
+        final grouped = {...next.toJson(), 'Origem': 'CO', 'Situacao': 'AGRUPADO'};
+        physical.rows[0] = ExpeditionCartModel.fromJson({...key, 'Situacao': 'LIBERADO'});
+        for (final target in [null, 3, 8]) {
+          stages.extra[0] = ExpeditionCartRouteInternshipConsultationModel.fromJson({
+            ...grouped,
+            'CodCarrinhoAgrupador': target,
+          });
+          expect(
+            await review.check({
+              ...resolved,
+              'items': [scan],
+            }, confirmed: false),
+            target == 8,
+            reason: 'destino do agrupamento $target',
+          );
+        }
+        physical.rows[0] = ExpeditionCartModel.fromJson({...key, 'Situacao': 'EM SEPARACAO'});
+        expect(await verify(), isFalse, reason: 'agrupamento sem liberação');
+        stages.extra[0] = next;
+        scans.rows[0] = beforeGrouping;
         final originalScan = scans.rows.single;
         final exact = {...scan, 'Quantidade': '99999999999999.9999', 'SessionId': 'leitura'};
         final persisted = {

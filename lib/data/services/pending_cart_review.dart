@@ -134,11 +134,10 @@ class PendingCartReview {
       if (cancelled) {
         if (entries.length != 1) return false;
         final entry = entries.single;
-        if (remote &&
-            (entry.dataCancelamento.year != stage.dataFinalizacao!.year ||
-                entry.dataCancelamento.month != stage.dataFinalizacao!.month ||
-                entry.dataCancelamento.day != stage.dataFinalizacao!.day ||
-                entry.horaCancelamento.trim() != stage.horaFinalizacao!.trim())) {
+        if (entry.dataCancelamento.year != stage.dataFinalizacao!.year ||
+            entry.dataCancelamento.month != stage.dataFinalizacao!.month ||
+            entry.dataCancelamento.day != stage.dataFinalizacao!.day ||
+            entry.horaCancelamento.trim() != stage.horaFinalizacao!.trim()) {
           return false;
         }
         if (entry.codEmpresa != company ||
@@ -165,9 +164,16 @@ class PendingCartReview {
         )) {
       return false;
     }
+    // UUID bloqueado: outra sessão pode ter registrado, corrigido ou retirado a falta.
+    if (sealed) {
+      final marks = <(int, String)>{};
+      for (final scan in rows.where((r) => r.situacao.code == 'QE')) {
+        if (!marks.add((scan.codProduto, scan.codUnidadeMedida))) return false;
+      }
+    }
     final originals = (row['items'] as List).cast<Map<String, dynamic>>();
     if (!cancel && originals.isEmpty) return false;
-    var removed = false;
+    var snapshotChanged = false;
     final seen = <String>{};
     for (final snapshot in originals) {
       final original = SeparationItemModel.fromJson(snapshot);
@@ -187,7 +193,24 @@ class PendingCartReview {
       final shortage = original.situacao.code == 'QE';
       if ((open || remote) && original.situacao.code == 'SP' && scan == null) {
         if (original.sessionId.trim().isEmpty) return false;
-        removed = true;
+        snapshotChanged = true;
+        continue;
+      }
+      if (sealed && shortage && !cancelled) {
+        if (scan == null) {
+          snapshotChanged = true;
+          continue;
+        }
+        if (scan.situacao.code != 'QE' ||
+            scan.codProduto != original.codProduto ||
+            scan.codUnidadeMedida != original.codUnidadeMedida) {
+          return false;
+        }
+        if (scan.exactQuantity != original.exactQuantity ||
+            scan.codSeparador != original.codSeparador ||
+            scan.sessionId != original.sessionId) {
+          snapshotChanged = true;
+        }
         continue;
       }
       if (cancelled && shortage) {
@@ -212,7 +235,7 @@ class PendingCartReview {
         return false;
       }
     }
-    final unchanged = !removed && current.values.every((r) => r.situacao.code == 'CA');
+    final unchanged = !snapshotChanged && current.values.every((r) => r.situacao.code == 'CA');
     if (remote) {
       // O encerramento de outra sessão torna o comando local inaplicável.
       // Nunca atribuir esse encerramento ao operador da pendência.
@@ -221,7 +244,7 @@ class PendingCartReview {
           ? rows.any((r) => r.situacao.code != 'CA')
           : (!rows.any((r) => r.situacao.code == 'FN' || r.situacao.code == 'QE') ||
                 rows.any((r) => !const {'CA', 'FN', 'QE'}.contains(r.situacao.code)) ||
-                (!newCycle && current.values.any((r) => r.situacao.code == 'QE')))) {
+                (!sealed && !newCycle && current.values.any((r) => r.situacao.code == 'QE')))) {
         return false;
       }
       if (!_sameRows(rows, await readRows())) return false;
@@ -264,7 +287,7 @@ class PendingCartReview {
         (confirmed && !newCycle) ||
         read == null ||
         !versioned ||
-        (!newCycle && current.values.any((r) => r.situacao.code != 'CA' && r.situacao.code != 'SP'))) {
+        (!sealed && !newCycle && current.values.any((r) => r.situacao.code != 'CA' && r.situacao.code != 'SP'))) {
       return false;
     }
     final key = editKey(stage);
@@ -283,6 +306,7 @@ class PendingCartReview {
   bool _sameStage(ExpeditionCartRouteInternshipConsultationModel a, ExpeditionCartRouteInternshipConsultationModel b) =>
       editKey(a) == editKey(b) &&
       a.origem == b.origem &&
+      a.codCarrinhoAgrupador == b.codCarrinhoAgrupador &&
       a.situacao == b.situacao &&
       a.dataInicio == b.dataInicio &&
       a.horaInicio == b.horaInicio &&
@@ -344,6 +368,10 @@ class PendingCartReview {
       ('SE', 'CANCELADA') => registration == ExpeditionCartSituation.liberado,
       ('CO', 'CONFERINDO') => registration == ExpeditionCartSituation.emConferencia,
       ('CO', 'CONFERIDO') => registration == ExpeditionCartSituation.conferindo,
+      ('CO', 'AGRUPADO') =>
+        registration == ExpeditionCartSituation.liberado &&
+            (latest.codCarrinhoAgrupador ?? 0) > 0 &&
+            latest.codCarrinhoAgrupador != latest.codCarrinho,
       ('CO', 'CANCELADA') => registration == ExpeditionCartSituation.separado,
       _ => false,
     };
