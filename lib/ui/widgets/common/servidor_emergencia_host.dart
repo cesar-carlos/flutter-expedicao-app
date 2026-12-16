@@ -6,6 +6,7 @@ import 'package:provider/provider.dart';
 import 'package:data7_expedicao/core/utils/app_logger.dart';
 import 'package:data7_expedicao/domain/models/servidor_emergencia_aviso_model.dart';
 import 'package:data7_expedicao/presentation/viewmodels/servidor_emergencia_viewmodel.dart';
+import 'package:data7_expedicao/ui/widgets/common/dialog_routes.dart';
 import 'package:data7_expedicao/ui/widgets/common/servidor_emergencia_aviso_dialog.dart';
 import 'package:data7_expedicao/ui/widgets/common/sessao_encerrada_dialog.dart';
 
@@ -23,7 +24,7 @@ class _ServidorEmergenciaHostState extends State<ServidorEmergenciaHost> {
   ServidorEmergenciaViewModel? _viewModel;
   bool _syncScheduled = false;
   bool _avisoVisible = false;
-  bool _sessaoVisible = false;
+  final _session = DialogHandle();
 
   @override
   void didChangeDependencies() {
@@ -42,6 +43,7 @@ class _ServidorEmergenciaHostState extends State<ServidorEmergenciaHost> {
   @override
   void dispose() {
     _viewModel?.removeListener(_syncDialogs);
+    _session.dispose();
     super.dispose();
   }
 
@@ -53,6 +55,7 @@ class _ServidorEmergenciaHostState extends State<ServidorEmergenciaHost> {
       return;
     }
     _syncScheduled = true;
+    WidgetsBinding.instance.ensureVisualUpdate();
     WidgetsBinding.instance.addPostFrameCallback((_) {
       _syncScheduled = false;
       if (!mounted) {
@@ -69,22 +72,20 @@ class _ServidorEmergenciaHostState extends State<ServidorEmergenciaHost> {
       return;
     }
 
-    if (!viewModel.isSessionEndedByServer && _sessaoVisible) {
-      Navigator.of(dialogContext, rootNavigator: true).pop();
-      _sessaoVisible = false;
+    if (!viewModel.isSessionEndedByServer && _session.isShowing) {
+      _session.close();
     }
 
     if (viewModel.isSessionEndedByServer) {
-      if (_avisoVisible || _sessaoVisible) {
+      if (_avisoVisible || _session.isShowing) {
         return;
       }
-      _sessaoVisible = true;
       unawaited(_showSessaoEncerrada(dialogContext, viewModel));
       return;
     }
 
     final aviso = viewModel.pendingAviso;
-    if (aviso != null && !_avisoVisible && !_sessaoVisible) {
+    if (aviso != null && !_avisoVisible && !_session.isShowing) {
       _avisoVisible = true;
       unawaited(_showAviso(dialogContext, viewModel, aviso));
     }
@@ -99,14 +100,19 @@ class _ServidorEmergenciaHostState extends State<ServidorEmergenciaHost> {
       await ServidorEmergenciaAvisoDialog.show(dialogContext, aviso);
     } finally {
       _avisoVisible = false;
-      viewModel.consumePendingAviso();
-      _syncDialogs();
+      if (mounted) {
+        if (identical(_viewModel, viewModel) && identical(viewModel.pendingAviso, aviso)) {
+          viewModel.consumePendingAviso();
+        }
+        _syncDialogs();
+      }
     }
   }
 
   Future<void> _showSessaoEncerrada(BuildContext dialogContext, ServidorEmergenciaViewModel viewModel) async {
     try {
       await SessaoEncerradaDialog.show(
+        handle: _session,
         context: dialogContext,
         aviso:
             viewModel.lastAviso ??
@@ -120,7 +126,7 @@ class _ServidorEmergenciaHostState extends State<ServidorEmergenciaHost> {
         onReconnect: () => _reconnect(viewModel),
       );
     } finally {
-      _sessaoVisible = false;
+      if (mounted) _syncDialogs();
     }
   }
 

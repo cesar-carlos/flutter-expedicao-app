@@ -2,6 +2,7 @@ import 'package:material_ui/material_ui.dart';
 
 import 'package:data7_expedicao/core/theme/app_colors.dart';
 import 'package:data7_expedicao/core/theme/app_fonts.dart';
+import 'package:data7_expedicao/ui/widgets/common/dialog_routes.dart';
 
 class PickingDialog extends StatelessWidget {
   final String title;
@@ -60,7 +61,7 @@ class PickingDialog extends StatelessWidget {
       ),
       actions:
           actions ??
-          [if (showCloseButton) TextButton(onPressed: () => Navigator.of(context).pop(), child: const Text('Fechar'))],
+          [if (showCloseButton) TextButton(onPressed: () => DialogRoutes.close(context), child: const Text('Fechar'))],
     );
   }
 }

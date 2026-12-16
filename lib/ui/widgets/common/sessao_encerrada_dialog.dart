@@ -5,6 +5,7 @@ import 'package:data7_expedicao/core/theme/app_fonts.dart';
 import 'package:data7_expedicao/core/theme/theme_extensions.dart';
 import 'package:data7_expedicao/core/utils/app_logger.dart';
 import 'package:data7_expedicao/domain/models/servidor_emergencia_aviso_model.dart';
+import 'package:data7_expedicao/ui/widgets/common/dialog_routes.dart';
 
 class SessaoEncerradaDialog extends StatefulWidget {
   final ServidorEmergenciaAvisoModel aviso;
@@ -16,19 +17,18 @@ class SessaoEncerradaDialog extends StatefulWidget {
     required BuildContext context,
     required ServidorEmergenciaAvisoModel aviso,
     required Future<void> Function() onReconnect,
+    DialogHandle? handle,
   }) {
-    return showDialog<void>(
-      context: context,
-      barrierDismissible: false,
-      builder: (_) => SessaoEncerradaDialog(aviso: aviso, onReconnect: onReconnect),
-    ).catchError((Object e, StackTrace s) {
-      AppLogger.warning(
-        'Falha ao exibir dialog de sessao encerrada',
-        tag: 'SessaoEncerradaDialog',
-        error: e,
-        stackTrace: s,
-      );
-    });
+    return (handle ?? DialogHandle())
+        .show(context, (_) => SessaoEncerradaDialog(aviso: aviso, onReconnect: onReconnect), notice: true)
+        .catchError((Object e, StackTrace s) {
+          AppLogger.warning(
+            'Falha ao exibir dialog de sessao encerrada',
+            tag: 'SessaoEncerradaDialog',
+            error: e,
+            stackTrace: s,
+          );
+        });
   }
 
   @override

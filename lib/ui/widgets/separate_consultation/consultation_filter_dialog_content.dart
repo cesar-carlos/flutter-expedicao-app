@@ -4,6 +4,7 @@ import 'package:data7_expedicao/core/constants/ui_constants.dart';
 import 'package:data7_expedicao/core/theme/app_fonts.dart';
 import 'package:data7_expedicao/domain/models/situation/expedition_situation_model.dart';
 import 'package:data7_expedicao/presentation/viewmodels/separate_consultation_viewmodel.dart';
+import 'package:data7_expedicao/ui/widgets/common/dialog_routes.dart';
 
 class ConsultationFilterDialogContent extends StatefulWidget {
   const ConsultationFilterDialogContent({super.key, required this.viewModel, required this.onConsult});
@@ -156,13 +157,13 @@ class _ConsultationFilterDialogContentState extends State<ConsultationFilterDial
         Row(
           mainAxisAlignment: MainAxisAlignment.end,
           children: [
-            TextButton(onPressed: () => Navigator.of(context).pop(), child: const Text('Cancelar')),
+            TextButton(onPressed: () => DialogRoutes.close(context), child: const Text('Cancelar')),
             const SizedBox(width: 16),
             ElevatedButton.icon(
               icon: const Icon(Icons.search),
               label: const Text('Consultar'),
               onPressed: () {
-                Navigator.of(context).pop();
+                if (!DialogRoutes.close(context)) return;
 
                 widget.onConsult(_selectedFilter, _pageSize, _paramsController.text.trim());
               },

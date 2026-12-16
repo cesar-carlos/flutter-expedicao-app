@@ -1,17 +1,18 @@
-import 'package:data7_expedicao/domain/models/stock_shortage_quantity.dart';
-import 'package:data7_expedicao/ui/widgets/card_picking/stock_shortage_button.dart';
 import 'dart:async';
 
 import 'package:material_ui/material_ui.dart';
 
-import 'package:data7_expedicao/core/utils/app_logger.dart';
-import 'package:data7_expedicao/presentation/viewmodels/card_picking_viewmodel.dart';
-import 'package:data7_expedicao/domain/models/separate_item_consultation_model.dart';
+import 'package:data7_expedicao/core/constants/ui_constants.dart';
 import 'package:data7_expedicao/core/theme/app_colors.dart';
 import 'package:data7_expedicao/core/theme/app_fonts.dart';
 import 'package:data7_expedicao/core/theme/app_text_styles.dart';
 import 'package:data7_expedicao/core/theme/theme_extensions.dart';
-import 'package:data7_expedicao/core/constants/ui_constants.dart';
+import 'package:data7_expedicao/core/utils/app_logger.dart';
+import 'package:data7_expedicao/domain/models/separate_item_consultation_model.dart';
+import 'package:data7_expedicao/domain/models/stock_shortage_quantity.dart';
+import 'package:data7_expedicao/presentation/viewmodels/card_picking_viewmodel.dart';
+import 'package:data7_expedicao/ui/widgets/card_picking/stock_shortage_button.dart';
+import 'package:data7_expedicao/ui/widgets/common/dialog_routes.dart';
 
 class PickingItemCard extends StatelessWidget {
   final SeparateItemConsultationModel item;
@@ -291,81 +292,101 @@ class PickingItemCard extends StatelessWidget {
     final totalQuantity = item.physicalTarget.display;
     final currentQuantity = viewModel.picked(itemId);
     var newQuantity = currentQuantity;
+    var saving = false;
     final unit = StockShortageQuantity.parse('1');
 
     unawaited(
-      showDialog<void>(
+      DialogRoutes.show<void>(
+        barrierDismissible: false,
         context: context,
         builder: (dialogContext) => StatefulBuilder(
-          builder: (statefulContext, setState) => AlertDialog(
-            title: const Text('Ajustar Quantidade'),
-            content: Column(
-              mainAxisSize: MainAxisSize.min,
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                Text('Quantidade a separar: $totalQuantity'),
-                const SizedBox(height: 8),
-                Text(
-                  'Nesta tela só é possível aumentar a quantidade já separada.',
-                  style: Theme.of(statefulContext).textTheme.bodySmall?.copyWith(color: AppColors.warning),
+          builder: (statefulContext, setState) => PopScope(
+            canPop: !saving,
+            child: AlertDialog(
+              title: const Text('Ajustar Quantidade'),
+              content: Column(
+                mainAxisSize: MainAxisSize.min,
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Text('Quantidade a separar: $totalQuantity'),
+                  const SizedBox(height: 8),
+                  Text(
+                    'Nesta tela só é possível aumentar a quantidade já separada.',
+                    style: Theme.of(statefulContext).textTheme.bodySmall?.copyWith(color: AppColors.warning),
+                  ),
+                  const SizedBox(height: 16),
+                  Row(
+                    mainAxisAlignment: MainAxisAlignment.center,
+                    children: [
+                      IconButton(
+                        onPressed: !saving && newQuantity.compareTo(currentQuantity) > 0
+                            ? () => setState(
+                                () => newQuantity = newQuantity.remainingAfter(currentQuantity).compareTo(unit) <= 0
+                                    ? currentQuantity
+                                    : newQuantity.remainingAfter(unit),
+                              )
+                            : null,
+                        icon: const Icon(Icons.remove),
+                      ),
+                      Container(
+                        padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 8),
+                        decoration: BoxDecoration(
+                          border: Border.all(color: AppColors.grey),
+                          borderRadius: BorderRadius.circular(4),
+                        ),
+                        child: Text(
+                          newQuantity.display,
+                          style: AppFonts.inter(fontSize: UIConstants.largeFontSize, fontWeight: FontWeight.bold),
+                        ),
+                      ),
+                      IconButton(
+                        onPressed: !saving && newQuantity.compareTo(item.physicalTarget) < 0
+                            ? () => setState(
+                                () => newQuantity = item.physicalTarget.remainingAfter(newQuantity).compareTo(unit) <= 0
+                                    ? item.physicalTarget
+                                    : newQuantity + unit,
+                              )
+                            : null,
+                        icon: const Icon(Icons.add),
+                      ),
+                    ],
+                  ),
+                ],
+              ),
+              actions: [
+                TextButton(
+                  onPressed: saving
+                      ? null
+                      : () {
+                          if (!saving) DialogRoutes.close(statefulContext);
+                        },
+                  child: const Text('Cancelar'),
                 ),
-                const SizedBox(height: 16),
-                Row(
-                  mainAxisAlignment: MainAxisAlignment.center,
-                  children: [
-                    IconButton(
-                      onPressed: newQuantity.compareTo(currentQuantity) > 0
-                          ? () => setState(
-                              () => newQuantity = newQuantity.remainingAfter(currentQuantity).compareTo(unit) <= 0
-                                  ? currentQuantity
-                                  : newQuantity.remainingAfter(unit),
-                            )
-                          : null,
-                      icon: const Icon(Icons.remove),
-                    ),
-                    Container(
-                      padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 8),
-                      decoration: BoxDecoration(
-                        border: Border.all(color: AppColors.grey),
-                        borderRadius: BorderRadius.circular(4),
-                      ),
-                      child: Text(
-                        newQuantity.display,
-                        style: AppFonts.inter(fontSize: UIConstants.largeFontSize, fontWeight: FontWeight.bold),
-                      ),
-                    ),
-                    IconButton(
-                      onPressed: newQuantity.compareTo(item.physicalTarget) < 0
-                          ? () => setState(
-                              () => newQuantity = item.physicalTarget.remainingAfter(newQuantity).compareTo(unit) <= 0
-                                  ? item.physicalTarget
-                                  : newQuantity + unit,
-                            )
-                          : null,
-                      icon: const Icon(Icons.add),
-                    ),
-                  ],
+                ElevatedButton(
+                  onPressed: saving
+                      ? null
+                      : () {
+                          if (saving || !DialogRoutes.current(statefulContext)) return;
+                          setState(() => saving = true);
+                          unawaited(
+                            _confirmQuantityChange(statefulContext, itemId, newQuantity).catchError((
+                              Object e,
+                              StackTrace s,
+                            ) {
+                              if (statefulContext.mounted) setState(() => saving = false);
+                              AppLogger.warning(
+                                'Falha ao confirmar quantidade no picking',
+                                tag: 'PickingItemCard',
+                                error: e,
+                                stackTrace: s,
+                              );
+                            }),
+                          );
+                        },
+                  child: const Text('Confirmar'),
                 ),
               ],
             ),
-            actions: [
-              TextButton(onPressed: () => Navigator.of(statefulContext).pop(), child: const Text('Cancelar')),
-              ElevatedButton(
-                onPressed: () {
-                  unawaited(
-                    _confirmQuantityChange(statefulContext, itemId, newQuantity).catchError((Object e, StackTrace s) {
-                      AppLogger.warning(
-                        'Falha ao confirmar quantidade no picking',
-                        tag: 'PickingItemCard',
-                        error: e,
-                        stackTrace: s,
-                      );
-                    }),
-                  );
-                },
-                child: const Text('Confirmar'),
-              ),
-            ],
           ),
         ),
       ).catchError((Object e, StackTrace s) {
@@ -375,12 +396,15 @@ class PickingItemCard extends StatelessWidget {
   }
 
   Future<void> _confirmQuantityChange(BuildContext context, String itemId, StockShortageQuantity newQuantity) async {
+    final dialog = ModalRoute.of(context);
+    final messenger = ScaffoldMessenger.of(context);
     final result = await viewModel.updateExactWithSync(itemId, newQuantity);
-    if (!context.mounted) return;
-    Navigator.of(context).pop();
-    final message = result.isSuccess ? result.message : result.message;
+    if (!context.mounted || dialog == null || !dialog.isActive) return;
+    dialog.navigator!.removeRoute(dialog);
+    if (!messenger.mounted) return;
+    final message = result.message;
     final color = result.isSuccess ? AppColors.success : AppColors.error;
-    ScaffoldMessenger.of(context).showSnackBar(
+    messenger.showSnackBar(
       SnackBar(content: Text(message), backgroundColor: color, duration: UIConstants.snackBarShortDuration),
     );
   }

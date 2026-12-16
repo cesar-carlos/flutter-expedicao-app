@@ -1,7 +1,8 @@
 import 'package:material_ui/material_ui.dart';
 
-import 'package:data7_expedicao/domain/models/separate_consultation_model.dart';
 import 'package:data7_expedicao/core/theme/app_fonts.dart';
+import 'package:data7_expedicao/domain/models/separate_consultation_model.dart';
+import 'package:data7_expedicao/ui/widgets/common/dialog_routes.dart';
 
 class SeparationInfoDialog extends StatelessWidget {
   final SeparateConsultationModel separation;
@@ -31,7 +32,7 @@ class SeparationInfoDialog extends StatelessWidget {
           ],
         ],
       ),
-      actions: [TextButton(onPressed: () => Navigator.of(context).pop(), child: const Text('Fechar'))],
+      actions: [TextButton(onPressed: () => DialogRoutes.close(context), child: const Text('Fechar'))],
     );
   }
 

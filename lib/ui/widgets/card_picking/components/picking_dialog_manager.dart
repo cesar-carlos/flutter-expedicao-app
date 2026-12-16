@@ -6,6 +6,7 @@ import 'package:data7_expedicao/core/constants/ui_constants.dart';
 import 'package:data7_expedicao/core/theme/app_colors.dart';
 import 'package:data7_expedicao/core/theme/app_fonts.dart';
 import 'package:data7_expedicao/core/utils/app_logger.dart';
+import 'package:data7_expedicao/ui/widgets/common/dialog_routes.dart';
 import 'package:data7_expedicao/ui/widgets/common/picking_dialog.dart';
 
 class PickingDialogManager {
@@ -50,30 +51,16 @@ class PickingDialogManager {
     // dialog em si raramente falhe, o catch defensivo garante
     // observabilidade e satisfaz o lint.
     unawaited(
-      showDialog<void>(
+      DialogRoutes.show<void>(
         context: context,
         barrierDismissible: false,
         builder: (dialogContext) => PickingDialogs.noItemsForSector(
           userSectorCode: userSectorCode,
-          // Bug menor anterior: callback marcado como `() async`
-          // mas nao retornava Future nem usava await — apenas
-          // confundia callers que pudessem esperar Future. Removido
-          // o `async` (consistente com `onCancel` abaixo).
           onFinish: () {
-            WidgetsBinding.instance.addPostFrameCallback((_) {
-              if (dialogContext.mounted) {
-                Navigator.of(dialogContext).pop();
-                onFinish();
-              }
-            });
+            if (DialogRoutes.close(dialogContext) && DialogRoutes.current(context)) onFinish();
           },
           onCancel: () {
-            WidgetsBinding.instance.addPostFrameCallback((_) {
-              if (dialogContext.mounted) {
-                Navigator.of(dialogContext).pop();
-                scanFocusNode.requestFocus();
-              }
-            });
+            if (DialogRoutes.close(dialogContext) && DialogRoutes.current(context)) scanFocusNode.requestFocus();
           },
         ),
       ).catchError((Object e, StackTrace s) {
@@ -112,7 +99,7 @@ class PickingDialogManager {
     if (!context.mounted) return;
 
     unawaited(
-      showDialog<void>(
+      DialogRoutes.show<void>(
         context: context,
         barrierDismissible: false,
         builder: (dialogContext) => AlertDialog(
@@ -159,45 +146,13 @@ class PickingDialogManager {
           actions: [
             TextButton(
               onPressed: () {
-                WidgetsBinding.instance.addPostFrameCallback((_) {
-                  unawaited(
-                    Future<void>.delayed(Duration.zero, () {
-                      if (dialogContext.mounted) {
-                        Navigator.of(dialogContext).pop();
-                        onContinue();
-                      }
-                    }).catchError((Object e, StackTrace s) {
-                      AppLogger.warning(
-                        'Falha ao fechar dialog (continuar separando)',
-                        tag: 'PickingDialogManager',
-                        error: e,
-                        stackTrace: s,
-                      );
-                    }),
-                  );
-                });
+                if (DialogRoutes.close(dialogContext) && DialogRoutes.current(context)) onContinue();
               },
               child: Text('Continuar Separando'),
             ),
             ElevatedButton(
               onPressed: () {
-                WidgetsBinding.instance.addPostFrameCallback((_) {
-                  unawaited(
-                    Future<void>.delayed(Duration.zero, () {
-                      if (dialogContext.mounted) {
-                        Navigator.of(dialogContext).pop();
-                        onSaveCart();
-                      }
-                    }).catchError((Object e, StackTrace s) {
-                      AppLogger.warning(
-                        'Falha ao fechar dialog (salvar carrinho)',
-                        tag: 'PickingDialogManager',
-                        error: e,
-                        stackTrace: s,
-                      );
-                    }),
-                  );
-                });
+                if (DialogRoutes.close(dialogContext) && DialogRoutes.current(context)) onSaveCart();
               },
               style: ElevatedButton.styleFrom(backgroundColor: AppColors.success),
               child: Text(
@@ -228,7 +183,7 @@ class PickingDialogManager {
     // no `.then` para preservar a semantica original (focus volta
     // ao scanner apos o dialog fechar).
     unawaited(
-      showDialog<void>(
+      DialogRoutes.show<void>(
         context: context,
         builder: (dialogContext) => dialogBuilder(),
       ).then((_) => _returnFocusToScanner()).catchError((Object e, StackTrace s) {
@@ -244,11 +199,11 @@ class PickingDialogManager {
 
   void _returnFocusToScanner() {
     WidgetsBinding.instance.addPostFrameCallback((_) {
-      if (context.mounted) {
+      if (context.mounted && DialogRoutes.current(context)) {
         FocusScope.of(context).unfocus();
         unawaited(
           Future<void>.delayed(UIConstants.shortDelay, () {
-            if (context.mounted) {
+            if (context.mounted && DialogRoutes.current(context)) {
               scanFocusNode.requestFocus();
             }
           }).catchError((Object e, StackTrace s) {

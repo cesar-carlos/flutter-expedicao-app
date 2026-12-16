@@ -1,19 +1,20 @@
 import 'dart:async';
+
 import 'package:material_ui/material_ui.dart';
 import 'package:provider/provider.dart';
 
-import 'package:data7_expedicao/domain/models/stock_shortage_quantity.dart';
-import 'package:data7_expedicao/di/locator.dart';
-import 'package:data7_expedicao/core/services/audio_service.dart';
-
-import 'package:data7_expedicao/presentation/viewmodels/card_picking_viewmodel.dart';
-import 'package:data7_expedicao/domain/models/expedition_cart_route_internship_consultation_model.dart';
-import 'package:data7_expedicao/domain/models/separate_item_consultation_model.dart';
-import 'package:data7_expedicao/ui/widgets/card_picking/components/index.dart';
-import 'package:data7_expedicao/ui/widgets/card_picking/components/scan_ui_controller.dart';
 import 'package:data7_expedicao/core/constants/ui_constants.dart';
 import 'package:data7_expedicao/core/results/app_failure.dart';
+import 'package:data7_expedicao/core/services/audio_service.dart';
 import 'package:data7_expedicao/core/utils/app_logger.dart';
+import 'package:data7_expedicao/di/locator.dart';
+import 'package:data7_expedicao/domain/models/expedition_cart_route_internship_consultation_model.dart';
+import 'package:data7_expedicao/domain/models/separate_item_consultation_model.dart';
+import 'package:data7_expedicao/domain/models/stock_shortage_quantity.dart';
+import 'package:data7_expedicao/presentation/viewmodels/card_picking_viewmodel.dart';
+import 'package:data7_expedicao/ui/widgets/card_picking/components/index.dart';
+import 'package:data7_expedicao/ui/widgets/card_picking/components/scan_ui_controller.dart';
+import 'package:data7_expedicao/ui/widgets/common/dialog_routes.dart';
 
 class PickingCardScan extends StatefulWidget {
   final ExpeditionCartRouteInternshipConsultationModel cart;
@@ -203,6 +204,7 @@ class _PickingCardScanState extends State<PickingCardScan> with AutomaticKeepAli
       context: context,
     );
     _flowController = PickingFlowController(
+      onFinishPicking: _finishPicking,
       viewModel: widget.viewModel,
       dialogManager: _dialogManager,
       audioService: _audioService,
@@ -225,6 +227,7 @@ class _PickingCardScanState extends State<PickingCardScan> with AutomaticKeepAli
   }
 
   bool _shouldActivateScanner() {
+    if (_isSavingCart) return false;
     if (widget.viewModel.isShortageScreenOpen) return false;
     return shouldActivatePickingScanner(
       isCartInSeparation: _isCartInSeparationStatus(),
@@ -388,6 +391,7 @@ class _PickingCardScanState extends State<PickingCardScan> with AutomaticKeepAli
 
   @override
   void dispose() {
+    _flowController.dispose();
     _shelfScanTimer?.cancel();
     _reactivationTimer?.cancel();
     _scannerActivationController.dispose();
@@ -492,17 +496,10 @@ class _PickingCardScanState extends State<PickingCardScan> with AutomaticKeepAli
       'Barcode scanned: mode=${_scannerPreferencesController.mode} code="$barcode"',
       tag: 'PickingCardScan',
     );
-    if (barcode.trim().isEmpty) return;
+    if (barcode.trim().isEmpty || !mounted || !DialogRoutes.current(context)) return;
 
     if (widget.viewModel.isShortageScreenOpen || !_shouldActivateScanner()) {
       AppLogger.debug('Scan ignorado: scanner inativo neste estado do carrinho', tag: 'PickingCardScan');
-      return;
-    }
-
-    // Item 5: ignora scans enquanto o carrinho está sendo salvo/finalizado,
-    // impedindo leituras concorrentes durante a operação de save.
-    if (_isSavingCart) {
-      AppLogger.debug('Scan ignorado: salvamento de carrinho em andamento', tag: 'PickingCardScan');
       return;
     }
 
@@ -677,15 +674,15 @@ class _PickingCardScanState extends State<PickingCardScan> with AutomaticKeepAli
   Future<void> _checkAndShowSaveCartModal() => _flowController.checkAndShowSaveCartModal();
 
   Future<void> _finishPicking() async {
-    // Item 5: bloqueia scans concorrentes (foco e broadcast) durante o save.
-    // Reabilita SEMPRE no finally, inclusive em caso de erro/cancelamento.
+    if (!mounted || _isSavingCart || !DialogRoutes.current(context)) return;
+    // Após sucesso, mantenha o scanner bloqueado até a saída da tela.
     _isSavingCart = true;
     _scanState.setEnabled(false);
     try {
       await _flowController.finishPicking();
     } finally {
-      _isSavingCart = false;
-      if (mounted) {
+      _isSavingCart = _flowController.isFinishing;
+      if (mounted && !_isSavingCart) {
         _syncScannerEnabled();
       }
     }

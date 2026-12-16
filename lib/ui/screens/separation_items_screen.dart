@@ -4,6 +4,7 @@ import 'package:material_ui/material_ui.dart';
 import 'package:provider/provider.dart';
 import 'package:go_router/go_router.dart';
 
+import 'package:data7_expedicao/ui/widgets/common/dialog_routes.dart';
 import 'package:data7_expedicao/di/locator.dart';
 import 'package:data7_expedicao/core/routing/app_router.dart';
 import 'package:data7_expedicao/domain/models/separate_consultation_model.dart';
@@ -719,7 +720,7 @@ class _SeparationItemsScreenState extends State<SeparationItemsScreen>
 
       unawaited(
         context.push<Object?>(AppRouter.cardPicking, extra: {'cart': addedCart, 'userModel': userModel}).then((result) {
-          if (result == 'save_cart' && context.mounted) {
+          if (result == 'save_cart' && context.mounted && DialogRoutes.current(context)) {
             context.go(AppRouter.separation);
           }
         }),

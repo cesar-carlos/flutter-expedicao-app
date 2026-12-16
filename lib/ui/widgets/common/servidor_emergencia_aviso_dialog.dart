@@ -5,6 +5,7 @@ import 'package:data7_expedicao/core/theme/app_fonts.dart';
 import 'package:data7_expedicao/core/theme/theme_extensions.dart';
 import 'package:data7_expedicao/core/utils/app_logger.dart';
 import 'package:data7_expedicao/domain/models/servidor_emergencia_aviso_model.dart';
+import 'package:data7_expedicao/ui/widgets/common/dialog_routes.dart';
 
 class ServidorEmergenciaAvisoDialog extends StatelessWidget {
   final ServidorEmergenciaAvisoModel aviso;
@@ -12,18 +13,21 @@ class ServidorEmergenciaAvisoDialog extends StatelessWidget {
   const ServidorEmergenciaAvisoDialog({super.key, required this.aviso});
 
   static Future<void> show(BuildContext context, ServidorEmergenciaAvisoModel aviso) {
-    return showDialog<void>(
-      context: context,
-      barrierDismissible: !aviso.vaiDesconectar,
-      builder: (_) => ServidorEmergenciaAvisoDialog(aviso: aviso),
-    ).catchError((Object e, StackTrace s) {
-      AppLogger.warning(
-        'Falha ao exibir aviso de emergencia',
-        tag: 'ServidorEmergenciaAvisoDialog',
-        error: e,
-        stackTrace: s,
-      );
-    });
+    return DialogHandle()
+        .show(
+          context,
+          (_) => ServidorEmergenciaAvisoDialog(aviso: aviso),
+          notice: true,
+          dismissible: !aviso.vaiDesconectar,
+        )
+        .catchError((Object e, StackTrace s) {
+          AppLogger.warning(
+            'Falha ao exibir aviso de emergencia',
+            tag: 'ServidorEmergenciaAvisoDialog',
+            error: e,
+            stackTrace: s,
+          );
+        });
   }
 
   @override
@@ -49,7 +53,7 @@ class ServidorEmergenciaAvisoDialog extends StatelessWidget {
         aviso.detalhe,
         style: AppFonts.inter(fontSize: 16, color: theme.isDark ? AppColors.light : AppColors.black87),
       ),
-      actions: [TextButton(onPressed: () => Navigator.of(context).pop(), child: const Text('Entendi'))],
+      actions: [TextButton(onPressed: () => DialogRoutes.close(context), child: const Text('Entendi'))],
     );
   }
 }

@@ -18,6 +18,7 @@ import 'package:data7_expedicao/ui/widgets/card_picking/stock_shortage_action.da
 import 'package:data7_expedicao/ui/widgets/cart_status_bar.dart';
 import 'package:data7_expedicao/ui/widgets/cart_title_with_connection_status.dart';
 import 'package:data7_expedicao/ui/widgets/common/custom_app_bar.dart';
+import 'package:data7_expedicao/ui/widgets/common/dialog_routes.dart';
 
 class CardPickingScreen extends StatefulWidget {
   final ExpeditionCartRouteInternshipConsultationModel cart;
@@ -289,7 +290,7 @@ class _CardPickingScreenState extends State<CardPickingScreen> with WidgetsBindi
 
   void _showCartInfo(BuildContext context) {
     unawaited(
-      showDialog<void>(
+      DialogRoutes.show<void>(
         context: context,
         builder: (dialogContext) => AlertDialog(
           title: Row(
@@ -311,7 +312,7 @@ class _CardPickingScreenState extends State<CardPickingScreen> with WidgetsBindi
                 _buildInfoRow('Agrupador:', widget.cart.carrinhoAgrupadorCode),
             ],
           ),
-          actions: [TextButton(onPressed: () => Navigator.of(dialogContext).pop(), child: const Text('Fechar'))],
+          actions: [TextButton(onPressed: () => DialogRoutes.close(dialogContext), child: const Text('Fechar'))],
         ),
       ).catchError((Object e, StackTrace s) {
         AppLogger.warning('Falha ao exibir informações do carrinho', tag: 'CardPickingScreen', error: e, stackTrace: s);
@@ -341,7 +342,7 @@ class _CardPickingScreenState extends State<CardPickingScreen> with WidgetsBindi
     final progress = totalItems > 0 ? (completedItems / totalItems) : 0.0;
 
     unawaited(
-      showDialog<void>(
+      DialogRoutes.show<void>(
         context: context,
         builder: (dialogContext) => AlertDialog(
           title: Row(
@@ -477,7 +478,7 @@ class _CardPickingScreenState extends State<CardPickingScreen> with WidgetsBindi
               ),
             ],
           ),
-          actions: [TextButton(onPressed: () => Navigator.of(dialogContext).pop(), child: const Text('Fechar'))],
+          actions: [TextButton(onPressed: () => DialogRoutes.close(dialogContext), child: const Text('Fechar'))],
         ),
       ).catchError((Object e, StackTrace s) {
         AppLogger.warning('Falha ao exibir progresso da separação', tag: 'CardPickingScreen', error: e, stackTrace: s);

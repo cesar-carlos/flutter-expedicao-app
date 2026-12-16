@@ -1,21 +1,23 @@
-import 'package:data7_expedicao/core/utils/picking_utils.dart';
-import 'package:material_ui/material_ui.dart';
-import 'package:go_router/go_router.dart';
+import 'dart:async';
 
+import 'package:go_router/go_router.dart';
+import 'package:material_ui/material_ui.dart';
+
+import 'package:data7_expedicao/core/constants/ui_constants.dart';
 import 'package:data7_expedicao/core/results/app_failure.dart';
-import 'package:data7_expedicao/core/utils/app_logger.dart';
 import 'package:data7_expedicao/core/services/audio_service.dart';
 import 'package:data7_expedicao/core/theme/app_colors.dart';
+import 'package:data7_expedicao/core/theme/app_fonts.dart';
+import 'package:data7_expedicao/core/utils/app_logger.dart';
+import 'package:data7_expedicao/core/utils/picking_utils.dart';
+import 'package:data7_expedicao/core/validation/common/socket_validation_helper.dart';
 import 'package:data7_expedicao/domain/models/separate_item_consultation_model.dart';
 import 'package:data7_expedicao/domain/usecases/save_separation_cart/save_separation_cart_failure.dart';
+import 'package:data7_expedicao/presentation/viewmodels/card_picking_viewmodel.dart';
 import 'package:data7_expedicao/ui/widgets/card_picking/components/keyboard_toggle_controller.dart';
 import 'package:data7_expedicao/ui/widgets/card_picking/components/picking_dialog_manager.dart';
 import 'package:data7_expedicao/ui/widgets/card_picking/components/shelf_scanning_modal_v2.dart';
-import 'package:data7_expedicao/presentation/viewmodels/card_picking_viewmodel.dart';
-import 'package:data7_expedicao/core/constants/ui_constants.dart';
-import 'package:data7_expedicao/core/theme/app_fonts.dart';
-import 'dart:async';
-import 'package:data7_expedicao/core/validation/common/socket_validation_helper.dart';
+import 'package:data7_expedicao/ui/widgets/common/dialog_routes.dart';
 
 class PickingFlowController {
   final CardPickingViewModel viewModel;
@@ -24,14 +26,23 @@ class PickingFlowController {
   final KeyboardToggleController keyboardController;
 
   bool _isFinishing = false;
+  bool get isFinishing => _isFinishing;
   bool _hasShownSaveCartAfterSectorCompletion = false;
-  BuildContext? _loadingDialogContext;
+  final _loading = DialogHandle();
+  final Future<void> Function()? onFinishPicking;
+  bool _disposed = false;
+
+  void dispose() {
+    _disposed = true;
+    _loading.dispose();
+  }
 
   PickingFlowController({
     required this.viewModel,
     required this.dialogManager,
     required this.audioService,
     required this.keyboardController,
+    this.onFinishPicking,
   });
 
   Future<void> showShelfScanDialog(
@@ -39,36 +50,23 @@ class PickingFlowController {
     SeparateItemConsultationModel nextItem, {
     VoidCallback? onShelfScanCompleted,
   }) {
-    return showDialog<void>(
+    return DialogRoutes.show<void>(
           context: context,
           barrierDismissible: false,
           builder: (context) => ShelfScanningModalV2(
             expectedAddress: nextItem.endereco!,
             expectedAddressDescription: nextItem.enderecoDescricao ?? 'Endereço não definido',
             viewModel: viewModel,
-            onBack: () {
-              WidgetsBinding.instance.addPostFrameCallback((_) {
-                unawaited(
-                  Future<void>.delayed(Duration.zero, () {
-                    if (context.mounted) Navigator.of(context).pop();
-                  }).catchError((Object e, StackTrace s) {
-                    AppLogger.warning(
-                      'Falha ao fechar modal de endereço (onBack)',
-                      tag: 'PickingFlowController',
-                      error: e,
-                      stackTrace: s,
-                    );
-                  }),
-                );
-              });
-            },
+            onBack: () => DialogRoutes.close(context),
           ),
         )
-        .then((_) {
+        .then((_) async {
+          if (_disposed || !context.mounted) return;
+          if (!await DialogRoutes.ready(context) || _disposed || !context.mounted) return;
           WidgetsBinding.instance.addPostFrameCallback((_) {
-            keyboardController.enableScannerMode();
+            if (!_disposed && DialogRoutes.current(context)) keyboardController.enableScannerMode();
           });
-          onShelfScanCompleted?.call();
+          if (!_disposed && context.mounted) onShelfScanCompleted?.call();
         })
         .catchError((Object e, StackTrace s) {
           AppLogger.warning(
@@ -109,19 +107,20 @@ class PickingFlowController {
 
     _hasShownSaveCartAfterSectorCompletion = true;
     await audioService.playAlertComplete();
+    if (_disposed || _isFinishing) return;
 
     dialogManager.showSaveCartAfterSectorCompletedDialog(
       userSectorCode,
-      () => finishPicking(),
+      onFinishPicking ?? finishPicking,
       keyboardController.forceFocusAndCloseKeyboard,
     );
   }
 
   Future<void> finishPicking() async {
-    if (_isFinishing) return;
+    if (_isFinishing || _disposed) return;
 
     final navigator = dialogManager.context;
-    if (!navigator.mounted) return;
+    if (!DialogRoutes.current(navigator)) return;
 
     AppLogger.info('Iniciando finalização do picking', tag: 'PickingFlowController');
 
@@ -132,7 +131,10 @@ class PickingFlowController {
         tag: 'PickingFlowController',
       );
       if (navigator.mounted) {
-        _showErrorDialog(navigator, 'Conexão não está pronta. Verifique o indicador de conexão e tente novamente.');
+        await _showErrorDialog(
+          navigator,
+          'Conexão não está pronta. Verifique o indicador de conexão e tente novamente.',
+        );
       }
       return;
     }
@@ -140,27 +142,32 @@ class PickingFlowController {
     AppLogger.progress('Socket validado com sucesso', tag: 'PickingFlowController');
 
     _isFinishing = true;
-    viewModel.stopCartEventMonitoring();
-    _showLoadingDialog(navigator);
+
     bool savedSuccessfully = false;
     try {
+      viewModel.stopCartEventMonitoring();
+      _showLoadingDialog(navigator);
       await WidgetsBinding.instance.endOfFrame;
+      if (_disposed || !navigator.mounted) return;
       final result = await viewModel.saveCart(
         confirm: (physical, shortages) async {
-          _ensureLoadingDialogClosed();
-          if (!navigator.mounted) return false;
+          _loading.close();
+          if (_disposed || !navigator.mounted) return false;
           final confirmed = await _showFinishConfirmationDialog(navigator, physical, shortages);
-          if (!confirmed || !navigator.mounted) return false;
+          if (!confirmed || _disposed || !navigator.mounted || !DialogRoutes.current(navigator)) return false;
           _showLoadingDialog(navigator);
           await WidgetsBinding.instance.endOfFrame;
-          return navigator.mounted;
+          return !_disposed && navigator.mounted && _loading.isShowing;
         },
       );
+      _loading.close();
+      if (_disposed || !navigator.mounted) return;
+      Future<void>? feedback;
       result.fold(
         (_) {
           savedSuccessfully = true;
           unawaited(
-            audioService.playSuccess().catchError((Object e, StackTrace s) {
+            Future<void>.sync(audioService.playSuccess).catchError((Object e, StackTrace s) {
               AppLogger.warning(
                 'Falha ao reproduzir som de sucesso',
                 tag: 'PickingFlowController',
@@ -170,38 +177,25 @@ class PickingFlowController {
             }),
           );
           AppLogger.success('Carrinho salvo com sucesso', tag: 'PickingFlowController');
-          if (navigator.mounted) {
-            void doPops() {
-              if (!navigator.mounted) return;
-              _ensureLoadingDialogClosed();
-              if (navigator.mounted) GoRouter.of(navigator).pop('save_cart');
-            }
-
-            WidgetsBinding.instance.addPostFrameCallback((_) => doPops());
-          }
           AppLogger.info('Retornando para tela anterior', tag: 'PickingFlowController');
         },
         (failure) {
-          if (failure is AppFailure && failure.code == 'SAVE_CANCELLED') {
-            _ensureLoadingDialogClosed();
-            return;
-          }
+          if (failure is AppFailure && failure.code == 'SAVE_CANCELLED') return;
           final message = AppFailure.forUser(failure, fallback: 'Confira o estado do carrinho antes de prosseguir.');
           final details = failure is SaveSeparationCartFailure ? failure.details : null;
-          if (navigator.mounted) {
-            void doPopsAndDialog() {
-              if (!navigator.mounted) return;
-              _ensureLoadingDialogClosed();
-              if (navigator.mounted) _showErrorDialog(navigator, message, details: details);
-            }
-
-            WidgetsBinding.instance.addPostFrameCallback((_) => doPopsAndDialog());
-          }
+          feedback = _showErrorDialog(navigator, message, details: details);
         },
       );
+      if (!savedSuccessfully) {
+        await feedback;
+        return;
+      }
+      if (await DialogRoutes.ready(navigator) && navigator.mounted && !_disposed && DialogRoutes.current(navigator)) {
+        GoRouter.of(navigator).pop('save_cart');
+      }
     } on TimeoutException catch (e) {
       AppLogger.error('TimeoutException ao salvar carrinho', tag: 'PickingFlowController', error: e);
-      if (navigator.mounted) _handleTimeoutError(navigator, e);
+      if (!_disposed && navigator.mounted) await _handleTimeoutError(navigator);
     } catch (e, stackTrace) {
       AppLogger.error(
         'Erro inesperado ao salvar carrinho',
@@ -209,76 +203,40 @@ class PickingFlowController {
         error: e,
         stackTrace: stackTrace,
       );
-      if (navigator.mounted) {
-        void doPopsAndDialog() {
-          if (!navigator.mounted) return;
-          _ensureLoadingDialogClosed();
-          if (navigator.mounted) {
-            _showErrorDialog(navigator, AppFailure.forUser(e, fallback: 'Erro ao salvar carrinho. Tente novamente.'));
-          }
-        }
-
-        WidgetsBinding.instance.addPostFrameCallback((_) => doPopsAndDialog());
+      _loading.close();
+      if (!_disposed && navigator.mounted && !savedSuccessfully) {
+        await _showErrorDialog(navigator, AppFailure.forUser(e, fallback: 'Erro ao salvar carrinho. Tente novamente.'));
       }
     } finally {
-      _isFinishing = false;
+      _loading.close();
       if (!savedSuccessfully) {
-        viewModel.startCartEventMonitoring();
+        _isFinishing = false;
+        if (!_disposed && navigator.mounted) viewModel.startCartEventMonitoring();
       }
     }
   }
 
   void _showLoadingDialog(BuildContext context) {
-    if (!context.mounted) return;
-
     unawaited(
-      showDialog<void>(
-        context: context,
-        barrierDismissible: false,
-        builder: (dialogContext) {
-          _loadingDialogContext = dialogContext;
-          return const AlertDialog(
-            content: Row(
-              mainAxisSize: MainAxisSize.min,
-              children: [
-                CircularProgressIndicator(),
-                SizedBox(width: UIConstants.defaultPadding),
-                Text('Salvando carrinho...'),
-              ],
-            ),
-          );
-        },
-      ).catchError((Object e, StackTrace s) {
-        AppLogger.warning(
-          'Falha ao exibir dialog de salvamento',
-          tag: 'PickingFlowController',
-          error: e,
-          stackTrace: s,
-        );
-      }),
+      _loading.show(
+        context,
+        (_) => const AlertDialog(
+          content: Row(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              CircularProgressIndicator(),
+              SizedBox(width: UIConstants.defaultPadding),
+              Text('Salvando carrinho...'),
+            ],
+          ),
+        ),
+      ),
     );
   }
 
-  void _ensureLoadingDialogClosed() {
-    if (_loadingDialogContext == null) return;
-
-    if (!_loadingDialogContext!.mounted) {
-      _loadingDialogContext = null;
-      return;
-    }
-
-    try {
-      Navigator.of(_loadingDialogContext!).pop();
-    } catch (e) {
-      AppLogger.warning('Erro ao fechar loading: $e', tag: 'PickingFlowController');
-    } finally {
-      _loadingDialogContext = null;
-    }
-  }
-
-  void _handleTimeoutError(BuildContext navigator, TimeoutException e) {
+  Future<void> _handleTimeoutError(BuildContext navigator) async {
     unawaited(
-      audioService.playError().catchError((Object err, StackTrace s) {
+      Future<void>.sync(audioService.playError).catchError((Object err, StackTrace s) {
         AppLogger.warning(
           'Falha ao reproduzir som de erro (timeout)',
           tag: 'PickingFlowController',
@@ -293,68 +251,41 @@ class PickingFlowController {
       return;
     }
 
-    void showErrorAndCleanup() {
-      if (!navigator.mounted) return;
-      _ensureLoadingDialogClosed();
-      _showErrorDialog(
-        navigator,
-        'Reabra o carrinho e confira o resultado antes de prosseguir.',
-        details: 'Tempo de resposta esgotado.',
-      );
-    }
-
-    WidgetsBinding.instance.addPostFrameCallback((_) => showErrorAndCleanup());
+    _loading.close();
+    await _showErrorDialog(
+      navigator,
+      'Reabra o carrinho e confira o resultado antes de prosseguir.',
+      details: 'Tempo de resposta esgotado.',
+    );
   }
 
-  void _showErrorDialog(BuildContext context, String message, {String? details}) {
-    unawaited(
-      showDialog<void>(
-        context: context,
-        builder: (dialogContext) => AlertDialog(
-          title: const Text('Erro'),
-          content: Column(
-            mainAxisSize: MainAxisSize.min,
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              Text(message),
-              if (details != null) ...[
-                SizedBox(height: UIConstants.smallPadding),
-                Text(
-                  details,
-                  style: AppFonts.inter(
-                    fontSize: UIConstants.smallFontSize,
-                    color: Theme.of(dialogContext).colorScheme.onSurfaceVariant,
-                  ),
+  Future<void> _showErrorDialog(BuildContext context, String message, {String? details}) {
+    return DialogRoutes.show<void>(
+      context: context,
+      builder: (dialogContext) => AlertDialog(
+        title: const Text('Erro'),
+        content: Column(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Text(message),
+            if (details != null) ...[
+              SizedBox(height: UIConstants.smallPadding),
+              Text(
+                details,
+                style: AppFonts.inter(
+                  fontSize: UIConstants.smallFontSize,
+                  color: Theme.of(dialogContext).colorScheme.onSurfaceVariant,
                 ),
-              ],
+              ),
             ],
-          ),
-          actions: [
-            TextButton(
-              onPressed: () {
-                WidgetsBinding.instance.addPostFrameCallback((_) {
-                  unawaited(
-                    Future<void>.delayed(Duration.zero, () {
-                      if (dialogContext.mounted) Navigator.of(dialogContext).pop();
-                    }).catchError((Object e, StackTrace s) {
-                      AppLogger.warning(
-                        'Falha ao fechar dialog de erro (picking)',
-                        tag: 'PickingFlowController',
-                        error: e,
-                        stackTrace: s,
-                      );
-                    }),
-                  );
-                });
-              },
-              child: const Text('Fechar'),
-            ),
           ],
         ),
-      ).catchError((Object e, StackTrace s) {
-        AppLogger.warning('Falha ao exibir dialog de erro', tag: 'PickingFlowController', error: e, stackTrace: s);
-      }),
-    );
+        actions: [TextButton(onPressed: () => DialogRoutes.close(dialogContext), child: const Text('Fechar'))],
+      ),
+    ).catchError((Object e, StackTrace s) {
+      AppLogger.warning('Falha ao exibir dialog de erro', tag: 'PickingFlowController', error: e, stackTrace: s);
+    });
   }
 
   Future<bool> _showFinishConfirmationDialog(BuildContext context, int physical, int shortages) async {
@@ -374,7 +305,7 @@ class PickingFlowController {
     }
 
     final result =
-        await showDialog<bool>(
+        await DialogRoutes.show<bool>(
           context: context,
           builder: (dialogContext) => AlertDialog(
             title: Row(
@@ -427,9 +358,9 @@ class PickingFlowController {
               ),
             ),
             actions: [
-              TextButton(onPressed: () => Navigator.of(dialogContext).pop(false), child: const Text('Cancelar')),
+              TextButton(onPressed: () => DialogRoutes.close(dialogContext, false), child: const Text('Cancelar')),
               ElevatedButton(
-                onPressed: pendingOps == 0 ? () => Navigator.of(dialogContext).pop(true) : null,
+                onPressed: pendingOps == 0 ? () => DialogRoutes.close(dialogContext, true) : null,
                 style: ElevatedButton.styleFrom(backgroundColor: AppColors.success, foregroundColor: AppColors.white),
                 child: const Text('Confirmar Finalização'),
               ),

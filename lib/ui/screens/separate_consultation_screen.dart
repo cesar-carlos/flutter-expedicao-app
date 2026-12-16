@@ -1,18 +1,19 @@
 import 'dart:async';
 
+import 'package:go_router/go_router.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:provider/provider.dart';
-import 'package:go_router/go_router.dart';
 
-import 'package:data7_expedicao/core/utils/app_logger.dart';
-import 'package:data7_expedicao/ui/widgets/common/index.dart';
-import 'package:data7_expedicao/ui/widgets/app_drawer/app_drawer.dart';
-import 'package:data7_expedicao/domain/models/pagination/query_builder_extension.dart';
-import 'package:data7_expedicao/ui/widgets/data_grid/separate_consultation_data_grid.dart';
-import 'package:data7_expedicao/presentation/viewmodels/separate_consultation_viewmodel.dart';
-import 'package:data7_expedicao/domain/models/pagination/query_builder.dart';
 import 'package:data7_expedicao/core/constants/ui_constants.dart';
 import 'package:data7_expedicao/core/theme/app_colors.dart';
+import 'package:data7_expedicao/core/utils/app_logger.dart';
+import 'package:data7_expedicao/domain/models/pagination/query_builder.dart';
+import 'package:data7_expedicao/domain/models/pagination/query_builder_extension.dart';
+import 'package:data7_expedicao/presentation/viewmodels/separate_consultation_viewmodel.dart';
+import 'package:data7_expedicao/ui/widgets/app_drawer/app_drawer.dart';
+import 'package:data7_expedicao/ui/widgets/common/dialog_routes.dart';
+import 'package:data7_expedicao/ui/widgets/common/index.dart';
+import 'package:data7_expedicao/ui/widgets/data_grid/separate_consultation_data_grid.dart';
 import 'package:data7_expedicao/ui/widgets/separate_consultation/index.dart';
 
 class SeparateConsultationScreen extends StatefulWidget {
@@ -47,6 +48,7 @@ class _ShipmentSeparateConsultationScreenState extends State<SeparateConsultatio
 
   @override
   void dispose() {
+    _loading.dispose();
     // Item 9: remove o listener de busca antes de descartar o controller.
     _searchController.removeListener(_onSearchChanged);
     _searchController.dispose();
@@ -276,7 +278,7 @@ class _ShipmentSeparateConsultationScreenState extends State<SeparateConsultatio
 
   void _showConsultationDetails(dynamic consultation) {
     unawaited(
-      showDialog<void>(
+      DialogRoutes.show<void>(
         context: context,
         builder: (dialogContext) => AlertDialog(
           title: Text('Consulta ${consultation.codSepararEstoque}'),
@@ -298,10 +300,10 @@ class _ShipmentSeparateConsultationScreenState extends State<SeparateConsultatio
             ),
           ),
           actions: [
-            TextButton(onPressed: () => Navigator.of(dialogContext).pop(), child: const Text('Fechar')),
+            TextButton(onPressed: () => DialogRoutes.close(dialogContext), child: const Text('Fechar')),
             ElevatedButton(
               onPressed: () {
-                Navigator.of(dialogContext).pop();
+                DialogRoutes.close(dialogContext);
               },
               child: const Text('Editar'),
             ),
@@ -338,6 +340,7 @@ class _ShipmentSeparateConsultationScreenState extends State<SeparateConsultatio
   }
 
   void _performConsultation(ShipmentSeparateConsultationViewModel viewModel) {
+    if (!DialogRoutes.current(context)) return;
     context.showCustomDialog(
       title: 'Consultar Separações',
       titleIcon: Icon(Icons.search, color: Theme.of(context).colorScheme.primary),
@@ -394,82 +397,43 @@ class _ShipmentSeparateConsultationScreenState extends State<SeparateConsultatio
         break;
     }
 
-    _executeConsultation(viewModel, queryBuilder);
+    unawaited(_executeConsultation(viewModel, queryBuilder));
   }
 
-  void _executeConsultation(ShipmentSeparateConsultationViewModel viewModel, QueryBuilder? queryBuilder) {
-    // Bug WWWWWWW (CRITICO): captura referencias ao NavigatorState e
-    // ScaffoldMessengerState ANTES do await. Sem isso, o codigo
-    // anterior tinha um problema serio:
-    //
-    // 1. showDialog abre dialog com barrierDismissible: false
-    // 2. await viewModel.performConsultation(...)
-    // 3. Em .then, `if (!mounted) return;` ANTES do Navigator.pop()
-    //
-    // Se a tela fosse desmontada durante o await (deep link,
-    // notificacao, etc), o dialog ficava TRAVADO permanentemente —
-    // usuario nao podia fechar (barrierDismissible: false) e precisava
-    // matar o app. Cenario raro mas catastrofico para UX.
-    //
-    // Solucao: capturar navigator/messenger ANTES do await e usar essas
-    // referencias para fechar o dialog SEMPRE, mesmo se mounted=false.
-    // Os state objects sobrevivem ao desmonte do widget desde que o
-    // ancestral ainda exista (em geral, se a tela foi pop, o overlay do
-    // dialog sera desmontado automaticamente — mas o pop explicito
-    // garante limpeza).
-    final navigator = Navigator.of(context);
-    final messenger = ScaffoldMessenger.of(context);
+  final _loading = DialogHandle();
 
+  Future<void> _executeConsultation(ShipmentSeparateConsultationViewModel viewModel, QueryBuilder? queryBuilder) async {
+    if (_loading.isShowing || !DialogRoutes.current(context)) return;
     unawaited(
-      showDialog<void>(
-        context: context,
-        barrierDismissible: false,
-        builder: (_) => const AlertDialog(
+      _loading.show(
+        context,
+        (_) => const AlertDialog(
           content: Row(children: [CircularProgressIndicator(), SizedBox(width: 16), Text('Consultando...')]),
         ),
-      ).catchError((Object e, StackTrace s) {
-        AppLogger.warning(
-          'Falha ao exibir dialog de consulta em andamento',
-          tag: 'SeparateConsultationScreen',
-          error: e,
-          stackTrace: s,
-        );
-      }),
+      ),
     );
-
-    viewModel
-        .performConsultation(queryBuilder)
-        .then((_) {
-          // Sempre fechar o dialog primeiro, antes de qualquer mounted check.
-          if (navigator.canPop()) navigator.pop();
-
-          if (!mounted) return;
-
-          messenger.showSnackBar(
-            SnackBar(
-              content: Text(
-                viewModel.hasError
-                    ? 'Erro na consulta: ${viewModel.errorMessage}'
-                    : 'Consulta realizada com sucesso! ${viewModel.consultations.length} registros encontrados.',
-              ),
-              backgroundColor: viewModel.hasError ? AppColors.error : AppColors.success,
-              duration: UIConstants.snackBarMediumDuration,
-            ),
-          );
-        })
-        .catchError((error) {
-          if (navigator.canPop()) navigator.pop();
-
-          if (!mounted) return;
-
-          messenger.showSnackBar(
-            SnackBar(
-              content: Text('Erro na consulta: $error'),
-              backgroundColor: AppColors.error,
-              duration: UIConstants.snackBarMediumDuration,
-            ),
-          );
-        });
+    String? error;
+    try {
+      await viewModel.performConsultation(queryBuilder);
+      if (viewModel.hasError) error = viewModel.errorMessage ?? 'Tente novamente.';
+    } catch (e, stackTrace) {
+      AppLogger.warning('Erro na consulta', tag: 'SeparateConsultationScreen', error: e, stackTrace: stackTrace);
+      error = 'Não foi possível concluir a consulta.';
+    } finally {
+      _loading.close();
+    }
+    if (!mounted || !await DialogRoutes.ready(context) || !mounted) return;
+    ScaffoldMessenger.of(context).showSnackBar(
+      SnackBar(
+        content: Text(
+          error != null
+              ? 'Erro na consulta: $error'
+              : 'Consulta realizada com sucesso! ${viewModel.consultations.length} registros encontrados.',
+        ),
+        backgroundColor: error != null ? AppColors.error : AppColors.success,
+        duration: UIConstants.snackBarMediumDuration,
+      ),
+    );
   }
 
   void _handleViewModelState(BuildContext context, ShipmentSeparateConsultationViewModel viewModel) {
@@ -484,12 +448,18 @@ class _ShipmentSeparateConsultationScreenState extends State<SeparateConsultatio
           if (errorMsg != null && errorMsg != _lastShownErrorMessage) {
             _lastShownErrorMessage = errorMsg;
             unawaited(
-              ErrorDialog.showServerError(
-                context,
-                message: 'Erro ao carregar consultas',
-                details: errorMsg,
-                showRetryButton: true,
-                onRetry: () => _refreshData(viewModel),
+              DialogRoutes.show<void>(
+                context: context,
+                barrierDismissible: false,
+                builder: (_) => ErrorDialog(
+                  title: 'Erro do Servidor',
+                  message: 'Erro ao carregar consultas',
+                  details: errorMsg,
+                  showRetryButton: true,
+                  onRetry: () {
+                    if (mounted) _refreshData(viewModel);
+                  },
+                ),
               ).catchError((Object e, StackTrace s) {
                 AppLogger.warning(
                   'Falha ao exibir dialog de erro (consulta separação)',

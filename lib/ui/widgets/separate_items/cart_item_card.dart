@@ -1,30 +1,31 @@
 import 'dart:async';
 
+import 'package:go_router/go_router.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:provider/provider.dart';
-import 'package:go_router/go_router.dart';
 
-import 'package:data7_expedicao/di/locator.dart';
+import 'package:data7_expedicao/core/constants/ui_constants.dart';
 import 'package:data7_expedicao/core/results/app_failure.dart';
-import 'package:data7_expedicao/core/validation/common/socket_validation_helper.dart';
-import 'package:data7_expedicao/domain/services/i_user_session_service.dart';
-import 'package:data7_expedicao/domain/services/picking_state_manager.dart';
 import 'package:data7_expedicao/core/routing/app_router.dart';
+import 'package:data7_expedicao/core/theme/app_colors.dart';
 import 'package:data7_expedicao/core/theme/status_colors.dart';
-import 'package:data7_expedicao/domain/models/situation/expedition_situation_model.dart';
+import 'package:data7_expedicao/core/utils/app_logger.dart';
+import 'package:data7_expedicao/core/validation/common/socket_validation_helper.dart';
+import 'package:data7_expedicao/di/locator.dart';
 import 'package:data7_expedicao/domain/models/expedition_cart_route_internship_consultation_model.dart';
 import 'package:data7_expedicao/domain/models/separate_item_consultation_model.dart';
+import 'package:data7_expedicao/domain/models/situation/expedition_situation_model.dart';
+import 'package:data7_expedicao/domain/models/user_system_models.dart';
+import 'package:data7_expedicao/domain/services/cart_validation_service.dart';
+import 'package:data7_expedicao/domain/services/i_user_session_service.dart';
+import 'package:data7_expedicao/domain/services/picking_state_manager.dart';
 import 'package:data7_expedicao/domain/usecases/get_separation_consultation/get_separation_consultation_usecase.dart';
-import 'package:data7_expedicao/domain/usecases/save_separation_cart/save_separation_cart_usecase.dart';
 import 'package:data7_expedicao/domain/usecases/save_separation_cart/save_separation_cart_params.dart';
 import 'package:data7_expedicao/domain/usecases/save_separation_cart/save_separation_cart_success.dart';
+import 'package:data7_expedicao/domain/usecases/save_separation_cart/save_separation_cart_usecase.dart';
 import 'package:data7_expedicao/presentation/coordinators/cart_separation_coordinator.dart';
 import 'package:data7_expedicao/presentation/viewmodels/separation_items_viewmodel.dart';
-import 'package:data7_expedicao/domain/services/cart_validation_service.dart';
-import 'package:data7_expedicao/domain/models/user_system_models.dart';
-import 'package:data7_expedicao/core/constants/ui_constants.dart';
-import 'package:data7_expedicao/core/theme/app_colors.dart';
-import 'package:data7_expedicao/core/utils/app_logger.dart';
+import 'package:data7_expedicao/ui/widgets/common/dialog_routes.dart';
 import 'package:data7_expedicao/ui/widgets/separate_items/cart_item_card/cart_access_denied_dialog.dart';
 import 'package:data7_expedicao/ui/widgets/separate_items/cart_item_card/cart_cancel_confirmation_dialog.dart';
 import 'package:data7_expedicao/ui/widgets/separate_items/cart_item_card/cart_finalize_confirmation_dialog_content.dart';
@@ -34,8 +35,8 @@ import 'package:data7_expedicao/ui/widgets/separate_items/cart_item_card/cart_it
 import 'package:data7_expedicao/ui/widgets/separate_items/cart_item_card/cart_item_card_header.dart';
 import 'package:data7_expedicao/ui/widgets/separate_items/cart_item_card/cart_item_group_info.dart';
 import 'package:data7_expedicao/ui/widgets/separate_items/cart_item_card/cart_item_sector_info.dart';
-import 'package:data7_expedicao/ui/widgets/separate_items/cart_item_card/cart_no_items_for_sector_dialog.dart';
 import 'package:data7_expedicao/ui/widgets/separate_items/cart_item_card/cart_item_timeline_section.dart';
+import 'package:data7_expedicao/ui/widgets/separate_items/cart_item_card/cart_no_items_for_sector_dialog.dart';
 
 class CartItemCard extends StatefulWidget {
   final ExpeditionCartRouteInternshipConsultationModel cartRouteInternshipConsultation;
@@ -53,7 +54,24 @@ class _CartItemCardState extends State<CartItemCard> {
   String? _lastSyncKey;
   static const _minSyncInterval = Duration(seconds: 2);
   bool _isSaving = false;
-  BuildContext? _loadingDialogContext;
+  final _loading = DialogHandle();
+  bool _actionPending = false;
+
+  @override
+  void dispose() {
+    _loading.dispose();
+    super.dispose();
+  }
+
+  Future<void> _runAction(Future<void> Function(BuildContext) action) async {
+    if (_actionPending || _isSaving || !DialogRoutes.current(context)) return;
+    _actionPending = true;
+    try {
+      await action(context);
+    } finally {
+      _actionPending = false;
+    }
+  }
 
   late final CartSeparationCoordinator _coordinator =
       widget.coordinator ??
@@ -140,11 +158,11 @@ class _CartItemCardState extends State<CartItemCard> {
               situationColor: situationColor,
               isSaving: _isSaving,
               viewModel: widget.viewModel,
-              onSeparate: () => _onSeparateCart(context),
+              onSeparate: () => _runAction(_onSeparateCart),
               onViewReadOnly: () => _onViewCartReadOnly(context),
               onView: () => _onViewCart(context),
               onFinalize: () => _onFinalizeCart(context),
-              onShowCancelDialog: () => _showCancelDialog(context),
+              onShowCancelDialog: () => _runAction(_showCancelDialog),
             ),
           ],
         ),
@@ -155,6 +173,7 @@ class _CartItemCardState extends State<CartItemCard> {
   Future<void> _onSeparateCart(BuildContext context) async {
     final currentCart = _resolveCurrentCart();
     final userModel = await _getUserModel();
+    if (!context.mounted) return;
     final currentUserCode = userModel?.codUsuario;
     final userSectorCode = userModel?.codSetorEstoque;
 
@@ -196,22 +215,27 @@ class _CartItemCardState extends State<CartItemCard> {
       }
     }
 
-    if (context.mounted) {
+    if (context.mounted && await DialogRoutes.ready(context) && context.mounted) {
+      final owner = ModalRoute.of(context);
+      final router = GoRouter.of(context);
+      final messenger = ScaffoldMessenger.of(context);
       final result = await context.push(AppRouter.cardPicking, extra: {'cart': currentCart, 'userModel': userModel});
 
       if (context.mounted && widget.viewModel != null && result != 'save_cart') {
         unawaited(_syncSeparationFromServer(context));
       }
 
-      if (result == 'save_cart' && context.mounted) {
-        ScaffoldMessenger.of(context).showSnackBar(
-          const SnackBar(
-            content: Text('Carrinho salvo com sucesso!'),
-            backgroundColor: AppColors.success,
-            duration: UIConstants.snackBarShortDuration,
-          ),
-        );
-        context.go(AppRouter.separation);
+      if (result == 'save_cart' && owner?.isCurrent == true) {
+        if (messenger.mounted) {
+          messenger.showSnackBar(
+            const SnackBar(
+              content: Text('Carrinho salvo com sucesso!'),
+              backgroundColor: AppColors.success,
+              duration: UIConstants.snackBarShortDuration,
+            ),
+          );
+        }
+        router.go(AppRouter.separation);
       }
     }
   }
@@ -243,12 +267,12 @@ class _CartItemCardState extends State<CartItemCard> {
     if (!context.mounted) return;
 
     unawaited(
-      showDialog<void>(
+      DialogRoutes.show<void>(
         context: context,
         builder: (dialogContext) => CartAccessDeniedDialog(
           actionLabel: actionLabel,
           cartOwnerName: cartOwnerName,
-          onClose: () => Navigator.of(dialogContext).pop(),
+          onClose: () => DialogRoutes.close(dialogContext),
         ),
       ).catchError((Object e, StackTrace s) {
         AppLogger.warning(
@@ -263,11 +287,11 @@ class _CartItemCardState extends State<CartItemCard> {
 
   void _showNoItemsForSectorDialog(BuildContext context, int userSectorCode) {
     unawaited(
-      showDialog<void>(
+      DialogRoutes.show<void>(
         context: context,
         builder: (dialogContext) => CartNoItemsForSectorDialog(
           userSectorCode: userSectorCode,
-          onClose: () => Navigator.of(dialogContext).pop(),
+          onClose: () => DialogRoutes.close(dialogContext),
         ),
       ).catchError((Object e, StackTrace s) {
         AppLogger.warning('Falha ao exibir dialog sem itens do setor', tag: 'CartItemCard', error: e, stackTrace: s);
@@ -275,66 +299,48 @@ class _CartItemCardState extends State<CartItemCard> {
     );
   }
 
-  void _ensureLoadingDialogClosed() {
-    if (_loadingDialogContext == null) return;
-    if (!mounted || !_loadingDialogContext!.mounted) {
-      _loadingDialogContext = null;
-      return;
-    }
-    try {
-      Navigator.of(_loadingDialogContext!).pop();
-    } catch (e) {
-      AppLogger.warning('Erro ao fechar loading: $e', tag: 'CartItemCard');
-    } finally {
-      _loadingDialogContext = null;
-    }
-  }
-
   Future<bool> _onFinalizeCart(BuildContext context) async {
-    if (_isSaving) return false;
+    if (_actionPending || _isSaving || !DialogRoutes.current(context)) return false;
     setState(() => _isSaving = true);
 
-    final socketValidation = SocketValidationHelper.validateSocketState();
-    if (!socketValidation.isValid) {
-      if (mounted) setState(() => _isSaving = false);
-      if (context.mounted) {
-        ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(
-            content: Text(socketValidation.errorMessage ?? 'Conexão não está pronta. Tente novamente.'),
-            backgroundColor: AppColors.error,
-            duration: UIConstants.snackBarMediumDuration,
-          ),
-        );
-      }
-      return false;
-    }
-
-    final currentCart = _resolveCurrentCart();
-    final userModel = await _getUserModel();
-
-    if (!context.mounted) {
-      if (mounted) setState(() => _isSaving = false);
-      return false;
-    }
-
-    final accessValidation = _coordinator.validateAccess(
-      currentUserCode: userModel?.codUsuario,
-      cart: currentCart,
-      userModel: userModel,
-      accessType: CartAccessType.save,
-    );
-
-    if (!accessValidation.canAccess) {
-      if (mounted) setState(() => _isSaving = false);
-      if (context.mounted && accessValidation.cartOwnerName != null) {
-        _showDifferentUserDialog(context, accessValidation.cartOwnerName!, actionLabel: 'salvar');
-      }
-      return false;
-    }
-
-    _showLoadingDialog(context);
-
     try {
+      final socketValidation = SocketValidationHelper.validateSocketState();
+      if (!socketValidation.isValid) {
+        if (context.mounted) {
+          ScaffoldMessenger.of(context).showSnackBar(
+            SnackBar(
+              content: Text(socketValidation.errorMessage ?? 'Conexão não está pronta. Tente novamente.'),
+              backgroundColor: AppColors.error,
+              duration: UIConstants.snackBarMediumDuration,
+            ),
+          );
+        }
+        return false;
+      }
+
+      final currentCart = _resolveCurrentCart();
+      final userModel = await _getUserModel();
+
+      if (!context.mounted) {
+        return false;
+      }
+
+      final accessValidation = _coordinator.validateAccess(
+        currentUserCode: userModel?.codUsuario,
+        cart: currentCart,
+        userModel: userModel,
+        accessType: CartAccessType.save,
+      );
+
+      if (!accessValidation.canAccess) {
+        if (context.mounted && accessValidation.cartOwnerName != null) {
+          _showDifferentUserDialog(context, accessValidation.cartOwnerName!, actionLabel: 'salvar');
+        }
+        return false;
+      }
+
+      if (!await DialogRoutes.ready(context) || !context.mounted) return false;
+      _showLoadingDialog(context);
       final params = SaveSeparationCartParams(
         codUsuarioInicio: currentCart.codUsuarioInicio,
         codCarrinho: currentCart.codCarrinho,
@@ -345,21 +351,21 @@ class _CartItemCardState extends State<CartItemCard> {
       );
 
       await WidgetsBinding.instance.endOfFrame;
+      if (!context.mounted || !_loading.isShowing) return false;
       final outcome = await _coordinator.finalizeCart(
         params,
         confirm: (physical, shortages) async {
-          _ensureLoadingDialogClosed();
+          _loading.close();
           if (!context.mounted) return false;
           final confirmed = await _showFinalizeConfirmationDialog(context, params.codCarrinho, physical, shortages);
-          if (!confirmed || !context.mounted) return false;
+          if (!confirmed || !context.mounted || !DialogRoutes.current(context)) return false;
           _showLoadingDialog(context);
           await WidgetsBinding.instance.endOfFrame;
-          return context.mounted;
+          return context.mounted && _loading.isShowing;
         },
       );
-      if (context.mounted) {
-        _ensureLoadingDialogClosed();
-      }
+      _loading.close();
+      if (!context.mounted) return outcome is FinalizeCartSuccess;
 
       if (outcome is FinalizeCartFailure) {
         if (outcome.failure?.code == 'SAVE_CANCELLED') return false;
@@ -383,7 +389,7 @@ class _CartItemCardState extends State<CartItemCard> {
       return true;
     } on TimeoutException catch (e) {
       AppLogger.error('Timeout ao salvar carrinho', tag: 'CartItemCard', error: e);
-      if (context.mounted) _ensureLoadingDialogClosed();
+      _loading.close();
       if (context.mounted) {
         ScaffoldMessenger.of(context).showSnackBar(
           SnackBar(
@@ -396,7 +402,7 @@ class _CartItemCardState extends State<CartItemCard> {
       return false;
     } catch (e, stackTrace) {
       AppLogger.error('Erro inesperado ao salvar carrinho', tag: 'CartItemCard', error: e, stackTrace: stackTrace);
-      if (context.mounted) _ensureLoadingDialogClosed();
+      _loading.close();
 
       if (context.mounted) {
         ScaffoldMessenger.of(context).showSnackBar(
@@ -408,6 +414,7 @@ class _CartItemCardState extends State<CartItemCard> {
       }
       return false;
     } finally {
+      _loading.close();
       if (mounted) setState(() => _isSaving = false);
     }
   }
@@ -434,7 +441,7 @@ class _CartItemCardState extends State<CartItemCard> {
     if (!context.mounted) return false;
 
     final confirmed =
-        await showDialog<bool>(
+        await DialogRoutes.show<bool>(
           context: context,
           builder: (dialogContext) {
             return ListenableBuilder(
@@ -449,8 +456,8 @@ class _CartItemCardState extends State<CartItemCard> {
                   shortageCount: shortages,
                   hasPending: hasPending,
                   pendingCount: pendingCount,
-                  onCancel: () => Navigator.of(dialogContext).pop(false),
-                  onConfirm: () => Navigator.of(dialogContext).pop(true),
+                  onCancel: () => DialogRoutes.close(dialogContext, false),
+                  onConfirm: () => DialogRoutes.close(dialogContext, true),
                 );
               },
             );
@@ -472,23 +479,23 @@ class _CartItemCardState extends State<CartItemCard> {
     if (!context.mounted) return;
 
     unawaited(
-      showDialog<void>(
-        context: context,
-        barrierDismissible: false,
-        builder: (dialogContext) {
-          _loadingDialogContext = dialogContext;
-          return const AlertDialog(
-            content: Row(children: [CircularProgressIndicator(), SizedBox(width: 16), Text('Finalizando carrinho...')]),
-          );
-        },
-      ).catchError((Object e, StackTrace s) {
-        AppLogger.warning(
-          'Falha ao exibir dialog de carregamento (finalizar carrinho)',
-          tag: 'CartItemCard',
-          error: e,
-          stackTrace: s,
-        );
-      }),
+      _loading
+          .show(
+            context,
+            (_) => const AlertDialog(
+              content: Row(
+                children: [CircularProgressIndicator(), SizedBox(width: 16), Text('Finalizando carrinho...')],
+              ),
+            ),
+          )
+          .catchError((Object e, StackTrace s) {
+            AppLogger.warning(
+              'Falha ao exibir dialog de carregamento (finalizar carrinho)',
+              tag: 'CartItemCard',
+              error: e,
+              stackTrace: s,
+            );
+          }),
     );
   }
 
@@ -496,12 +503,12 @@ class _CartItemCardState extends State<CartItemCard> {
     if (!context.mounted) return;
 
     unawaited(
-      showDialog<void>(
+      DialogRoutes.show<void>(
         context: context,
         builder: (dialogContext) => CartFinalizeSuccessDialog(
           codCarrinho: widget.cartRouteInternshipConsultation.codCarrinho,
           success: success,
-          onOk: () => Navigator.of(dialogContext).pop(),
+          onOk: () => DialogRoutes.close(dialogContext),
         ),
       ).catchError((Object e, StackTrace s) {
         AppLogger.warning(
@@ -518,10 +525,10 @@ class _CartItemCardState extends State<CartItemCard> {
     if (!context.mounted) return;
 
     unawaited(
-      showDialog<void>(
+      DialogRoutes.show<void>(
         context: context,
         builder: (dialogContext) =>
-            CartFinalizeErrorDialog(failure: failure, onOk: () => Navigator.of(dialogContext).pop()),
+            CartFinalizeErrorDialog(failure: failure, onOk: () => DialogRoutes.close(dialogContext)),
       ).catchError((Object e, StackTrace s) {
         AppLogger.warning(
           'Falha ao exibir dialog de erro ao finalizar carrinho',
@@ -559,15 +566,15 @@ class _CartItemCardState extends State<CartItemCard> {
     if (vm.isCancelling) return;
     final success = await vm.cancelCart(currentCart, (request) async {
       if (!context.mounted) return false;
-      return await showDialog<bool>(
+      return await DialogRoutes.show<bool>(
             context: context,
             builder: (dialog) => CartCancelConfirmationDialog(
               codCarrinho: request.stage.codCarrinho,
               nomeCarrinho: request.stage.nomeCarrinho,
               situacaoDescription: request.stage.situacao.description,
               marks: request.marks,
-              onKeep: () => Navigator.pop(dialog, false),
-              onConfirm: () => Navigator.pop(dialog, true),
+              onKeep: () => DialogRoutes.close(dialog, false),
+              onConfirm: () => DialogRoutes.close(dialog, true),
             ),
           ) ??
           false;

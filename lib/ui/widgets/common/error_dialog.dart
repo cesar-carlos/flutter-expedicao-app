@@ -1,10 +1,11 @@
 import 'package:material_ui/material_ui.dart';
 
-import 'package:data7_expedicao/core/utils/app_logger.dart';
 import 'package:data7_expedicao/core/theme/app_colors.dart';
 import 'package:data7_expedicao/core/theme/app_fonts.dart';
 import 'package:data7_expedicao/core/theme/app_text_styles.dart';
 import 'package:data7_expedicao/core/theme/theme_extensions.dart';
+import 'package:data7_expedicao/core/utils/app_logger.dart';
+import 'package:data7_expedicao/ui/widgets/common/dialog_routes.dart';
 
 class ErrorDialog extends StatelessWidget {
   final String title;
@@ -46,12 +47,7 @@ class ErrorDialog extends StatelessWidget {
         );
       },
     ).catchError((Object e, StackTrace s) {
-      AppLogger.warning(
-        'Falha ao exibir dialog de erro do servidor',
-        tag: 'ErrorDialog',
-        error: e,
-        stackTrace: s,
-      );
+      AppLogger.warning('Falha ao exibir dialog de erro do servidor', tag: 'ErrorDialog', error: e, stackTrace: s);
     });
   }
 
@@ -71,12 +67,7 @@ class ErrorDialog extends StatelessWidget {
         );
       },
     ).catchError((Object e, StackTrace s) {
-      AppLogger.warning(
-        'Falha ao exibir dialog de erro de conexão',
-        tag: 'ErrorDialog',
-        error: e,
-        stackTrace: s,
-      );
+      AppLogger.warning('Falha ao exibir dialog de erro de conexão', tag: 'ErrorDialog', error: e, stackTrace: s);
     });
   }
 
@@ -93,12 +84,7 @@ class ErrorDialog extends StatelessWidget {
         return ErrorDialog(title: 'Erro', message: message, details: details, onClose: onClose, showRetryButton: false);
       },
     ).catchError((Object e, StackTrace s) {
-      AppLogger.warning(
-        'Falha ao exibir dialog de erro genérico',
-        tag: 'ErrorDialog',
-        error: e,
-        stackTrace: s,
-      );
+      AppLogger.warning('Falha ao exibir dialog de erro genérico', tag: 'ErrorDialog', error: e, stackTrace: s);
     });
   }
 
@@ -110,12 +96,7 @@ class ErrorDialog extends StatelessWidget {
         return ErrorDialog(title: 'Dados Inválidos', message: message, details: details, showRetryButton: false);
       },
     ).catchError((Object e, StackTrace s) {
-      AppLogger.warning(
-        'Falha ao exibir dialog de erro de validação',
-        tag: 'ErrorDialog',
-        error: e,
-        stackTrace: s,
-      );
+      AppLogger.warning('Falha ao exibir dialog de erro de validação', tag: 'ErrorDialog', error: e, stackTrace: s);
     });
   }
 
@@ -184,7 +165,7 @@ class ErrorDialog extends StatelessWidget {
         if (showRetryButton && onRetry != null)
           TextButton.icon(
             onPressed: () {
-              Navigator.of(context).pop();
+              if (!DialogRoutes.close(context)) return;
               onRetry!();
             },
             icon: const Icon(Icons.refresh),
@@ -193,7 +174,7 @@ class ErrorDialog extends StatelessWidget {
           ),
         TextButton.icon(
           onPressed: () {
-            Navigator.of(context).pop();
+            if (!DialogRoutes.close(context)) return;
             onClose?.call();
           },
           icon: const Icon(Icons.close),

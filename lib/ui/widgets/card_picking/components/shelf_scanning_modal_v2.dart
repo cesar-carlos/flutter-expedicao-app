@@ -1,21 +1,23 @@
 import 'dart:async';
 
-import 'package:material_ui/material_ui.dart';
 import 'package:flutter/services.dart';
 
+import 'package:material_ui/material_ui.dart';
+
 import 'package:data7_expedicao/core/constants/ui_constants.dart';
+import 'package:data7_expedicao/core/localization/localization_extensions.dart';
 import 'package:data7_expedicao/core/services/audio_service.dart';
 import 'package:data7_expedicao/core/services/barcode_broadcast_service.dart';
 import 'package:data7_expedicao/core/services/scanner_mode_coordinator.dart';
 import 'package:data7_expedicao/core/services/shelf_scanning_service.dart';
+import 'package:data7_expedicao/core/theme/app_colors.dart';
+import 'package:data7_expedicao/core/theme/app_fonts.dart';
 import 'package:data7_expedicao/core/utils/app_logger.dart';
 import 'package:data7_expedicao/di/locator.dart';
 import 'package:data7_expedicao/domain/models/scanner_input_mode.dart';
 import 'package:data7_expedicao/presentation/viewmodels/card_picking_viewmodel.dart';
 import 'package:data7_expedicao/presentation/viewmodels/config_viewmodel.dart';
-import 'package:data7_expedicao/core/theme/app_colors.dart';
-import 'package:data7_expedicao/core/theme/app_fonts.dart';
-import 'package:data7_expedicao/core/localization/localization_extensions.dart';
+import 'package:data7_expedicao/ui/widgets/common/dialog_routes.dart';
 
 class ShelfScanningModalV2 extends StatefulWidget {
   final String expectedAddress;
@@ -273,7 +275,7 @@ class _ShelfScanningModalV2State extends State<ShelfScanningModalV2> {
     _validationTimer?.cancel();
 
     _validationTimer = Timer(UIConstants.shortLoadingDelay, () {
-      if (!mounted) return;
+      if (!mounted || _isClosingFromSuccess || ModalRoute.of(context)?.isActive != true) return;
 
       final input = (scannedValue ?? _scanController.text).trim();
       if (input.isEmpty) return;
@@ -298,20 +300,8 @@ class _ShelfScanningModalV2State extends State<ShelfScanningModalV2> {
             );
           }),
         );
-        WidgetsBinding.instance.addPostFrameCallback((_) {
-          unawaited(
-            Future<void>.delayed(Duration.zero, () {
-              if (mounted) Navigator.of(context).pop();
-            }).catchError((Object e, StackTrace s) {
-              AppLogger.warning(
-                'Falha ao fechar modal após validação de prateleira',
-                tag: 'ShelfScanningModalV2',
-                error: e,
-                stackTrace: s,
-              );
-            }),
-          );
-        });
+        final route = ModalRoute.of(context);
+        if (route != null && route.isActive) route.navigator!.removeRoute(route);
       } else {
         _showValidationError();
       }
@@ -466,21 +456,7 @@ class _ShelfScanningModalV2State extends State<ShelfScanningModalV2> {
         if (widget.onBack != null) {
           widget.onBack!();
         } else {
-          final navigator = Navigator.of(context);
-          WidgetsBinding.instance.addPostFrameCallback((_) {
-            unawaited(
-              Future<void>.delayed(Duration.zero, () {
-                if (navigator.mounted) navigator.pop();
-              }).catchError((Object e, StackTrace s) {
-                AppLogger.warning(
-                  'Falha ao fechar modal (PopScope)',
-                  tag: 'ShelfScanningModalV2',
-                  error: e,
-                  stackTrace: s,
-                );
-              }),
-            );
-          });
+          DialogRoutes.close(context);
         }
       },
       child: Builder(
@@ -560,29 +536,7 @@ class _ShelfScanningModalV2State extends State<ShelfScanningModalV2> {
                 ],
               ),
               actions: [
-                if (widget.onBack != null)
-                  TextButton(
-                    onPressed: () {
-                      WidgetsBinding.instance.addPostFrameCallback((_) {
-                        unawaited(
-                          Future<void>.delayed(Duration.zero, () {
-                            if (context.mounted) {
-                              Navigator.of(context).pop();
-                              widget.onBack!();
-                            }
-                          }).catchError((Object e, StackTrace s) {
-                            AppLogger.warning(
-                              'Falha ao voltar do modal de prateleira',
-                              tag: 'ShelfScanningModalV2',
-                              error: e,
-                              stackTrace: s,
-                            );
-                          }),
-                        );
-                      });
-                    },
-                    child: Text(context.l10n.back),
-                  ),
+                if (widget.onBack != null) TextButton(onPressed: widget.onBack, child: Text(context.l10n.back)),
               ],
             ),
           );

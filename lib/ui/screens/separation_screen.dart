@@ -1,33 +1,34 @@
 import 'dart:async';
 
+import 'package:go_router/go_router.dart';
 import 'package:material_ui/material_ui.dart';
+import 'package:provider/provider.dart';
+
+import 'package:data7_expedicao/core/constants/ui_constants.dart';
 import 'package:data7_expedicao/core/results/app_failure.dart';
+import 'package:data7_expedicao/core/routing/app_router.dart';
 import 'package:data7_expedicao/core/theme/app_colors.dart';
 import 'package:data7_expedicao/core/theme/app_fonts.dart';
-import 'package:provider/provider.dart';
-import 'package:go_router/go_router.dart';
-
-import 'package:data7_expedicao/di/locator.dart';
-import 'package:data7_expedicao/core/routing/app_router.dart';
-import 'package:data7_expedicao/core/constants/ui_constants.dart';
-import 'package:data7_expedicao/domain/usecases/resolve_separation_user_link/resolve_separation_user_link_usecase.dart';
-import 'package:data7_expedicao/ui/widgets/common/custom_app_bar.dart';
-import 'package:data7_expedicao/domain/services/i_user_session_service.dart';
-import 'package:data7_expedicao/presentation/viewmodels/separation_viewmodel.dart';
-import 'package:data7_expedicao/domain/models/separate_consultation_model.dart';
-import 'package:data7_expedicao/ui/widgets/separation/separation_filter_modal.dart';
-import 'package:data7_expedicao/ui/widgets/separation_title_with_connection_status.dart';
-import 'package:data7_expedicao/domain/usecases/next_separation_user/next_separation_user_usecase.dart';
-import 'package:data7_expedicao/ui/widgets/separation/separation_card.dart';
-import 'package:data7_expedicao/ui/widgets/separation/separation_list_states.dart';
-import 'package:data7_expedicao/ui/widgets/app_drawer/app_drawer.dart';
 import 'package:data7_expedicao/core/utils/app_logger.dart';
+import 'package:data7_expedicao/di/locator.dart';
+import 'package:data7_expedicao/domain/models/separate_consultation_model.dart';
+import 'package:data7_expedicao/domain/services/i_user_session_service.dart';
 import 'package:data7_expedicao/domain/usecases/get_default_printer/get_default_printer_usecase.dart';
-import 'package:data7_expedicao/domain/usecases/print_expedition_ticket/print_expedition_ticket_usecase.dart';
 import 'package:data7_expedicao/domain/usecases/get_separation_consultation/get_separation_consultation_usecase.dart';
+import 'package:data7_expedicao/domain/usecases/next_separation_user/next_separation_user_usecase.dart';
+import 'package:data7_expedicao/domain/usecases/print_expedition_ticket/print_expedition_ticket_usecase.dart';
+import 'package:data7_expedicao/domain/usecases/resolve_separation_user_link/resolve_separation_user_link_usecase.dart';
+import 'package:data7_expedicao/presentation/coordinators/next_separation_coordinator.dart';
 import 'package:data7_expedicao/presentation/coordinators/separation_print_coordinator.dart';
 import 'package:data7_expedicao/presentation/coordinators/separation_user_link_coordinator.dart';
-import 'package:data7_expedicao/presentation/coordinators/next_separation_coordinator.dart';
+import 'package:data7_expedicao/presentation/viewmodels/separation_viewmodel.dart';
+import 'package:data7_expedicao/ui/widgets/app_drawer/app_drawer.dart';
+import 'package:data7_expedicao/ui/widgets/common/custom_app_bar.dart';
+import 'package:data7_expedicao/ui/widgets/common/dialog_routes.dart';
+import 'package:data7_expedicao/ui/widgets/separation/separation_card.dart';
+import 'package:data7_expedicao/ui/widgets/separation/separation_filter_modal.dart';
+import 'package:data7_expedicao/ui/widgets/separation/separation_list_states.dart';
+import 'package:data7_expedicao/ui/widgets/separation_title_with_connection_status.dart';
 
 /// Tela principal de listagem de separações
 class SeparationScreen extends StatefulWidget {
@@ -475,7 +476,7 @@ class _SeparationScreenState extends State<SeparationScreen> with TickerProvider
     required Color color,
   }) {
     unawaited(
-      showDialog<void>(
+      DialogRoutes.show<void>(
         context: context,
         barrierDismissible: true,
         builder: (dialogContext) => AlertDialog(
@@ -487,7 +488,7 @@ class _SeparationScreenState extends State<SeparationScreen> with TickerProvider
           content: Text(message),
           actions: [
             TextButton(
-              onPressed: () => Navigator.of(dialogContext).pop(),
+              onPressed: () => DialogRoutes.close(dialogContext),
               child: Text('OK', style: AppFonts.inter(color: color)),
             ),
           ],
