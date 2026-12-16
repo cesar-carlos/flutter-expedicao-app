@@ -432,6 +432,22 @@ class SeparatedProductsViewModel extends ChangeNotifier {
   }
 
   bool _eventAffectsCurrentCart(Map<String, dynamic> dataMap) {
+    final bulk = dataMap['BulkSeparation'];
+    final current = _cartRouteInternshipConsultation;
+    if (bulk is Map && current != null) {
+      if (current.origem.code != 'SE' ||
+          bulk['CodEmpresa'] != current.codEmpresa ||
+          bulk['CodSepararEstoque'] != current.codOrigem ||
+          bulk['CodCarrinho'] != current.codCarrinho ||
+          bulk['CodCarrinhoPercurso'] != current.codCarrinhoPercurso ||
+          bulk['ItemCarrinhoPercurso'] != current.item) {
+        return false;
+      }
+      _revision++;
+      _verified = false;
+      _safeNotifyListeners();
+      return true;
+    }
     final mutations = dataMap['Mutation'];
     if (mutations is List) {
       var affectedCurrentCart = false;

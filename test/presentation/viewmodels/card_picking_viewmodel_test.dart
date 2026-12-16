@@ -494,9 +494,32 @@ void main() {
       expect(viewModel.isCartInSeparationStatus, isFalse);
       socket.pauseForServerDisconnect();
       current = open;
+      final pending = Completer<List<SeparateItemConsultationModel>>();
+      final started = Completer<void>();
+      final ready = Completer<void>();
+      repository.onSelect = (_) {
+        if (!started.isCompleted) started.complete();
+        return pending.future;
+      };
+      viewModel.addListener(() {
+        if (viewModel.isCartInSeparationStatus && !ready.isCompleted) ready.complete();
+      });
       await socket.reconnectAfterServerEnd();
-      await Future<void>.delayed(Duration.zero);
+      await started.future;
+      expect(viewModel.isCartInSeparationStatus, isFalse);
+      pending.complete([]);
+      await ready.future;
       expect(viewModel.isCartInSeparationStatus, isTrue);
+      eventRepository.emit(
+        BasicEventModel.create(
+          eventType: Event.update,
+          data: {
+            'Mutation': [],
+            'BulkSeparation': {'CodEmpresa': open.codEmpresa, 'CodSepararEstoque': open.codOrigem, 'CodCarrinho': 999},
+          },
+        ),
+      );
+      expect(viewModel.isCartInSeparationStatus, isFalse);
       socket.pauseForServerDisconnect();
       expect(viewModel.isCartInSeparationStatus, isFalse);
       fail = true;
@@ -595,7 +618,7 @@ void main() {
 
       repository.onSelect = (queryBuilder) async {
         final hasUserSector = queryBuilder.params.any(
-          (param) => param.key == 'CodSetorEstoque' && param.operator == '=' && param.value == 1,
+          (param) => param.key == 'CodSetorEstoque' && param.operator == 'IN' && (param.value as List).contains(1),
         );
         final hasNullSector = queryBuilder.params.any(
           (param) => param.key == 'CodSetorEstoque' && param.operator == 'IS NULL',
@@ -632,6 +655,15 @@ void main() {
       expect(viewModel.getPickedQuantity(item.item), 5);
     });
 
+    test('should reload all sectors when operator has sector zero', () async {
+      repository.onSelect = (query) async {
+        expect(query.params.any((p) => p.key == 'CodSetorEstoque'), isFalse);
+        return [buildPendingItem(item: '1', codProduto: 1, codSetorEstoque: 9)];
+      };
+      await viewModel.initializeCart(buildCart(), userModel: buildUserModel(codSetorEstoque: 0));
+      expect(viewModel.items.single.codSetorEstoque, 9);
+    });
+
     test('user-sector reload pushes sector filtering to the server query', () async {
       final cart = buildCart();
       final item = buildPendingItem(item: '1', codProduto: 1, codSetorEstoque: 1);
@@ -644,7 +676,7 @@ void main() {
 
       await viewModel.initializeCart(cart, userModel: buildUserModel(codSetorEstoque: 1));
 
-      expect(capturedWheres, contains('CodEmpresa = 1 AND CodSepararEstoque = 123 AND CodSetorEstoque = 1'));
+      expect(capturedWheres, contains('CodEmpresa = 1 AND CodSepararEstoque = 123 AND CodSetorEstoque IN (1,0)'));
       expect(capturedWheres, contains('CodEmpresa = 1 AND CodSepararEstoque = 123 AND CodSetorEstoque IS NULL'));
       expect(viewModel.items, hasLength(1));
     });

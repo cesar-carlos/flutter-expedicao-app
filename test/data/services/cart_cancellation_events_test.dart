@@ -1078,21 +1078,24 @@ void main() {
   for (final (action, status) in [
     ('abrir', 'SEPARANDO'),
     ('separarTudo', 'SEPARANDO'),
+    ('reconferirTudo', 'SEPARANDO'),
     ('reabrir', 'SEPARANDO'),
     ('salvar', 'SEPARADO'),
     ('cancelar', 'CANCELADA'),
   ]) {
     test('$action outra sessão atualiza estágio e documento uma vez por recibo', () async {
+      final bulk = action == 'separarTudo' || action == 'reconferirTudo';
+      final count = action == 'separarTudo' ? 'ItensAdicionados' : 'ItensRemovidos';
       final receipt = {
         'CodEmpresa': 1,
         'CodSepararEstoque': 20,
         'CodCarrinho': 5,
         'CodCarrinhoPercurso': 6,
         'ItemCarrinhoPercurso': '00001',
-        if (action == 'separarTudo') ...{
+        if (bulk) ...{
           'CodUsuario': 7,
           'Operacao': '1b37ae03-588c-4e79-be98-7de14217b8a5',
-          'ItensAdicionados': 519,
+          count: 519,
         } else
           'Situacao': status,
       };
@@ -1121,13 +1124,20 @@ void main() {
             id: cart.toString(),
             event: Event.update,
             callback: (event) {
+              if (cart && bulk) {
+                final target = event.data!['BulkSeparation'] as Map;
+                updates.add(
+                  "${target['CodEmpresa']}/${target['CodSepararEstoque']}/${target['CodCarrinhoPercurso']}/${target['ItemCarrinhoPercurso']}/${target['CodCarrinho']}",
+                );
+                return;
+              }
               updates.add(event.data!['Mutation'].single['Situacao'] as String);
             },
           ),
           cart: cart,
         );
       }
-      expect(events.subscriptions, 7);
+      expect(events.subscriptions, 8);
       final remote = BasicEventModel.create(
         session: 'other',
         data: {
@@ -1164,10 +1174,12 @@ void main() {
       }
       final beforeStages = stages.reads;
       final beforeDocuments = documents.reads;
-      if (action == 'separarTudo') {
+      if (bulk) {
         for (final changes in [
           {'Operacao': 'abc'},
-          {'ItensAdicionados': 0},
+          {count: 0},
+          {count: 1.5},
+          {'VersaoEdicao': 'A' * 64},
           {'Situacao': status},
           {'Itens': []},
           {'CodUsuario': 0},
@@ -1189,7 +1201,7 @@ void main() {
       }
       notify(remote);
       notify(
-        action == 'separarTudo'
+        bulk
             ? BasicEventModel.create(
                 session: 'other',
                 data: {
@@ -1200,8 +1212,8 @@ void main() {
             : remote,
       );
       await Future<void>.delayed(Duration.zero);
-      expect(updates, unorderedEquals([status, 'SEPARANDO']));
-      expect(stages.reads, beforeStages + 1);
+      expect(updates, unorderedEquals([bulk ? '1/20/6/00001/5' : status, 'SEPARANDO']));
+      expect(stages.reads, beforeStages + (bulk ? 0 : 1));
       expect(documents.reads, beforeDocuments + 1);
       service.remove('true');
       expect(events.listeners, isNotEmpty);

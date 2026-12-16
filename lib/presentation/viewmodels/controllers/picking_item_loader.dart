@@ -57,7 +57,7 @@ class PickingItemLoader {
     final codEmpresa = cart.codEmpresa;
     final codSepararEstoque = cart.codOrigem;
 
-    final itemsFuture = userSectorCode != null
+    final itemsFuture = userSectorCode != null && userSectorCode != 0
         ? _fetchItemsForUserSector(
             codEmpresa: codEmpresa,
             codSepararEstoque: codSepararEstoque,
@@ -91,7 +91,7 @@ class PickingItemLoader {
     final bySector = QueryBuilder()
       ..equals('CodEmpresa', codEmpresa)
       ..equals('CodSepararEstoque', codSepararEstoque)
-      ..equals('CodSetorEstoque', userSectorCode)
+      ..inList('CodSetorEstoque', [userSectorCode, 0])
       ..allRows(orderField: 'EnderecoDescricao', thenBy: ['Item']);
     final withoutSector = QueryBuilder()
       ..equals('CodEmpresa', codEmpresa)

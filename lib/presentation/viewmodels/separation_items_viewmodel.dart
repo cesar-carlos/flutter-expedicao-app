@@ -674,6 +674,11 @@ class SeparationItemsViewModel extends ChangeNotifier {
   }
 
   bool _eventAffectsCurrentVisibleCarts(Map<String, dynamic> dataMap) {
+    final bulk = dataMap['BulkSeparation'];
+    if (bulk is Map) {
+      return bulk['CodEmpresa'] == _separation?.codEmpresa &&
+          bulk['CodSepararEstoque'] == _separation?.codSepararEstoque;
+    }
     final mutations = dataMap['Mutation'];
     if (mutations is List) {
       for (final mutation in mutations) {

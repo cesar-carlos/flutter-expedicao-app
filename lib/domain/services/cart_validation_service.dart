@@ -29,7 +29,7 @@ class CartValidationService {
           r.codCarrinhoPercurso == cart.codCarrinhoPercurso &&
           r.itemCarrinhoPercurso == cart.item &&
           const {'SP', 'QE'}.contains(r.situacao.code) &&
-          (r.codSetorEstoque == null || r.codSetorEstoque == sector),
+          (sector == 0 || (r.codSetorEstoque ?? 0) == 0 || r.codSetorEstoque == sector),
     );
   }
 
@@ -64,7 +64,7 @@ class CartValidationService {
   }) {
     for (final item in items) {
       final sector = item.codSetorEstoque;
-      if (sector != null && sector != userSectorCode) {
+      if (userSectorCode != 0 && (sector ?? 0) != 0 && sector != userSectorCode) {
         continue;
       }
       if (_isPendingForSector(item)) {
@@ -80,12 +80,11 @@ class CartValidationService {
     required int userSectorCode,
   }) async {
     try {
-      final bySector = await _hasPendingOnQuery(
-        QueryBuilder()
-          ..equals('CodEmpresa', codEmpresa.toString())
-          ..equals('CodSepararEstoque', codOrigem.toString())
-          ..equals('CodSetorEstoque', userSectorCode.toString()),
-      );
+      final query = QueryBuilder()
+        ..equals('CodEmpresa', codEmpresa.toString())
+        ..equals('CodSepararEstoque', codOrigem.toString());
+      if (userSectorCode == 0) return await _hasPendingOnQuery(query);
+      final bySector = await _hasPendingOnQuery(query..inList('CodSetorEstoque', [userSectorCode, 0]));
       if (bySector) {
         return true;
       }

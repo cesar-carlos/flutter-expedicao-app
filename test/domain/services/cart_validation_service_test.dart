@@ -134,6 +134,14 @@ void main() {
       expect(service.hasPendingItemsForUserSector(items: [otherSector, completed], userSectorCode: 7), isFalse);
     });
 
+    for (final (user, product) in [(0, 7), (7, 0)]) {
+      test('should include pending products when operator $user or product $product has sector zero', () async {
+        repo.items = [item(qSep: 0, qTotal: 5, codSetor: product)];
+        expect(service.hasPendingItemsForUserSector(items: repo.items, userSectorCode: user), isTrue);
+        expect(await service.hasItemsForUserSector(codEmpresa: 1, codOrigem: 100, userSectorCode: user), isTrue);
+      });
+    }
+
     test('hasItemsForUserSector retorna true quando ha pendencia no setor', () async {
       repo.items = [item(qSep: 0, qTotal: 5, codSetor: 7)];
 
@@ -180,8 +188,8 @@ class _FakeSeparateItemConsultationRepository implements BasicConsultationReposi
     var filtered = items.where((item) {
       for (final param in queryBuilder.params) {
         if (param.key == 'CodSetorEstoque' &&
-            param.operator == '=' &&
-            item.codSetorEstoque?.toString() != param.value) {
+            param.operator == 'IN' &&
+            !(param.value as List).contains(item.codSetorEstoque)) {
           return false;
         }
         if (param.key == 'CodSetorEstoque' && param.operator == 'IS NULL' && item.codSetorEstoque != null) {

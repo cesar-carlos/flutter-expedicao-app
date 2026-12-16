@@ -67,7 +67,7 @@ Consulte `contratos/consulta-socket.md`, `contratos/where.md`,
 | --- | --- |
 | Filtros | `QueryBuilder.buildWhereParams()` gera `Where` como lista de pares `{key, value}`. |
 | Separações | `SeparationFiltersController` usa igualdade em `CodSetorEstoque`. Para `DataEmissao`, usa início do dia inclusivo e início do próximo dia exclusivo. Evite `LIKE` nesses filtros. |
-| Picking com setor | `PickingItemLoader` mescla as consultas por setor e por `CodSetorEstoque IS NULL`, sem `rawWhere` com `OR`. |
+| Picking com setor | `PickingItemLoader` mescla `CodSetorEstoque IN (setor,0)` e `CodSetorEstoque IS NULL` para operador com setor positivo, sem `rawWhere` com `OR`. |
 | Itens de conferência | O helper exige igualdade com `CodCarrinho` numérico positivo em `conferir.item.consulta` e `conferencia.item.consulta`. |
 
 `allRows()` percorre páginas de 200 registros por padrão. O limite local é
@@ -370,21 +370,38 @@ cancelamento. Sem prova, continuam as verificações de foto, estado e
 autoria. Uma confirmação anterior sem versão permanece bloqueada se o
 estágio estiver aberto.
 
-## Separar tudo em outro coletor
+## F7 e F8 por setor em outro coletor
 
-O aplicativo móvel recebe `separacao.carrinho.separarTudo.listen` após o
-commit. A ação existe no desktop. O lote grava leituras SP e mantém o
-estágio aberto. Não há avisos individuais de inserção para esse lote.
+O desktop executa as duas ações. O móvel acompanha os avisos após o
+commit e não envia comandos de lote.
+
+| Ação | Canal recebido | Contagem de linhas |
+| --- | --- | --- |
+| F7 adiciona os saldos positivos permitidos como SP | `separacao.carrinho.separarTudo.listen` | `ItensAdicionados` |
+| F8 remove todas as SP permitidas do estágio exato | `separacao.carrinho.reconferirTudo.listen` | `ItensRemovidos` |
+
+O servidor resolve o setor do operador do processo por empresa em
+`CaixaOperador`. Só há restrição entre setores positivos diferentes.
+Setor nulo ou zero de qualquer lado permite a operação. O F8 preserva
+QE, CA, outros setores restritos e outros estágios. O estágio permanece
+aberto. O desktop consulta a versão de edição antes de montar a lista.
+O F8 exige `VersaoEdicao` e o F7 admite comandos legados sem versão.
 
 O aviso exige `Session`, `ResponseIn` e uma única linha em `Mutation` com
 `CodEmpresa`, `CodSepararEstoque`, `CodCarrinhoPercurso`, `CodCarrinho`,
 `ItemCarrinhoPercurso` (cinco dígitos, diferente de 00000), `CodUsuario`,
-`Operacao` (UUID v4) e `ItensAdicionados` (inteiro positivo). O último campo
-conta linhas, sem indicar a quantidade física. O recibo omite `Situacao` e
-`Itens`. O coletor deduplica por empresa e operação, relê o estágio exato
-e o documento e atualiza os dados visíveis mesmo sem mudança de situação.
-Um aviso durante a carga fica pendente até a releitura. Um encerramento
-posterior prevalece sobre um aviso atrasado.
+`Operacao` (UUID v4) e a contagem inteira positiva do canal.
+Não inclui `Situacao`, `Itens` ou `VersaoEdicao`.
+
+O móvel deduplica por ação, empresa e operação. O aviso invalida o saldo
+antes da consulta do documento, inclusive se vier de outro setor ou de
+outro carrinho da mesma separação. O detalhe relê itens e carrinhos.
+A bipagem mantém o carrinho selecionado e só libera a edição após reler
+seu estágio e os itens. A lista de produtos separados relê as leituras
+do carrinho afetado. Um aviso durante a carga exige nova leitura.
+A contagem do aviso não altera quantidades locais nem resolve pendências
+de salvar ou cancelar. Após queda, as telas editáveis revalidam o estado
+no servidor sem reenviar mutações.
 
 As listas completas usam `allRows()` com ordenação estável e páginas de 200.
 Na lista de produtos separados, apenas SP e FN de estágio não cancelado

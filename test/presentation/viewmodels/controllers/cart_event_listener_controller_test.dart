@@ -60,24 +60,40 @@ void main() {
       ctrl.start(_buildCart(codEmpresa: 1, codCarrinhoPercurso: 100, item: '1'));
 
       // Evento do MESMO cart (situacao trocada de aguardando para emSeparacao)
-      _emitUpdate(fakeRepo, _buildCartJson(
-        codEmpresa: 1,
-        codCarrinhoPercurso: 100,
-        item: '1',
-        situacao: 'EM SEPARACAO',
-      ));
+      _emitUpdate(
+        fakeRepo,
+        _buildCartJson(codEmpresa: 1, codCarrinhoPercurso: 100, item: '1', situacao: 'EM SEPARACAO'),
+      );
       expect(updates.length, equals(1));
       expect(updates.first.codCarrinhoPercurso, equals(100));
 
       // Evento de OUTRO cart (codCarrinhoPercurso diferente) deve ser ignorado
-      _emitUpdate(fakeRepo, _buildCartJson(
-        codEmpresa: 1,
-        codCarrinhoPercurso: 999,
-        item: '1',
-        situacao: 'EM SEPARACAO',
-      ));
+      _emitUpdate(
+        fakeRepo,
+        _buildCartJson(codEmpresa: 1, codCarrinhoPercurso: 999, item: '1', situacao: 'EM SEPARACAO'),
+      );
       expect(updates.length, equals(1), reason: 'cart diferente nao deve disparar callback');
 
+      ctrl.dispose();
+    });
+
+    test('should refresh the selected cart when another sector changes the same separation', () {
+      final ctrl = makeController();
+      final current = _buildCart(codCarrinhoPercurso: 100, item: '00001');
+      ctrl.start(current);
+      for (final (company, document) in [(2, 1), (1, 2), (1, 1)]) {
+        _emitUpdate(fakeRepo, {
+          'Mutation': [],
+          'BulkSeparation': {
+            'CodEmpresa': company,
+            'CodSepararEstoque': document,
+            'CodCarrinhoPercurso': 900,
+            'CodCarrinho': 7,
+            'ItemCarrinhoPercurso': '00003',
+          },
+        });
+      }
+      expect(updates.single, same(current));
       ctrl.dispose();
     });
 
@@ -108,12 +124,10 @@ void main() {
       ctrl.updateCurrentCart(newer);
 
       // Continua reconhecendo o mesmo cart
-      _emitUpdate(fakeRepo, _buildCartJson(
-        codEmpresa: 1,
-        codCarrinhoPercurso: 100,
-        item: '1',
-        situacao: 'EM SEPARACAO',
-      ));
+      _emitUpdate(
+        fakeRepo,
+        _buildCartJson(codEmpresa: 1, codCarrinhoPercurso: 100, item: '1', situacao: 'EM SEPARACAO'),
+      );
       expect(updates.length, equals(1));
 
       ctrl.dispose();
@@ -123,11 +137,7 @@ void main() {
       final ctrl = makeController();
       ctrl.start(_buildCart(codEmpresa: 1, codCarrinhoPercurso: 100, item: '1'));
 
-      fakeRepo.fire(BasicEventModel(
-        timestamp: DateTime.now(),
-        eventType: Event.update,
-        data: null,
-      ));
+      fakeRepo.fire(BasicEventModel(timestamp: DateTime.now(), eventType: Event.update, data: null));
 
       expect(updates, isEmpty);
       expect(errors, isEmpty);
@@ -141,11 +151,9 @@ void main() {
       final ctrl = makeController();
       ctrl.start(_buildCart(codEmpresa: 1, codCarrinhoPercurso: 100, item: '1'));
 
-      fakeRepo.fire(BasicEventModel(
-        timestamp: DateTime.now(),
-        eventType: Event.update,
-        data: const {'invalid': 'shape'},
-      ));
+      fakeRepo.fire(
+        BasicEventModel(timestamp: DateTime.now(), eventType: Event.update, data: const {'invalid': 'shape'}),
+      );
 
       expect(updates, isEmpty);
       expect(errors, isEmpty);
@@ -163,11 +171,7 @@ void main() {
 }
 
 void _emitUpdate(_FakeEventRepository repo, Map<String, dynamic> data) {
-  repo.fire(BasicEventModel(
-    timestamp: DateTime.now(),
-    eventType: Event.update,
-    data: data,
-  ));
+  repo.fire(BasicEventModel(timestamp: DateTime.now(), eventType: Event.update, data: data));
 }
 
 ExpeditionCartRouteInternshipConsultationModel _buildCart({
@@ -177,12 +181,7 @@ ExpeditionCartRouteInternshipConsultationModel _buildCart({
   String situacao = 'AGUARDANDO',
 }) {
   return ExpeditionCartRouteInternshipConsultationModel.fromJson(
-    _buildCartJson(
-      codEmpresa: codEmpresa,
-      codCarrinhoPercurso: codCarrinhoPercurso,
-      item: item,
-      situacao: situacao,
-    ),
+    _buildCartJson(codEmpresa: codEmpresa, codCarrinhoPercurso: codCarrinhoPercurso, item: item, situacao: situacao),
   );
 }
 
@@ -197,7 +196,7 @@ Map<String, dynamic> _buildCartJson({
     'CodCarrinhoPercurso': codCarrinhoPercurso,
     'Item': item,
     'CodPercursoEstagio': 1,
-    'Origem': 'SEPARACAO_ESTOQUE',
+    'Origem': 'SE',
     'CodOrigem': 1,
     'Situacao': situacao,
     'CarrinhoAgrupador': 'INATIVO',

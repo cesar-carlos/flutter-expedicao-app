@@ -410,33 +410,43 @@ void main() {
       expect(viewModel.carts, isEmpty);
     });
 
-    test('aviso durante a consulta de carrinhos relê itens e estágios da empresa', () async {
-      final separation = buildSeparation();
-      await viewModel.loadSeparationItems(separation);
-      viewModel.startCartEventMonitoring();
-      var reads = 0;
-      cartRepository.onSelect = (query) async {
-        expect(query.fetchAllPages, isTrue);
-        expect(query.params.singleWhere((param) => param.key == 'CodEmpresa').value, separation.codEmpresa);
-        if (++reads == 1) {
-          eventRepository.emit(
-            BasicEventModel.create(
-              eventType: Event.update,
-              data: {
-                'Mutation': [buildCart().toJson()],
-              },
-            ),
-          );
-          return [];
-        }
-        return [buildCart()];
-      };
-      await viewModel.loadSeparationCarts(separation);
-      await Future<void>.delayed(Duration.zero);
-      expect(reads, 2);
-      expect(itemRepository.selectCallCount, 2);
-      expect(viewModel.carts, hasLength(1));
-    });
+    for (final bulk in [true, false]) {
+      test('aviso (lote $bulk) durante a consulta de carrinhos relê itens e estágios da empresa', () async {
+        final separation = buildSeparation();
+        await viewModel.loadSeparationItems(separation);
+        viewModel.startCartEventMonitoring();
+        var reads = 0;
+        cartRepository.onSelect = (query) async {
+          expect(query.fetchAllPages, isTrue);
+          expect(query.params.singleWhere((param) => param.key == 'CodEmpresa').value, separation.codEmpresa);
+          if (++reads == 1) {
+            eventRepository.emit(
+              BasicEventModel.create(
+                eventType: Event.update,
+                data: {
+                  'Mutation': [if (!bulk) buildCart().toJson()],
+                  if (bulk)
+                    'BulkSeparation': {
+                      'CodEmpresa': separation.codEmpresa,
+                      'CodSepararEstoque': separation.codSepararEstoque,
+                      'CodCarrinhoPercurso': 99,
+                      'ItemCarrinhoPercurso': '00003',
+                      'CodCarrinho': 9,
+                    },
+                },
+              ),
+            );
+            return [];
+          }
+          return [buildCart()];
+        };
+        await viewModel.loadSeparationCarts(separation);
+        await Future<void>.delayed(Duration.zero);
+        expect(reads, 2);
+        expect(itemRepository.selectCallCount, 2);
+        expect(viewModel.carts, hasLength(1));
+      });
+    }
 
     test('F12 de conferência relê o detalhe somente para a empresa e separação correspondentes', () async {
       final separation = buildSeparation();

@@ -38,9 +38,9 @@ class CartEventListenerController {
     required SeparateCartInternshipEventRepository eventRepository,
     required void Function(ExpeditionCartRouteInternshipConsultationModel cart) onCartUpdated,
     void Function(String message)? onProcessingError,
-  })  : _eventRepository = eventRepository,
-        _onCartUpdated = onCartUpdated,
-        _onProcessingError = onProcessingError;
+  }) : _eventRepository = eventRepository,
+       _onCartUpdated = onCartUpdated,
+       _onProcessingError = onProcessingError;
 
   bool get isListening => _registered;
 
@@ -104,6 +104,17 @@ class CartEventListenerController {
     if (data == null) return;
 
     try {
+      final bulk = data['BulkSeparation'];
+      final current = _currentCart;
+      if (bulk is Map &&
+          current != null &&
+          current.origem.code == 'SE' &&
+          bulk['CodEmpresa'] == current.codEmpresa &&
+          bulk['CodSepararEstoque'] == current.codOrigem) {
+        // O saldo é compartilhado mesmo quando o lote é de outro carrinho.
+        _onCartUpdated(current);
+        return;
+      }
       final mutationsRaw = data['Mutation'];
       if (mutationsRaw is List) {
         for (final mutation in mutationsRaw) {
@@ -128,10 +139,7 @@ class CartEventListenerController {
     _onCartUpdated(cartData);
   }
 
-  bool _isSameCart(
-    ExpeditionCartRouteInternshipConsultationModel a,
-    ExpeditionCartRouteInternshipConsultationModel b,
-  ) {
+  bool _isSameCart(ExpeditionCartRouteInternshipConsultationModel a, ExpeditionCartRouteInternshipConsultationModel b) {
     return a.codEmpresa == b.codEmpresa && a.codCarrinhoPercurso == b.codCarrinhoPercurso && a.item == b.item;
   }
 }

@@ -267,28 +267,38 @@ void main() {
       expect(repository.selectCallCount, 2);
     });
 
-    test('aviso durante a primeira página provoca uma releitura após a carga', () async {
-      final cart = buildCart();
-      var reads = 0;
-      repository.onSelect = (_) async {
-        if (++reads == 1) {
-          eventRepository.emit(
-            BasicEventModel.create(
-              eventType: Event.update,
-              data: {
-                'Mutation': [cart.toJson()],
-              },
-            ),
-          );
-          return [];
-        }
-        return [buildSeparatedItem()];
-      };
-      await viewModel.loadSeparatedProducts(cart);
-      await Future<void>.delayed(Duration.zero);
-      expect(reads, 2);
-      expect(viewModel.totalQuantity, 2);
-    });
+    for (final bulk in [true, false]) {
+      test('aviso (lote $bulk) durante a primeira página provoca uma releitura após a carga', () async {
+        final cart = buildCart();
+        var reads = 0;
+        repository.onSelect = (_) async {
+          if (++reads == 1) {
+            eventRepository.emit(
+              BasicEventModel.create(
+                eventType: Event.update,
+                data: {
+                  'Mutation': [if (!bulk) cart.toJson()],
+                  if (bulk)
+                    'BulkSeparation': {
+                      'CodEmpresa': cart.codEmpresa,
+                      'CodSepararEstoque': cart.codOrigem,
+                      'CodCarrinhoPercurso': cart.codCarrinhoPercurso,
+                      'ItemCarrinhoPercurso': cart.item,
+                      'CodCarrinho': cart.codCarrinho,
+                    },
+                },
+              ),
+            );
+            return [];
+          }
+          return [buildSeparatedItem()];
+        };
+        await viewModel.loadSeparatedProducts(cart);
+        await Future<void>.delayed(Duration.zero);
+        expect(reads, 2);
+        expect(viewModel.totalQuantity, 2);
+      });
+    }
 
     test('cart event ignores unrelated carts', () async {
       final cart = buildCart();

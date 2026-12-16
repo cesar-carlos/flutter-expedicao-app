@@ -52,6 +52,7 @@ class CartCancellationEvents {
         ('abrir', ExpeditionSituation.separando),
         ('reabrir', ExpeditionSituation.separando),
         ('separarTudo', ExpeditionSituation.separando),
+        ('reconferirTudo', ExpeditionSituation.separando),
         ('cancelar', ExpeditionSituation.cancelada),
         ('salvar', ExpeditionSituation.separado),
       ]) {
@@ -61,8 +62,18 @@ class CartCancellationEvents {
             id: '$_id-$action',
             allEvent: action == 'salvar' || action == 'cancelar',
             event: Event.update,
-            callback: (event) =>
-                unawaited(_handle(event, status, bulk: action == 'separarTudo', reopening: action == 'reabrir')),
+            callback: (event) => unawaited(
+              _handle(
+                event,
+                status,
+                bulkCount: switch (action) {
+                  'separarTudo' => 'ItensAdicionados',
+                  'reconferirTudo' => 'ItensRemovidos',
+                  _ => null,
+                },
+                reopening: action == 'reabrir',
+              ),
+            ),
           ),
         );
       }
@@ -76,6 +87,7 @@ class CartCancellationEvents {
       events.unsubscribe('$_id-abrir');
       events.unsubscribe('$_id-reabrir');
       events.unsubscribe('$_id-separarTudo');
+      events.unsubscribe('$_id-reconferirTudo');
       events.unsubscribe('$_id-cancelar');
       events.unsubscribe('$_id-salvar');
       events.unsubscribe('$_id-conferencia-salvar');
@@ -86,7 +98,7 @@ class CartCancellationEvents {
   Future<void> _handle(
     BasicEventModel event,
     ExpeditionSituation status, {
-    bool bulk = false,
+    String? bulkCount,
     bool reopening = false,
     bool conference = false,
   }) async {
@@ -105,11 +117,12 @@ class CartCancellationEvents {
     if (reopening && (row.length != 6 || (event.session?.trim().isEmpty ?? true) || event.data?['Error'] != null)) {
       return;
     }
+    final bulk = bulkCount != null;
     if (conference || bulk) {
       final user = row['CodUsuario'];
       final cancellation = conference && status == ExpeditionSituation.cancelada;
       final conferenceCount = cancellation ? 'ItensCancelados' : 'ItensFinalizados';
-      final count = row[bulk ? 'ItensAdicionados' : conferenceCount];
+      final count = row[bulkCount ?? conferenceCount];
       final operation = row['Operacao'];
       if ((conference && !_listeners.values.any((listener) => listener.cart)) ||
           (event.session?.trim().isEmpty ?? true) ||
@@ -150,10 +163,25 @@ class CartCancellationEvents {
         (status == ExpeditionSituation.separado || status == ExpeditionSituation.cancelada);
     if (reconcile && ((event.session?.trim().isEmpty ?? true) || event.data?['Error'] != null)) return;
     final key = conference || bulk
-        ? '${bulk ? "SE" : "CO"}/${status.code}/$company/${row['Operacao']}'
+        ? '${bulkCount ?? "CO"}/${status.code}/$company/${row['Operacao']}'
         : '$reopening/$generation/${status.code}/${event.session}/$response/$company/$document/$route/$stage/$cart';
     if (!_seen.add(key)) return;
     if (_seen.length > 128) _seen.remove(_seen.first);
+    if (bulk) {
+      // Invalida antes de qualquer consulta, mesmo se a releitura do documento falhar.
+      _dispatch(
+        true,
+        null,
+        event.session,
+        bulkSeparation: {
+          'CodEmpresa': company,
+          'CodSepararEstoque': document,
+          'CodCarrinhoPercurso': route,
+          'ItemCarrinhoPercurso': stage,
+          'CodCarrinho': cart,
+        },
+      );
+    }
     // O recibo compacto não substitui os modelos completos usados pelas telas.
     Map<String, dynamic>? freshDocument;
     Map<String, dynamic>? freshStage;
@@ -176,7 +204,7 @@ class CartCancellationEvents {
             if (history == null) throw StateError('Reabertura sem estágio atual válido.');
             freshStage = history.original.toJson();
           })
-        else
+        else if (!bulk)
           stages
               .selectConsultation(
                 QueryBuilder()
@@ -192,7 +220,7 @@ class CartCancellationEvents {
                     current.codCarrinhoPercurso != route ||
                     current.item != stage ||
                     current.codCarrinho != cart ||
-                    (!bulk && current.situacao != status)) {
+                    current.situacao != status) {
                   throw StateError('Estágio divergente após alteração do carrinho.');
                 }
                 freshStage = current.toJson();
@@ -246,6 +274,7 @@ class CartCancellationEvents {
     String? session, {
     Map<String, dynamic>? document,
     int? finalizationRoute,
+    Map<String, dynamic>? bulkSeparation,
   }) {
     final update = BasicEventModel.create(
       session: session,
@@ -253,6 +282,7 @@ class CartCancellationEvents {
       data: {
         'Mutation': [?row],
         'FinalizationRoute': ?finalizationRoute,
+        'BulkSeparation': ?bulkSeparation,
         'Separation': ?document,
       },
     );

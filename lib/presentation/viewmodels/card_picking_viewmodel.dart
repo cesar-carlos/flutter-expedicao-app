@@ -134,9 +134,9 @@ class CardPickingViewModel extends ChangeNotifier {
 
     final userSectorCode = _userModel?.codSetorEstoque;
 
-    if (userSectorCode == null) return true;
+    if (userSectorCode == null || userSectorCode == 0) return true;
 
-    return _items.any((item) => item.codSetorEstoque == null || item.codSetorEstoque == userSectorCode);
+    return _items.any((item) => (item.codSetorEstoque ?? 0) == 0 || item.codSetorEstoque == userSectorCode);
   }
 
   PickingState get pickingState => _stateManager.pickingState;
@@ -148,8 +148,11 @@ class CardPickingViewModel extends ChangeNotifier {
 
   bool get isCartInSeparationStatus {
     if (editGuard != null && !_stageVerified) return false;
-    return _cart?.situacao.code == _cartInSeparationCode || _cart?.situacao.code == _cartSeparatingCode;
+    return _hasSeparationStatus;
   }
+
+  bool get _hasSeparationStatus =>
+      _cart?.situacao.code == _cartInSeparationCode || _cart?.situacao.code == _cartSeparatingCode;
 
   bool get hasCartStatusChanged => _cartStatusChanged;
 
@@ -193,7 +196,6 @@ class CardPickingViewModel extends ChangeNotifier {
     if (current.situacao != fresh.situacao) _cartStatusChanged = true;
     _cart = fresh;
     _cartEventController.updateCurrentCart(fresh);
-    _stageVerified = true;
   }
 
   bool _isSavingCart = false;
@@ -493,9 +495,12 @@ class CardPickingViewModel extends ChangeNotifier {
       if (_disposed) return;
 
       startCartEventMonitoring();
+      final revision = _stageRevision;
       await _refreshStage();
+      if (_disposed || revision != _stageRevision) return;
       await _loadCartItems();
-      if (_disposed) return;
+      if (_disposed || revision != _stageRevision) return;
+      _stageVerified = true;
     } catch (e, stackTrace) {
       AppLogger.error(
         'Falha ao inicializar dados do picking',
@@ -864,16 +869,19 @@ class CardPickingViewModel extends ChangeNotifier {
 
     _silentResyncInFlight = true;
     try {
+      final revision = _stageRevision;
       await _refreshStage();
+      if (_disposed || revision != _stageRevision) return;
       final items = await _itemLoader.fetchFilteredItems(
         cart: _cart,
         userSectorCode: _userModel?.codSetorEstoque,
-        includeUnitConversions: isCartInSeparationStatus,
+        includeUnitConversions: _hasSeparationStatus,
       );
-      if (_disposed) return;
+      if (_disposed || revision != _stageRevision) return;
 
       _hasError = false;
       _errorMessage = null;
+      _stageVerified = true;
       _applyLoadedItems(items);
     } catch (e, stackTrace) {
       if (_disposed) return;
@@ -947,12 +955,13 @@ class CardPickingViewModel extends ChangeNotifier {
   Future<void> _loadFilteredItems() async {
     if (_cart == null) return;
 
+    final revision = _stageRevision;
     final items = await _itemLoader.fetchFilteredItems(
       cart: _cart,
       userSectorCode: _userModel?.codSetorEstoque,
-      includeUnitConversions: isCartInSeparationStatus,
+      includeUnitConversions: _hasSeparationStatus,
     );
-    if (_disposed) return;
+    if (_disposed || revision != _stageRevision) return;
     _applyLoadedItems(items);
   }
 
@@ -981,10 +990,8 @@ class CardPickingViewModel extends ChangeNotifier {
     _cart = cartData;
     _cartEventController.updateCurrentCart(cartData);
 
-    if (statusChanged) {
-      _cartStatusChanged = true;
-      _safeNotifyListeners();
-    }
+    if (statusChanged) _cartStatusChanged = true;
+    if (statusChanged || editGuard != null) _safeNotifyListeners();
 
     // Debounce: em rajadas de eventos, só dispara o resync após um curto
     // período de silêncio. `resyncVisibleDataSilently` continua tratando
