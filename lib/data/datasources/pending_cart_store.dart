@@ -69,6 +69,33 @@ class PendingCartStore {
     await _recover(box, key, s);
   }
 
+  Future<void> recoverCarts(int company, Set<int> carts) async {
+    final s = await scope();
+    final box = await _box();
+    final prefix = '${_prefix(s)}$company/';
+    for (final key in box.keys.whereType<String>().where((k) => k.startsWith(prefix)).toList()) {
+      if (await scope() != s) return;
+      final raw = box.get(key);
+      if (raw == null) continue;
+      try {
+        final row = jsonDecode(raw) as Map<String, dynamic>;
+        if (!carts.contains(row['CodCarrinho'])) continue;
+        if (_running.containsKey(key)) {
+          _queued[key] = s;
+        } else {
+          await _recover(box, key, s);
+        }
+      } catch (error, stack) {
+        AppLogger.warning(
+          'Pendência mantida após agrupamento',
+          tag: 'PendingCartStore',
+          error: error,
+          stackTrace: stack,
+        );
+      }
+    }
+  }
+
   Future<void> recover() async {
     final s = await scope();
     final box = await _box();

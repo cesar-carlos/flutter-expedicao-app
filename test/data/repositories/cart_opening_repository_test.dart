@@ -77,6 +77,15 @@ class _Socket {
 }
 
 void main() {
+  test('recuperação exige prova vinculada ao estágio e versão válida', () async {
+    const key = (company: 1, document: 2, cart: 3, route: 4, item: '00001');
+    final socket = _Socket('');
+    expect(await CartEditionRepository(socket: socket).recoveryVersion(key), socket.version);
+    expect(socket.requests.single['Where'], contains(equals({'key': 'Recuperacao', 'value': 'S'})));
+    for (final mode in ['short', 'identity']) {
+      await expectLater(CartEditionRepository(socket: _Socket(mode)).recoveryVersion(key), throwsA(anything));
+    }
+  });
   test('contexto de edição valida vínculo, versão e prova do ciclo anterior', () async {
     const key = (company: 1, document: 2, cart: 3, route: 4, item: '00001');
     final socket = _Socket('');

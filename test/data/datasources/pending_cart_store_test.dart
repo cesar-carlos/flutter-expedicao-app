@@ -95,6 +95,25 @@ void main() {
     await folder.delete(recursive: true);
   });
 
+  test('agrupamento só revisa pendências dos carrinhos e empresa afetados', () async {
+    final store = open();
+    for (final cart in [5, 6, 7]) {
+      await store.run({...row, 'CodCarrinho': cart, 'CodSepararEstoque': 10 + cart}, (_, emit) async {
+        emit();
+        sends++;
+      }, (_) {});
+    }
+    valid = true;
+    checks.clear();
+    await store.recoverCarts(2, {5, 6, 7});
+    expect(checks, isEmpty);
+    await store.recoverCarts(1, {5, 6});
+    expect(checks, [true, true]);
+    expect(sends, 3);
+    final remaining = Hive.box<String>('pending_se_carts').values.single;
+    expect(jsonDecode(remaining)['CodCarrinho'], 7);
+  });
+
   for (final cancel in [false, true]) {
     for (final applied in [true, false]) {
       test('resposta perdida só confirma UUID aplicado e validado cancel=$cancel applied=$applied', () async {

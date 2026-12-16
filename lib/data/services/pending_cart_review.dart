@@ -21,9 +21,11 @@ class PendingCartReview {
     this.scans,
     this.progress,
     this.audit, {
+    required this.recoveryVersion,
     this.reopened,
     this.version,
   });
+  final ReadCartVersion recoveryVersion;
   final ReadCartVersion? version;
   final CheckReopening? reopened;
   final DocumentFinalizationEvents documents;
@@ -41,6 +43,18 @@ class PendingCartReview {
     final route = row['CodCarrinhoPercurso'] as int;
     final cart = row['CodCarrinho'] as int;
     final item = row['ItemCarrinhoPercurso'] as String;
+    final key = (company: company, document: id, route: route, cart: cart, item: item);
+    final initial = documents.generation;
+    // A consulta também valida as ocorrências de falta, inclusive a remoção da última QE.
+    final proof = row.containsKey('Operacao') ? await recoveryVersion(key) : null;
+    if (proof != null && !_versionFormat.hasMatch(proof)) return false;
+    if (initial != documents.generation || !await _check(row, key, confirmed, sealed)) return false;
+    return (proof == null || await recoveryVersion(key) == proof) && initial == documents.generation;
+  }
+
+  Future<bool> _check(Map<String, dynamic> row, EditKey identity, bool confirmed, bool sealed) async {
+    final (:company, :document, :route, :cart, :item) = identity;
+    final id = document;
     final cancel = row['cancel'] as bool;
     final user = row['CodUsuario'] as int;
     QueryBuilder query() => QueryBuilder()..equals('CodEmpresa', company);
@@ -236,10 +250,11 @@ class PendingCartReview {
       }
     }
     final unchanged = !snapshotChanged && current.values.every((r) => r.situacao.code == 'CA');
-    if (remote) {
+    if (!open && (remote || row.containsKey('Operacao'))) {
+      if (!remote && !unchanged) return false;
       // O encerramento de outra sessão torna o comando local inaplicável.
       // Nunca atribuir esse encerramento ao operador da pendência.
-      if (rows.any((r) => r.situacao.code == 'FN' && r.sessionId.trim().isEmpty)) return false;
+      if (remote && rows.any((r) => r.situacao.code == 'FN' && r.sessionId.trim().isEmpty)) return false;
       if (cancelled
           ? rows.any((r) => r.situacao.code != 'CA')
           : (!rows.any((r) => r.situacao.code == 'FN' || r.situacao.code == 'QE') ||
@@ -307,6 +322,7 @@ class PendingCartReview {
       editKey(a) == editKey(b) &&
       a.origem == b.origem &&
       a.codCarrinhoAgrupador == b.codCarrinhoAgrupador &&
+      a.ativo == b.ativo &&
       a.situacao == b.situacao &&
       a.dataInicio == b.dataInicio &&
       a.horaInicio == b.horaInicio &&
@@ -370,6 +386,7 @@ class PendingCartReview {
       ('CO', 'CONFERIDO') => registration == ExpeditionCartSituation.conferindo,
       ('CO', 'AGRUPADO') =>
         registration == ExpeditionCartSituation.liberado &&
+            latest.ativo == Situation.ativo &&
             (latest.codCarrinhoAgrupador ?? 0) > 0 &&
             latest.codCarrinhoAgrupador != latest.codCarrinho,
       ('CO', 'CANCELADA') => registration == ExpeditionCartSituation.separado,

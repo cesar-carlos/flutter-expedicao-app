@@ -232,6 +232,18 @@ nova e estável. No cancelamento, data e hora da auditoria CP devem coincidir
 com o estágio, inclusive para o próprio operador. Um uso posterior CO
 agrupado exige cadastro LIBERADO e agrupador positivo distinto do carrinho.
 
+Para salvar e cancelar com UUID, consultar `separacao.carrinho.edicao` com as
+cinco chaves e `Recuperacao=S` antes e depois da revisão. Exigir o eco exato
+e a mesma `VersaoEdicao`. O servidor verifica as marcas QE, as ocorrências
+e a demanda inclusive com outro carrinho aberto. Mesmo com UUID aplicado,
+reler itens, auditoria, cadastro e histórico do estágio encerrado. Servidor
+sem a consulta atualizada mantém a pendência bloqueada.
+
+Os avisos `conferencia.carrinho.agrupar.listen` e
+`conferencia.carrinho.desagrupar.listen` acionam a revisão das pendências
+das origens e do destino na empresa e sessão do operador, inclusive entre
+telas. Um vínculo ambíguo ou destino incompatível não comprova agrupamento.
+
 A recuperação nunca reenvia o fechamento. Uma resposta perdida com estágio ainda aberto só libera uma nova
 confirmação manual se o estado permanecer coerente. Uma rejeição definitiva
 como `50090` ou `50092` descarta a pendência e dispara releitura. Se a

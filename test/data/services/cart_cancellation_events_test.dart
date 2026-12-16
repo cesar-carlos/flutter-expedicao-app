@@ -73,6 +73,8 @@ class _Events extends Fake implements EventService {
       listener.allEvent,
       const {
         'separacao.finalizar.listen',
+        'conferencia.carrinho.agrupar.listen',
+        'conferencia.carrinho.desagrupar.listen',
         'separacao.carrinho.salvar.listen',
         'separacao.carrinho.cancelar.listen',
       }.contains(eventName),
@@ -241,6 +243,89 @@ class _Receipts extends Fake implements ISeparationFinalizationRepository {
 }
 
 void main() {
+  for (final action in ['agrupar', 'desagrupar']) {
+    test('aviso de $action revisa origens e destino uma vez e rejeita recibo parcial', () async {
+      final events = _Events();
+      final recovered = <Set<int>>[];
+      final service = CartCancellationEvents(
+        events,
+        _Query(ExpeditionCartRouteInternshipConsultationModel.fromJson({})),
+        _Query(SeparateConsultationModel.fromJson({'DataEmissao': '2026-12-12'})),
+        recoverCarts: (company, carts) async {
+          expect(company, 1);
+          recovered.add(carts);
+        },
+      );
+      service.add(EventListenerModel(id: 'group', event: Event.update, callback: (_) {}), cart: true);
+      final listener = events.listeners['conferencia.carrinho.$action.listen']!;
+      final sources = [
+        {'CodCarrinho': 5, 'ItemCarrinhoPercurso': '00001', 'ItemAgrupamento': '00009'},
+        {'CodCarrinho': 6, 'ItemCarrinhoPercurso': '00002', 'ItemAgrupamento': '00010'},
+      ];
+      void send(List<Map<String, Object>> origins) => listener.callback(
+        BasicEventModel.create(
+          session: 'desktop',
+          data: {
+            'ResponseIn': 'r',
+            'Mutation': [
+              {
+                'CodEmpresa': 1,
+                'CodConferir': 20,
+                'CodCarrinhoPercurso': 9,
+                'CodUsuario': 3,
+                'CodCarrinhoAgrupador': 8,
+                'ItemDestino': '00003',
+                'Todos': true,
+                'Origens': origins,
+                'Operacao': '1b37ae03-588c-4e79-be98-7de14217b8a5',
+                'Situacao': action == 'agrupar' ? 'AGRUPADO' : 'CONFERIDO',
+              },
+            ],
+          },
+        ),
+      );
+      send([]);
+      send([sources.first, sources.first]);
+      send([
+        {...sources.first, 'CodCarrinho': 8},
+      ]);
+      expect(recovered, isEmpty);
+      send(sources);
+      send(sources);
+      expect(recovered.single, {5, 6, 8});
+      service.remove('group');
+      expect(events.listeners, isEmpty);
+      service.monitorGrouping();
+      service.monitorGrouping();
+      service.add(EventListenerModel(id: 'screen', event: Event.update, callback: (_) {}), cart: true);
+      service.remove('screen');
+      expect(events.listeners.length, 2);
+      final background = events.listeners['conferencia.carrinho.$action.listen']!;
+      background.callback(
+        BasicEventModel.create(
+          session: 'desktop',
+          data: {
+            'ResponseIn': 'r2',
+            'Mutation': [
+              {
+                'CodEmpresa': 1,
+                'CodConferir': 20,
+                'CodCarrinhoPercurso': 9,
+                'CodUsuario': 3,
+                'CodCarrinhoAgrupador': 8,
+                'ItemDestino': '00003',
+                'Todos': true,
+                'Origens': sources,
+                'Operacao': '2b37ae03-588c-4e79-be98-7de14217b8a5',
+                'Situacao': action == 'agrupar' ? 'AGRUPADO' : 'CONFERIDO',
+              },
+            ],
+          },
+        ),
+      );
+      expect(recovered, hasLength(2));
+    });
+  }
   test('reconexão sem aviso relê estágio e valida edição só enquanto aberto', () async {
     final stage = ExpeditionCartRouteInternshipConsultationModel.fromJson({
       'CodEmpresa': 1,
@@ -643,6 +728,7 @@ void main() {
           scans,
           progress,
           _Table(<ExpeditionCancellationModel>[]),
+          recoveryVersion: (_) async => 'F' * 64,
           version: (_) async => 'C' * 64,
           reopened: (key, user, previous) async => key.item == '00001' && user == 81 && previous == 'A' * 64,
         );
@@ -667,6 +753,7 @@ void main() {
             scans,
             progress,
             _Table(<ExpeditionCancellationModel>[]),
+            recoveryVersion: (_) async => 'F' * 64,
             reopened: (_, _, _) async => true,
             version: (_) async => versions.removeAt(0),
           );
@@ -706,6 +793,7 @@ void main() {
           scans,
           progress,
           _Table(<ExpeditionCancellationModel>[]),
+          recoveryVersion: (_) async => 'F' * 64,
           version: (_) async => versions.isEmpty ? 'C' * 64 : versions.removeAt(0),
           reopened: (_, _, _) async => false,
         );
@@ -785,7 +873,16 @@ void main() {
         final progress = _Query(
           SeparateProgressConsultationModel.fromJson({...key, 'Origem': 'OB', 'ProcessoSeparacao': 'N'}),
         );
-        final review = PendingCartReview(service.finalizations!, stages, physical, scans, progress, audit);
+        final proofs = <String>[];
+        final review = PendingCartReview(
+          service.finalizations!,
+          stages,
+          physical,
+          scans,
+          progress,
+          audit,
+          recoveryVersion: (_) async => proofs.isEmpty ? 'F' * 64 : proofs.removeAt(0),
+        );
         Future<bool> verify() => review.check(pending, confirmed: false);
         receipts.row = SeparationFinalization.parse(automatic);
         expect(await verify(), isFalse);
@@ -817,6 +914,19 @@ void main() {
         };
         final originalRows = scans.rows.toList();
         final originalAudit = audit.rows.toList();
+        final local = {...pending, 'Operacao': receipt['Operacao'], 'VersaoEdicao': 'A' * 64, 'Aplicada': true};
+        proofs.addAll(['A' * 64, 'B' * 64]);
+        expect(await review.check(local, confirmed: true), isFalse, reason: 'versão mudou após o commit');
+        expect(proofs, isEmpty);
+        var historyReads = 0;
+        stages.beforeRead = () {
+          if (++historyReads == 2) stages.row = originalStage.copyWith(codUsuarioFinalizacao: 99);
+        };
+        expect(await review.check(local, confirmed: true), isFalse, reason: 'estágio mudou entre as leituras');
+        expect(historyReads, 2);
+        stages.beforeRead = null;
+        stages.row = originalStage;
+        expect(await review.check(local, confirmed: true), isTrue);
         if (cancel) {
           final applied = {
             ...remote,
@@ -895,6 +1005,7 @@ void main() {
           scans,
           progress,
           audit,
+          recoveryVersion: (_) async => 'F' * 64,
           reopened: (_, user, previous) async => user == 81 && previous == 'A' * 64,
         );
         final proven = {...remote, 'cancel': false};
@@ -942,7 +1053,7 @@ void main() {
         expect(await verify(), isTrue, reason: 'novo uso posterior ao encerramento');
         final beforeGrouping = scans.rows.single;
         scans.rows[0] = beforeGrouping.copyWith(sessionId: 'original');
-        final grouped = {...next.toJson(), 'Origem': 'CO', 'Situacao': 'AGRUPADO'};
+        final grouped = {...next.toJson(), 'Ativo': 'S', 'Origem': 'CO', 'Situacao': 'AGRUPADO'};
         physical.rows[0] = ExpeditionCartModel.fromJson({...key, 'Situacao': 'LIBERADO'});
         for (final target in [null, 3, 8]) {
           stages.extra[0] = ExpeditionCartRouteInternshipConsultationModel.fromJson({
@@ -1352,7 +1463,7 @@ void main() {
           cart: cart,
         );
       }
-      expect(events.subscriptions, 8);
+      expect(events.subscriptions, 10);
       final remote = BasicEventModel.create(
         session: 'other',
         data: {

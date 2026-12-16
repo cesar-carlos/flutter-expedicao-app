@@ -18,6 +18,7 @@ class CartCancellationEvents {
     r'^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$',
     caseSensitive: false,
   );
+  final Future<void> Function(int company, Set<int> carts)? recoverCarts;
   final ReadCartVersion? version;
   final Future<void> Function(int company, int document)? recoverDocument;
   final EventService events;
@@ -34,7 +35,33 @@ class CartCancellationEvents {
     this.finalizations,
     this.version,
     this.recoverDocument,
+    this.recoverCarts,
   });
+
+  bool _backgroundGrouping = false;
+  bool _groupingSubscribed = false;
+
+  // Mantém os avisos ativos entre telas. A sessão e a geração são verificadas em cada aviso.
+  void monitorGrouping() {
+    _subscribeGrouping();
+    _backgroundGrouping = true;
+  }
+
+  void _subscribeGrouping() {
+    if (_groupingSubscribed) return;
+    for (final action in ['agrupar', 'desagrupar']) {
+      events.subscribe(
+        'conferencia.carrinho.$action.listen',
+        EventListenerModel(
+          id: '$_id-conferencia-$action',
+          allEvent: true,
+          event: Event.update,
+          callback: (event) => unawaited(_grouping(event, action)),
+        ),
+      );
+    }
+    _groupingSubscribed = true;
+  }
 
   void add(EventListenerModel listener, {required bool cart}) {
     if (_listeners.isEmpty) {
@@ -43,6 +70,7 @@ class CartCancellationEvents {
         _dispatch(false, row, session);
         _dispatch(true, null, session, document: row, finalizationRoute: route);
       });
+      _subscribeGrouping();
       for (final (action, status) in [
         ('salvar', ExpeditionSituation.conferido),
         ('cancelar', ExpeditionSituation.cancelada),
@@ -98,8 +126,79 @@ class CartCancellationEvents {
       events.unsubscribe('$_id-reconferirTudo');
       events.unsubscribe('$_id-cancelar');
       events.unsubscribe('$_id-salvar');
+      if (!_backgroundGrouping) {
+        events.unsubscribe('$_id-conferencia-agrupar');
+        events.unsubscribe('$_id-conferencia-desagrupar');
+        _groupingSubscribed = false;
+      }
       events.unsubscribe('$_id-conferencia-salvar');
       events.unsubscribe('$_id-conferencia-cancelar');
+    }
+  }
+
+  Future<void> _grouping(BasicEventModel event, String action) async {
+    final recover = recoverCarts;
+    if (recover == null || finalizations?.acceptsEvents == false || (event.session?.trim().isEmpty ?? true)) return;
+    final rows = event.data?['Mutation'];
+    final response = event.data?['ResponseIn'];
+    if (event.data?['Error'] != null ||
+        response is! String ||
+        response.trim().isEmpty ||
+        rows is! List ||
+        rows.length != 1 ||
+        rows.single is! Map) {
+      return;
+    }
+    final row = rows.single as Map;
+    final operation = row['Operacao'];
+    final sources = row['Origens'];
+    bool code(dynamic value) => value is int && value > 0 && value <= 2147483647;
+    bool item(dynamic value) => value is String && value != '00000' && RegExp(r'^\d{5}$').hasMatch(value);
+    if (row.length != 10 ||
+        operation is! String ||
+        !_uuidV4.hasMatch(operation) ||
+        row['Situacao'] != (action == 'agrupar' ? 'AGRUPADO' : 'CONFERIDO') ||
+        !code(row['CodEmpresa']) ||
+        !code(row['CodConferir']) ||
+        !code(row['CodUsuario']) ||
+        !code(row['CodCarrinhoPercurso']) ||
+        !code(row['CodCarrinhoAgrupador']) ||
+        !item(row['ItemDestino']) ||
+        sources is! List ||
+        sources.isEmpty ||
+        sources.length > 1500 ||
+        row['Todos'] is! bool ||
+        (row['Todos'] == false && sources.length != 1)) {
+      return;
+    }
+    final carts = <int>{row['CodCarrinhoAgrupador']};
+    final stages = <String>{row['ItemDestino']};
+    final links = <String>{};
+    for (final source in sources) {
+      if (source is! Map ||
+          source.length != 3 ||
+          !code(source['CodCarrinho']) ||
+          !carts.add(source['CodCarrinho']) ||
+          !item(source['ItemCarrinhoPercurso']) ||
+          !stages.add(source['ItemCarrinhoPercurso']) ||
+          !item(source['ItemAgrupamento']) ||
+          !links.add(source['ItemAgrupamento'])) {
+        return;
+      }
+    }
+    final key = '$action/${finalizations?.generation}/${row['CodEmpresa']}/${operation.toLowerCase()}';
+    if (!_seen.add(key)) return;
+    if (_seen.length > 128) _seen.remove(_seen.first);
+    try {
+      await recover(row['CodEmpresa'], carts);
+    } catch (error, stack) {
+      _seen.remove(key);
+      AppLogger.warning(
+        'Falha na recuperação após agrupamento',
+        tag: 'CartCancellationEvents',
+        error: error,
+        stackTrace: stack,
+      );
     }
   }
 

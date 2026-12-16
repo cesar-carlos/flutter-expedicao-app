@@ -80,6 +80,7 @@ void registerSocketModule(GetIt locator) {
         locator<BasicRepository<SeparationItemModel>>(),
         locator<BasicConsultationRepository<SeparateProgressConsultationModel>>(),
         locator<BasicRepository<ExpeditionCancellationModel>>(),
+        recoveryVersion: locator<CartEditionRepository>().recoveryVersion,
         reopened: locator<CartEditionRepository>().reopened,
         version: locator<CartEditionRepository>().version,
       ).check,
@@ -97,11 +98,18 @@ void registerSocketModule(GetIt locator) {
       locator<ISeparationFinalizationRepository>(),
       active: locator<ActiveSeparations>(),
       server: () => SocketConfig.isInitialized ? SocketConfig.socketUrl : null,
-      recoverPending: () => locator<PendingCartStore>().recover(),
+      recoverPending: () async {
+        try {
+          locator<CartCancellationEvents>().monitorGrouping();
+        } finally {
+          await locator<PendingCartStore>().recover();
+        }
+      },
     ),
   );
   locator.registerLazySingleton(
     () => CartCancellationEvents(
+      recoverCarts: (company, carts) => locator<PendingCartStore>().recoverCarts(company, carts),
       recoverDocument: (company, document) => locator<PendingCartStore>().recoverDocument(company, document),
       version: locator<CartEditGuard>().version,
       locator<EventService>(),
