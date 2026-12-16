@@ -35,7 +35,7 @@ class AddItemSeparationSuccess {
   double get newTotalSeparationQuantity => updatedSeparateItem.quantidadeSeparacao;
 
   double get remainingAvailableQuantity {
-    return updatedSeparateItem.quantidade - updatedSeparateItem.quantidadeSeparacao;
+    return updatedSeparateItem.available.numeric.toDouble();
   }
 
   String get createdItemInfo {
@@ -43,7 +43,7 @@ class AddItemSeparationSuccess {
   }
 
   String get updateInfo {
-    return 'Quantidade de separação atualizada: ${updatedSeparateItem.quantidadeSeparacao.toStringAsFixed(4)}';
+    return 'Quantidade de separação atualizada: ${updatedSeparateItem.exactPhysical.wireValue}';
   }
 
   bool get hasRemainingQuantity => remainingAvailableQuantity > 0;
@@ -53,7 +53,7 @@ class AddItemSeparationSuccess {
     return (updatedSeparateItem.quantidadeSeparacao / updatedSeparateItem.quantidade) * 100;
   }
 
-  bool get isFullySeparated => remainingAvailableQuantity <= 0;
+  bool get isFullySeparated => updatedSeparateItem.exactPhysical.compareTo(updatedSeparateItem.exactQuantity) >= 0;
 
   String get separatorName => createdSeparationItem.nomeSeparador;
 
@@ -61,7 +61,7 @@ class AddItemSeparationSuccess {
 
   String get operationSummary {
     return 'Produto $codProduto: +${addedQuantity.toStringAsFixed(4)} '
-        '(Total: ${newTotalSeparationQuantity.toStringAsFixed(4)}/${updatedSeparateItem.quantidade.toStringAsFixed(4)})';
+        '(Total: ${updatedSeparateItem.exactPhysical.wireValue}/${updatedSeparateItem.exactQuantity.wireValue})';
   }
 
   Map<String, dynamic> get auditInfo {

@@ -1,5 +1,6 @@
 import 'package:flutter/foundation.dart';
 
+import 'package:data7_expedicao/domain/models/stock_shortage_quantity.dart';
 import 'package:data7_expedicao/domain/models/picking_state.dart';
 import 'package:data7_expedicao/domain/models/separate_item_consultation_model.dart';
 
@@ -16,7 +17,9 @@ class PickingStateManager extends ChangeNotifier {
 
   bool get isComplete => _state.isComplete;
 
-  int getPickedQuantity(String itemId) => _state.getPickedQuantity(itemId);
+  StockShortageQuantity picked(String itemId) => _state.picked(itemId);
+
+  num getPickedQuantity(String itemId) => _state.getPickedQuantity(itemId);
 
   bool isItemCompleted(String itemId) => _state.isItemCompleted(itemId);
 
@@ -25,20 +28,25 @@ class PickingStateManager extends ChangeNotifier {
     notifyListeners();
   }
 
-  void updateItemQuantity(String itemId, int quantity) {
+  void updateExact(String itemId, StockShortageQuantity value) {
+    _state = _state.updateExact(itemId, value);
+    notifyListeners();
+  }
+
+  void updateItemQuantity(String itemId, num quantity) {
     _state = _state.updateItemQuantity(itemId, quantity);
     notifyListeners();
   }
 
-  void updateItemQuantityAndAddPending(String itemId, int quantityToAdd, DateTime timestamp) {
-    final current = _state.getPickedQuantity(itemId);
+  void updateItemQuantityAndAddPending(String itemId, num quantityToAdd, DateTime timestamp) {
+    final current = _state.picked(itemId);
     _state = _state
-        .updateItemQuantity(itemId, current + quantityToAdd)
+        .updateExact(itemId, current + StockShortageQuantity.parse(quantityToAdd.toString()))
         .addPendingOperation(itemId, quantityToAdd, timestamp);
     notifyListeners();
   }
 
-  void addPendingOperation(String itemId, int quantity, DateTime timestamp) {
+  void addPendingOperation(String itemId, num quantity, DateTime timestamp) {
     _state = _state.addPendingOperation(itemId, quantity, timestamp);
     notifyListeners();
   }
@@ -60,14 +68,13 @@ class PickingStateManager extends ChangeNotifier {
 
   void revertQuantityAndMarkOperationFailed(
     String itemId,
-    int quantityToRevert,
+    num quantityToRevert,
     DateTime timestamp,
     String? errorMessage,
   ) {
-    final current = _state.getPickedQuantity(itemId);
-    final reverted = current - quantityToRevert;
+    final reverted = _state.picked(itemId).remainingAfter(StockShortageQuantity.parse(quantityToRevert.toString()));
     _state = _state
-        .updateItemQuantity(itemId, reverted < 0 ? 0 : reverted)
+        .updateExact(itemId, reverted)
         .updateOperationStatus(itemId, timestamp, PendingOperationStatus.failed, errorMessage: errorMessage);
     notifyListeners();
   }

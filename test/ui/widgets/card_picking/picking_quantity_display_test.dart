@@ -1,5 +1,7 @@
 import 'package:material_ui/material_ui.dart';
+import 'package:data7_expedicao/ui/widgets/separate_items/separate_item_card.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:data7_expedicao/domain/models/stock_shortage_quantity.dart';
 import 'package:data7_expedicao/domain/models/separate_item_consultation_model.dart';
 import 'package:data7_expedicao/domain/models/expedition_origem_model.dart';
 import 'package:data7_expedicao/domain/models/situation/situation_model.dart';
@@ -33,6 +35,18 @@ void main() {
         quantidadeFaltaEstoque: shortage,
         unidadeMedidas: [],
       );
+      if (shortage == 0) {
+        await tester.pumpWidget(
+          MaterialApp(
+            home: Scaffold(
+              body: SeparateItemCard(item: item.copyWith(quantidade: 2.0001, quantidadeSeparacao: 1.9999)),
+            ),
+          ),
+        );
+        for (final value in ['2,0001', '1,9999', '0,0002']) {
+          expect(find.text(value), findsOneWidget);
+        }
+      }
       final vm = _PickingViewModel(item);
       final controller = TextEditingController(text: '1');
       final focus = FocusNode();
@@ -69,10 +83,12 @@ void main() {
       expect(find.text('5/$expected'), findsOneWidget);
       expect(find.text('Quantidade restante a separar: $remaining'), findsOneWidget);
       expect(controller.text, '1');
+      await tester.enterText(find.byType(TextField), '0,0125');
+      expect(controller.text, '0,0125');
       await tester.enterText(find.byType(TextField), '9');
       expect(controller.text, switch (shortage) {
         3.0 => '2',
-        3.5 => '1',
+        3.5 => '1,5',
         _ => '5',
       });
       expect(tester.takeException(), isNull);
@@ -88,7 +104,9 @@ class _PickingViewModel extends Fake implements CardPickingViewModel {
   @override
   final SeparateItemConsultationModel nextItem;
   @override
+  StockShortageQuantity picked(String itemId) => StockShortageQuantity.parse('5');
+  @override
   int getPickedQuantity(String itemId) => 5;
   @override
-  int get maxQuantityForNextItem => nextItem.remainingPickingQuantity(5);
+  num get maxQuantityForNextItem => nextItem.remainingPickingQuantity(5);
 }

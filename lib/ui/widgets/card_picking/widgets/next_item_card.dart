@@ -15,7 +15,7 @@ class NextItemCard extends StatelessWidget {
   final int completedCount;
   final int totalCount;
   final int? userSectorCode;
-  final int pickedQuantity;
+  final num pickedQuantity;
   final PickingItemState? itemState;
   final bool hasItemsForUserSector;
 
@@ -171,7 +171,8 @@ class NextItemCard extends StatelessWidget {
               theme: theme,
               colorScheme: colorScheme,
               label: 'Separado / previsto',
-              value: '$pickedQuantity/${nextItem.pickingCoverage(0).remaining.replaceAll('.', ',')}',
+              value:
+                  '${itemState?.pickedQuantity.display ?? pickedQuantity}/${nextItem.pickingCoverage(0).remaining.replaceAll('.', ',')}',
               icon: Icons.inventory_2,
             ),
           ),

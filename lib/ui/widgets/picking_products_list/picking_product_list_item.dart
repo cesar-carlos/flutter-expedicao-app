@@ -1,3 +1,4 @@
+import 'package:data7_expedicao/domain/models/stock_shortage_quantity.dart';
 import 'package:data7_expedicao/ui/widgets/card_picking/stock_shortage_button.dart';
 import 'dart:async';
 
@@ -16,9 +17,9 @@ Future<void> _applyPickingQuantityEdit({
   required CardPickingViewModel viewModel,
 }) async {
   try {
-    final newQuantity = int.tryParse(controller.text) ?? 0;
-    if (newQuantity >= 0 && newQuantity <= item.quantidade.toInt()) {
-      final result = await viewModel.updatePickedQuantityWithSync(item.item, newQuantity);
+    final newQuantity = StockShortageQuantity.parse(controller.text, localized: true);
+    if (newQuantity.compareTo(item.physicalTarget) <= 0) {
+      final result = await viewModel.updateExactWithSync(item.item, newQuantity);
       if (!dialogContext.mounted) return;
       Navigator.of(dialogContext).pop();
       ScaffoldMessenger.of(dialogContext).showSnackBar(
@@ -30,6 +31,8 @@ Future<void> _applyPickingQuantityEdit({
         dialogContext,
       ).showSnackBar(const SnackBar(content: Text('Quantidade inválida'), backgroundColor: AppColors.error));
     }
+  } on StockShortageQuantityFailure catch (e) {
+    if (dialogContext.mounted) ScaffoldMessenger.of(dialogContext).showSnackBar(SnackBar(content: Text(e.message)));
   } catch (e, stackTrace) {
     AppLogger.warning(
       'Falha ao aplicar quantidade editada',
@@ -84,8 +87,8 @@ class PickingProductListItem extends StatelessWidget {
     final colorScheme = theme.colorScheme;
 
     final statusColor = isCompleted ? AppColors.success : AppColors.warning;
-    final pickedQuantity = viewModel.getPickedQuantity(item.item);
-    final totalQuantity = item.quantidade.toInt();
+    final pickedQuantity = viewModel.picked(item.item).display;
+    final totalQuantity = item.physicalTarget.display;
 
     return Card(
       margin: const EdgeInsets.only(bottom: 12),
@@ -251,8 +254,8 @@ class PickingProductListItem extends StatelessWidget {
     ThemeData theme,
     ColorScheme colorScheme,
     Color statusColor,
-    int pickedQuantity,
-    int totalQuantity,
+    String pickedQuantity,
+    String totalQuantity,
   ) {
     return Container(
       padding: const EdgeInsets.all(12),
@@ -282,7 +285,7 @@ class PickingProductListItem extends StatelessWidget {
                       style: theme.textTheme.bodyMedium?.copyWith(color: colorScheme.onSurfaceVariant),
                     ),
                     Text(
-                      '$pickedQuantity',
+                      pickedQuantity,
                       style: theme.textTheme.bodyMedium?.copyWith(fontWeight: FontWeight.bold, color: statusColor),
                     ),
                     Text(
@@ -329,7 +332,7 @@ class PickingProductListItem extends StatelessWidget {
   }
 
   void _showEditQuantityDialog(BuildContext context) {
-    final controller = TextEditingController(text: viewModel.getPickedQuantity(item.item).toString());
+    final controller = TextEditingController(text: viewModel.picked(item.item).display);
 
     unawaited(
       showDialog<void>(
@@ -344,7 +347,7 @@ class PickingProductListItem extends StatelessWidget {
               const SizedBox(height: 16),
               TextField(
                 controller: controller,
-                keyboardType: TextInputType.number,
+                keyboardType: const TextInputType.numberWithOptions(decimal: true),
                 decoration: InputDecoration(
                   labelText: 'Quantidade separada',
                   suffixText: item.codUnidadeMedida,
@@ -402,7 +405,7 @@ class PickingProductListItem extends StatelessWidget {
               const Text('Tem certeza que deseja remover a separação deste produto?'),
               const SizedBox(height: 8),
               Text('Produto: ${item.nomeProduto}'),
-              Text('Quantidade separada: ${viewModel.getPickedQuantity(item.item)} ${item.codUnidadeMedida}'),
+              Text('Quantidade separada: ${viewModel.picked(item.item).display} ${item.codUnidadeMedida}'),
             ],
           ),
           actions: [

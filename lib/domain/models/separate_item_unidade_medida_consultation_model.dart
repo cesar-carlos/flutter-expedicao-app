@@ -15,6 +15,7 @@ class SeparateItemUnidadeMedidaConsultationModel {
   final Situation unidadeMedidaPadrao;
   final TipoFatorConversao tipoFatorConversao;
   final double fatorConversao;
+  final String? factorText;
   final String? codigoBarras;
   final String? observacao;
 
@@ -29,6 +30,7 @@ class SeparateItemUnidadeMedidaConsultationModel {
     required this.unidadeMedidaPadrao,
     required this.tipoFatorConversao,
     required this.fatorConversao,
+    this.factorText,
     this.codigoBarras,
     this.observacao,
   });
@@ -58,6 +60,7 @@ class SeparateItemUnidadeMedidaConsultationModel {
       unidadeMedidaPadrao: unidadeMedidaPadrao ?? this.unidadeMedidaPadrao,
       tipoFatorConversao: tipoFatorConversao ?? this.tipoFatorConversao,
       fatorConversao: fatorConversao ?? this.fatorConversao,
+      factorText: fatorConversao == null ? factorText : null,
       codigoBarras: codigoBarras ?? this.codigoBarras,
       observacao: observacao ?? this.observacao,
     );
@@ -73,9 +76,11 @@ class SeparateItemUnidadeMedidaConsultationModel {
       codUnidadeMedida: JsonParse.parseStringOr(json['CodUnidadeMedida'], ''),
       unidadeMedidaDescricao: JsonParse.parseStringOr(json['UnidadeMedidaDescricao'], ''),
       unidadeMedidaPadrao: Situation.fromCodeWithFallback(JsonParse.parseStringOr(json['UnidadeMedidaPadrao'], 'S')),
-      tipoFatorConversao:
-          TipoFatorConversao.fromCodeWithFallback(JsonParse.parseStringOr(json['TipoFatorConversao'], 'M')),
+      tipoFatorConversao: TipoFatorConversao.fromCodeWithFallback(
+        JsonParse.parseStringOr(json['TipoFatorConversao'], 'M'),
+      ),
       fatorConversao: AppHelper.stringToDouble(json['FatorConversao']),
+      factorText: json['FatorConversao']?.toString(),
       codigoBarras: JsonParse.parseStringOrNull(json['CodigoBarras']),
       observacao: JsonParse.parseStringOrNull(json['Observacao']),
     );
@@ -98,7 +103,7 @@ class SeparateItemUnidadeMedidaConsultationModel {
       'UnidadeMedidaDescricao': unidadeMedidaDescricao,
       'UnidadeMedidaPadrao': unidadeMedidaPadrao.code,
       'TipoFatorConversao': tipoFatorConversao.code,
-      'FatorConversao': fatorConversao,
+      'FatorConversao': factorText ?? fatorConversao,
       'CodigoBarras': codigoBarras,
       'Observacao': observacao,
     };

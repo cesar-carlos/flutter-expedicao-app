@@ -2,6 +2,7 @@ import 'dart:async';
 
 import 'package:material_ui/material_ui.dart';
 
+import 'package:data7_expedicao/domain/models/stock_shortage_quantity.dart';
 import 'package:data7_expedicao/core/utils/app_logger.dart';
 import 'package:data7_expedicao/domain/models/separate_item_consultation_model.dart';
 import 'package:data7_expedicao/domain/models/separation_item_status.dart';
@@ -243,17 +244,17 @@ class SeparateItemCard extends StatelessWidget {
   }
 
   Widget _buildQuantityRow(BuildContext context, ThemeData theme, ColorScheme colorScheme, bool isCompleted) {
-    final quantidadeRestante = item.quantidade - item.quantidadeSeparacao;
+    final quantidadeRestante = item.exactQuantity.scaledValue - item.exactPhysical.scaledValue;
 
     return Row(
       children: [
         Expanded(child: _buildUnitColumn(context, theme, colorScheme)),
-        Expanded(child: _buildInfoColumn(context, 'Qtd. Total', item.quantidade.toStringAsFixed(2))),
+        Expanded(child: _buildInfoColumn(context, 'Qtd. Total', item.exactQuantity.wireValue.replaceAll('.', ','))),
         Expanded(
           child: _buildInfoColumn(
             context,
             'Qtd. Separada',
-            item.quantidadeSeparacao.toStringAsFixed(2),
+            item.exactPhysical.wireValue.replaceAll('.', ','),
             color: isCompleted ? AppColors.success : colorScheme.error,
           ),
         ),
@@ -261,8 +262,8 @@ class SeparateItemCard extends StatelessWidget {
           child: _buildInfoColumn(
             context,
             'Qtd. Restante',
-            quantidadeRestante.toStringAsFixed(2),
-            color: quantidadeRestante > 0 ? colorScheme.tertiary : colorScheme.outline,
+            StockShortageQuantity.formatScaled(quantidadeRestante).replaceAll('.', ','),
+            color: quantidadeRestante > BigInt.zero ? colorScheme.tertiary : colorScheme.outline,
           ),
         ),
       ],
@@ -324,12 +325,7 @@ class SeparateItemCard extends StatelessWidget {
         backgroundColor: AppColors.transparent,
         builder: (_) => _UnitsModal(title: item.nomeProduto, units: item.unidadeMedidas),
       ).catchError((Object e, StackTrace s) {
-        AppLogger.warning(
-          'Falha ao exibir modal de unidades',
-          tag: 'SeparateItemCard',
-          error: e,
-          stackTrace: s,
-        );
+        AppLogger.warning('Falha ao exibir modal de unidades', tag: 'SeparateItemCard', error: e, stackTrace: s);
       }),
     );
   }
@@ -493,7 +489,7 @@ class _UnitsModal extends StatelessWidget {
                                   child: _buildUnitInfo(
                                     context,
                                     'Fator Conversão',
-                                    unit.fatorConversao.toStringAsFixed(4),
+                                    (unit.factorText ?? unit.fatorConversao.toStringAsFixed(4)).replaceAll('.', ','),
                                   ),
                                 ),
                                 Expanded(

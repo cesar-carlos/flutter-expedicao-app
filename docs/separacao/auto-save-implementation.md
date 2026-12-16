@@ -16,6 +16,14 @@ setor ou sem setor e todos esses itens estão concluídos segundo
 2. **Finalizar Separação** solicita a confirmação final. O botão fica
    desabilitado enquanto há operações de sincronização pendentes.
 
+## Precisão das quantidades
+
+O coletor aceita vírgula ou ponto e até quatro casas decimais na entrada.
+Cada leitura convertida deve ficar entre 0,0001 e 9999,9999. A conversão
+usa o fator textual completo e bloqueia resultados que exigiriam arredondamento.
+O saldo considera a quantidade física, as quebras de estoque e as leituras
+pendentes em unidades de 0,0001. A reversão de uma leitura usa a mesma escala.
+
 ## Confirmação e fechamento
 
 `finishPicking` evita envios simultâneos, verifica a conexão e interrompe

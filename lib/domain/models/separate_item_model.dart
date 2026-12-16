@@ -1,3 +1,4 @@
+import 'package:data7_expedicao/domain/models/stock_shortage_quantity.dart';
 import 'package:data7_expedicao/core/utils/app_helper.dart';
 import 'package:data7_expedicao/core/utils/json_parse_helpers.dart';
 import 'package:data7_expedicao/domain/models/expedition_origem_model.dart';
@@ -15,6 +16,13 @@ class SeparateItemModel {
   final int codProduto;
   final String codUnidadeMedida;
   final double quantidade;
+  final String? quantityText;
+  final String? physicalText;
+  final String? shortageText;
+  late final exactQuantity = StockShortageQuantity.parse(quantityText ?? quantidade.toString());
+  late final exactPhysical = StockShortageQuantity.parse(physicalText ?? quantidadeSeparacao.toString());
+  late final exactShortage = StockShortageQuantity.parse(shortageText ?? '0');
+  StockShortageQuantity get available => exactQuantity.remainingAfter(exactPhysical).remainingAfter(exactShortage);
   final double quantidadeInterna;
   final double quantidadeExterna;
   final double quantidadeSeparacao;
@@ -31,6 +39,9 @@ class SeparateItemModel {
     required this.codProduto,
     required this.codUnidadeMedida,
     required this.quantidade,
+    this.quantityText,
+    this.physicalText,
+    this.shortageText,
     required this.quantidadeInterna,
     required this.quantidadeExterna,
     required this.quantidadeSeparacao,
@@ -64,6 +75,9 @@ class SeparateItemModel {
       codProduto: codProduto ?? this.codProduto,
       codUnidadeMedida: codUnidadeMedida ?? this.codUnidadeMedida,
       quantidade: quantidade ?? this.quantidade,
+      quantityText: quantidade == null ? quantityText : null,
+      physicalText: quantidadeSeparacao == null ? physicalText : null,
+      shortageText: shortageText,
       quantidadeInterna: quantidadeInterna ?? this.quantidadeInterna,
       quantidadeExterna: quantidadeExterna ?? this.quantidadeExterna,
       quantidadeSeparacao: quantidadeSeparacao ?? this.quantidadeSeparacao,
@@ -86,6 +100,9 @@ class SeparateItemModel {
       codProduto: JsonParse.parseIntOr(json['CodProduto'], 0),
       codUnidadeMedida: JsonParse.parseStringOr(json['CodUnidadeMedida'], ''),
       quantidade: AppHelper.stringToDouble(json['Quantidade']),
+      quantityText: json['Quantidade']?.toString(),
+      physicalText: json['QuantidadeSeparacao']?.toString(),
+      shortageText: json['QuantidadeFaltaEstoque']?.toString(),
       quantidadeInterna: AppHelper.stringToDouble(json['QuantidadeInterna']),
       quantidadeExterna: AppHelper.stringToDouble(json['QuantidadeExterna']),
       quantidadeSeparacao: AppHelper.stringToDouble(json['QuantidadeSeparacao']),
@@ -110,10 +127,11 @@ class SeparateItemModel {
     data['CodLocalArmazenagem'] = codLocalArmazenagem;
     data['CodProduto'] = codProduto;
     data['CodUnidadeMedida'] = codUnidadeMedida;
-    data['Quantidade'] = quantidade.toStringAsFixed(4);
+    data['Quantidade'] = exactQuantity.wireValue;
     data['QuantidadeInterna'] = quantidadeInterna.toStringAsFixed(4);
     data['QuantidadeExterna'] = quantidadeExterna.toStringAsFixed(4);
-    data['QuantidadeSeparacao'] = quantidadeSeparacao.toStringAsFixed(4);
+    data['QuantidadeSeparacao'] = exactPhysical.wireValue;
+    if (shortageText != null) data['QuantidadeFaltaEstoque'] = exactShortage.wireValue;
     return data;
   }
 

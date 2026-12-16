@@ -1,3 +1,4 @@
+import 'package:data7_expedicao/domain/models/stock_shortage_quantity.dart';
 import 'package:data7_expedicao/core/services/barcode_validation_service.dart';
 import 'package:data7_expedicao/core/utils/picking_utils.dart';
 import 'package:data7_expedicao/domain/models/separate_item_consultation_model.dart';
@@ -23,7 +24,7 @@ class PickingScanResolver {
 
   ScanProcessResult resolve({
     required String barcode,
-    required int inputQuantity,
+    required num inputQuantity,
     required bool isCartInSeparation,
     required List<SeparateItemConsultationModel> items,
     SeparateItemConsultationModel? nextItem,
@@ -32,7 +33,8 @@ class PickingScanResolver {
     required String? lastScannedAddress,
     required void Function(String address) onShelfAddressMatched,
     required bool Function(String itemId) isItemCompleted,
-    required int Function(String itemId) getPickedQuantity,
+    required num Function(String itemId) getPickedQuantity,
+    StockShortageQuantity Function(String itemId)? exactPicked,
     bool Function(SeparateItemConsultationModel item)? shouldScanShelfFor,
     void Function(String barcode, DateTime startTime, bool success, String? errorMessage)? onScanRecorded,
     bool allowOutOfSequence = false,
@@ -84,6 +86,7 @@ class PickingScanResolver {
             userSectorCode: userSectorCode,
             isItemCompleted: isItemCompleted,
             getPickedQuantity: getPickedQuantity,
+            exactPicked: exactPicked,
             allowOutOfSequence: allowOutOfSequence,
           );
           if (productResult.status != ScanProcessStatus.wrongProduct &&
@@ -107,6 +110,7 @@ class PickingScanResolver {
       userSectorCode: userSectorCode,
       isItemCompleted: isItemCompleted,
       getPickedQuantity: getPickedQuantity,
+      exactPicked: exactPicked,
       allowOutOfSequence: allowOutOfSequence,
     );
     _recordForResult(record, productResult);
@@ -117,12 +121,13 @@ class PickingScanResolver {
   /// de código de barras e a checagem de quantidade restante.
   ScanProcessResult _resolveProductScan({
     required String trimmedBarcode,
-    required int inputQuantity,
+    required num inputQuantity,
     required List<SeparateItemConsultationModel> items,
     required SeparateItemConsultationModel? expectedNextItem,
     required int? userSectorCode,
     required bool Function(String itemId) isItemCompleted,
-    required int Function(String itemId) getPickedQuantity,
+    required num Function(String itemId) getPickedQuantity,
+    StockShortageQuantity Function(String itemId)? exactPicked,
     required bool allowOutOfSequence,
   }) {
     final validation = BarcodeValidationService.validateScannedBarcode(
@@ -152,16 +157,17 @@ class PickingScanResolver {
 
     if (validation.isValid && validation.expectedItem != null) {
       final item = validation.expectedItem!;
-      final effectiveQuantity = _convertQuantityWithBarcode(item, trimmedBarcode, inputQuantity);
-
-      final pickedQuantity = getPickedQuantity(item.item);
-      final remainingQuantity = item.remainingPickingQuantity(pickedQuantity);
-
-      if (effectiveQuantity > remainingQuantity) {
-        return ScanProcessResult.quantityExceeded(item, effectiveQuantity, remainingQuantity);
+      final effectiveQuantity = item.converterQuantidadePorCodigoBarras(trimmedBarcode, inputQuantity);
+      if (effectiveQuantity == null) {
+        return ScanProcessResult(status: ScanProcessStatus.invalidConversion, expectedItem: item);
       }
-
-      return ScanProcessResult.success(item, effectiveQuantity);
+      final picked =
+          exactPicked?.call(item.item) ?? StockShortageQuantity.parse(getPickedQuantity(item.item).toString());
+      final remaining = item.physicalTarget.remainingAfter(picked);
+      if (effectiveQuantity.compareTo(remaining) > 0) {
+        return ScanProcessResult.quantityExceeded(item, effectiveQuantity.numeric, remaining.numeric);
+      }
+      return ScanProcessResult.success(item, effectiveQuantity.numeric);
     }
 
     if (validation.expectedItem != null) {
@@ -184,6 +190,8 @@ class PickingScanResolver {
         record(false, 'Todos os itens completados');
       case ScanProcessStatus.wrongSector:
         record(false, 'Setor incorreto');
+      case ScanProcessStatus.invalidConversion:
+        record(false, 'Conversão inválida');
       case ScanProcessStatus.quantityExceeded:
         record(false, 'Quantidade excedida');
       case ScanProcessStatus.wrongProduct:
@@ -216,23 +224,5 @@ class PickingScanResolver {
     }
 
     return null;
-  }
-
-  int _convertQuantityWithBarcode(SeparateItemConsultationModel item, String barcode, int inputQuantity) {
-    try {
-      if (item.unidadeMedidas.length <= 1) {
-        return inputQuantity;
-      }
-
-      final convertedQuantity = item.converterQuantidadePorCodigoBarras(barcode, inputQuantity.toDouble());
-
-      if (convertedQuantity != null && convertedQuantity > 0) {
-        return convertedQuantity.toInt();
-      }
-
-      return inputQuantity;
-    } catch (_) {
-      return inputQuantity;
-    }
   }
 }

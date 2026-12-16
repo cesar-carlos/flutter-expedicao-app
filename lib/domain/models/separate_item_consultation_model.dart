@@ -47,18 +47,24 @@ class SeparateItemConsultationModel {
   final double quantidadeInterna;
   final double quantidadeExterna;
   final double quantidadeSeparacao;
+  final String? physicalText;
+  late final exactPhysical =
+      shortageCoverage?.physical ?? StockShortageQuantity.parse(physicalText ?? quantidadeSeparacao.toString());
+  late final exactShortage =
+      shortageCoverage?.shortage ?? StockShortageQuantity.parse((quantidadeFaltaEstoque ?? 0).toString());
+  StockShortageQuantity get physicalTarget => exactQuantity.remainingAfter(exactShortage);
   final double? quantidadeFaltaEstoque;
   final StockShortageCoverage? shortageCoverage;
 
   /// Cobertura da linha com as leituras atuais, inclusive as pendentes de envio.
-  StockShortageCoverage pickingCoverage(int pickedQuantity) => StockShortageCoverage.fromValues(
+  StockShortageCoverage pickingCoverage(num pickedQuantity) => StockShortageCoverage.fromValues(
     shortageCoverage?.demand.wireValue ?? exactQuantity.wireValue,
     pickedQuantity,
-    shortageCoverage?.shortage.wireValue ?? (quantidadeFaltaEstoque ?? 0).toStringAsFixed(4),
+    exactShortage.wireValue,
   );
 
-  int remainingPickingQuantity(int pickedQuantity) =>
-      int.parse(pickingCoverage(pickedQuantity).remaining.split('.').first);
+  num remainingPickingQuantity(num pickedQuantity) =>
+      StockShortageQuantity.parse(pickingCoverage(pickedQuantity).remaining).numeric;
 
   final List<SeparateItemUnidadeMedidaConsultationModel> unidadeMedidas;
 
@@ -97,6 +103,7 @@ class SeparateItemConsultationModel {
     required this.quantidadeInterna,
     required this.quantidadeExterna,
     required this.quantidadeSeparacao,
+    this.physicalText,
     this.quantidadeFaltaEstoque,
     this.shortageCoverage,
     required this.unidadeMedidas,
@@ -174,6 +181,7 @@ class SeparateItemConsultationModel {
       quantidadeInterna: quantidadeInterna ?? this.quantidadeInterna,
       quantidadeExterna: quantidadeExterna ?? this.quantidadeExterna,
       quantidadeSeparacao: quantidadeSeparacao ?? this.quantidadeSeparacao,
+      physicalText: quantidadeSeparacao == null ? physicalText : null,
       quantidadeFaltaEstoque: quantidadeFaltaEstoque ?? this.quantidadeFaltaEstoque,
       shortageCoverage: shortageCoverage == null
           ? null
@@ -261,6 +269,7 @@ class SeparateItemConsultationModel {
       quantidadeInterna: AppHelper.stringToDouble(json['QuantidadeInterna']),
       quantidadeExterna: AppHelper.stringToDouble(json['QuantidadeExterna']),
       quantidadeSeparacao: AppHelper.stringToDouble(json['QuantidadeSeparacao']),
+      physicalText: json['QuantidadeSeparacao']?.toString(),
       unidadeMedidas: unidades,
     );
   }
@@ -307,7 +316,7 @@ class SeparateItemConsultationModel {
       'QuantidadeExterna': quantidadeExterna.toStringAsFixed(4),
       if (quantidadeFaltaEstoque != null)
         'QuantidadeFaltaEstoque': shortageCoverage?.shortage.wireValue ?? quantidadeFaltaEstoque!.toStringAsFixed(4),
-      'QuantidadeSeparacao': shortageCoverage?.physical.wireValue ?? quantidadeSeparacao.toStringAsFixed(4),
+      'QuantidadeSeparacao': exactPhysical.wireValue,
       'UnidadeMedidas': unidadeMedidas.map((unidade) => unidade.toJson()).toList(),
     };
   }
@@ -330,20 +339,23 @@ class SeparateItemConsultationModel {
   bool get isAtivo => ativo == Situation.ativo;
 
   /// Retorna a situação de separação do item
-  SeparationItemStatus get situacaoSeparacao =>
-      SeparationItemStatus.fromQuantities(quantidadeTotal: quantidade, quantidadeSeparacao: quantidadeSeparacao);
+  SeparationItemStatus get situacaoSeparacao => isPendente
+      ? SeparationItemStatus.pendente
+      : isCompletamenteSeparado
+      ? SeparationItemStatus.separado
+      : SeparationItemStatus.parcial;
 
   /// Retorna a quantidade restante para separar
-  double get quantidadeRestante => quantidade - quantidadeSeparacao;
+  double get quantidadeRestante => exactQuantity.remainingAfter(exactPhysical).numeric.toDouble();
 
   /// Verifica se o item está completamente separado
-  bool get isCompletamenteSeparado => quantidadeSeparacao >= quantidade;
+  bool get isCompletamenteSeparado => exactPhysical.compareTo(exactQuantity) >= 0;
 
   /// Verifica se o item está pendente (não foi separado)
-  bool get isPendente => quantidadeSeparacao <= 0;
+  bool get isPendente => !exactPhysical.isPositive;
 
   /// Verifica se o item está parcialmente separado
-  bool get isParcialmenteSeparado => quantidadeSeparacao > 0 && quantidadeSeparacao < quantidade;
+  bool get isParcialmenteSeparado => !isPendente && !isCompletamenteSeparado;
 
   /// Retorna a unidade de medida padrão (onde unidadeMedidaPadrao == Situation.ativo)
   SeparateItemUnidadeMedidaConsultationModel? get unidadeMedidaPadrao =>
@@ -353,34 +365,33 @@ class SeparateItemConsultationModel {
   List<SeparateItemUnidadeMedidaConsultationModel> get unidadesMedidaAlternativas =>
       unidadeMedidas.where((unidade) => unidade.unidadeMedidaPadrao == Situation.inativo).toList();
 
-  /// Converte a quantidade baseada no código de barras fornecido
-  /// Procura pela unidade de medida que corresponde ao código de barras
-  /// e aplica a conversão baseada no tipo de fator (multiplicação ou divisão)
-  ///
-  /// [codigoBarras] - O código de barras escaneado
-  /// [quantidadeRecebida] - A quantidade recebida para ser convertida
-  ///
-  /// Retorna a quantidade convertida ou null se o código de barras não for encontrado
-  double? converterQuantidadePorCodigoBarras(String codigoBarras, double quantidadeRecebida) {
+  /// Converte sem arredondar. Uma fração fora da escala exige revisão do operador.
+  StockShortageQuantity? converterQuantidadePorCodigoBarras(String barcode, num input) {
+    if (input <= 0) return null;
+    final unit = unidadeMedidas.length <= 1 ? null : buscarUnidadeMedidaPorCodigoBarras(barcode);
+    if (!input.isFinite || input > 9999.9999) return null;
+    final BigInt amount;
     try {
-      // Procura pela unidade de medida que corresponde ao código de barras
-      final unidadeMedida = unidadeMedidas.firstWhere(
-        (unidade) => unidade.codigoBarras != null && unidade.codigoBarras!.trim() == codigoBarras.trim(),
-        orElse: () => throw StateError('Código de barras não encontrado: $codigoBarras'),
-      );
-
-      // Aplica a conversão baseada no tipo de fator
-      switch (unidadeMedida.tipoFatorConversao) {
-        case TipoFatorConversao.multiplicacao:
-          return quantidadeRecebida * unidadeMedida.fatorConversao;
-        case TipoFatorConversao.divisao:
-          return unidadeMedida.fatorConversao != 0
-              ? quantidadeRecebida / unidadeMedida.fatorConversao
-              : throw ArgumentError('Fator de conversão não pode ser zero para divisão');
-      }
-    } catch (e) {
+      amount = StockShortageQuantity.parse(input.toString()).scaledValue;
+    } on StockShortageQuantityFailure {
       return null;
     }
+    var scaled = amount;
+    if (unit != null) {
+      final text = unit.factorText ?? unit.fatorConversao.toString();
+      if (!RegExp(r'^\d{1,14}(\.\d{1,14})?$').hasMatch(text)) return null;
+      final parts = text.split('.');
+      final denominator = BigInt.from(10).pow(parts.length == 1 ? 0 : parts.last.length);
+      final numerator = BigInt.parse(parts.join());
+      if (numerator == BigInt.zero) return null;
+      final multiply = unit.tipoFatorConversao == TipoFatorConversao.multiplicacao;
+      final product = amount * (multiply ? numerator : denominator);
+      final divisor = multiply ? denominator : numerator;
+      if (product % divisor != BigInt.zero) return null;
+      scaled = product ~/ divisor;
+    }
+    if (scaled > BigInt.from(99999999)) return null;
+    return StockShortageQuantity.fromScaled(scaled);
   }
 
   /// Busca a unidade de medida pelo código de barras

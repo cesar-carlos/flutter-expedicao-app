@@ -14,7 +14,7 @@ class ScanUiController {
   final AudioService audioService;
   final TextEditingController quantityController;
   final Future<void> Function() onFinishPicking;
-  final Future<bool> Function(SeparateItemConsultationModel item, String barcode, int quantity, int originalQuantity)
+  final Future<bool> Function(SeparateItemConsultationModel item, String barcode, num quantity, num originalQuantity)
   onAddItem;
   final BuildContext? context;
 
@@ -32,7 +32,7 @@ class ScanUiController {
   /// construtor (antipattern reconhecido) e pode ficar invalido
   /// se o widget que criou o controller for desmontado entre o
   /// scan e o callback. O `context!.mounted` previne o crash.
-  void _showQuantityConversionFeedback(int originalQuantity, int convertedQuantity) {
+  void _showQuantityConversionFeedback(num originalQuantity, num convertedQuantity) {
     final ctx = context;
     if (ctx == null || !ctx.mounted) return;
 
@@ -45,7 +45,7 @@ class ScanUiController {
     );
   }
 
-  Future<void> handleScanResult(String barcode, ScanProcessResult scanResult, int inputQuantity) async {
+  Future<void> handleScanResult(String barcode, ScanProcessResult scanResult, num inputQuantity) async {
     // Bug latente anterior: TODAS as chamadas `audioService.play*()`
     // (8 ocorrencias neste arquivo) retornavam Future descartado
     // sem catch. Embora `playSound` ja tenha try/catch interno que
@@ -100,6 +100,14 @@ class ScanUiController {
             expectedItem.codigoBarras ?? 'Código não definido',
           );
         }
+        return;
+      case ScanProcessStatus.invalidConversion:
+        unawaited(audioService.playError());
+        dialogManager.showErrorDialog(
+          barcode,
+          scanResult.expectedItem!.nomeProduto,
+          'Conversão inválida. Confira o fator ou use uma quantidade que resulte em até quatro casas decimais.',
+        );
         return;
       case ScanProcessStatus.quantityExceeded:
         if (scanResult.expectedItem != null &&

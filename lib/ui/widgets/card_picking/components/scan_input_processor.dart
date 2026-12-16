@@ -47,15 +47,13 @@ class ScanInputProcessor {
 
   Future<void> handleSuccessfulItemAddition(
     SeparateItemConsultationModel item,
-    int quantity,
+    num quantity,
     void Function() onResetQuantity,
     void Function() onInvalidateCache,
     Future<void> Function() onCheckSectorCompletion,
   ) async {
     final itemId = item.item;
-    final currentQuantity = _getCurrentQuantity(itemId);
-    final totalQuantity = _getTotalQuantity(item);
-    final isCompletedAfterUpdate = currentQuantity >= totalQuantity;
+    final isCompletedAfterUpdate = viewModel.isItemCompleted(itemId);
 
     onResetQuantity();
     onInvalidateCache();
@@ -103,8 +101,4 @@ class ScanInputProcessor {
       AppLogger.debug('Erro ao fornecer feedback tátil', tag: 'ScanInputProcessor', error: e, stackTrace: stackTrace);
     }
   }
-
-  int _getCurrentQuantity(String itemId) => viewModel.getPickedQuantity(itemId);
-
-  int _getTotalQuantity(SeparateItemConsultationModel item) => item.quantidade.toInt();
 }

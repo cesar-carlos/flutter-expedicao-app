@@ -2,6 +2,7 @@ import 'dart:async';
 import 'package:material_ui/material_ui.dart';
 import 'package:provider/provider.dart';
 
+import 'package:data7_expedicao/domain/models/stock_shortage_quantity.dart';
 import 'package:data7_expedicao/di/locator.dart';
 import 'package:data7_expedicao/core/services/audio_service.dart';
 
@@ -529,7 +530,19 @@ class _PickingCardScanState extends State<PickingCardScan> with AutomaticKeepAli
 
       _scanController.clear();
 
-      final inputQuantity = int.tryParse(_quantityController.text) ?? 1;
+      final num inputQuantity;
+      try {
+        final value = StockShortageQuantity.parse(_quantityController.text, localized: true);
+        if (!value.isPositive) throw const StockShortageQuantityFailure();
+        inputQuantity = value.numeric;
+      } on StockShortageQuantityFailure {
+        _dialogManager.showErrorDialog(
+          barcode,
+          'Quantidade inválida',
+          'Informe uma quantidade positiva com até quatro casas decimais.',
+        );
+        return;
+      }
 
       final scanResult = widget.viewModel.processScan(
         barcode: barcode,
@@ -549,8 +562,8 @@ class _PickingCardScanState extends State<PickingCardScan> with AutomaticKeepAli
   Future<bool> _addItemToSeparation(
     SeparateItemConsultationModel item,
     String barcode,
-    int quantity,
-    int originalQuantity,
+    num quantity,
+    num originalQuantity,
   ) async {
     try {
       final result = await widget.viewModel.addScannedItem(itemId: item.item, quantity: quantity);
@@ -658,12 +671,7 @@ class _PickingCardScanState extends State<PickingCardScan> with AutomaticKeepAli
   }
 
   void _resetQuantityIfNeeded() {
-    if (_quantityController.text.isNotEmpty && int.tryParse(_quantityController.text) != null) {
-      final currentQuantity = int.parse(_quantityController.text);
-      if (currentQuantity > 1) {
-        _quantityController.text = _defaultQuantity;
-      }
-    }
+    if (_quantityController.text != _defaultQuantity) _quantityController.text = _defaultQuantity;
   }
 
   Future<void> _checkAndShowSaveCartModal() => _flowController.checkAndShowSaveCartModal();

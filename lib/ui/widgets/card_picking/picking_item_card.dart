@@ -1,3 +1,4 @@
+import 'package:data7_expedicao/domain/models/stock_shortage_quantity.dart';
 import 'package:data7_expedicao/ui/widgets/card_picking/stock_shortage_button.dart';
 import 'dart:async';
 
@@ -173,8 +174,8 @@ class PickingItemCard extends StatelessWidget {
   Widget _buildQuantityAndActions(BuildContext context, ThemeData theme, ColorScheme colorScheme, Color statusColor) {
     final itemId = item.item;
     final isCompleted = viewModel.isItemCompleted(itemId);
-    final pickedQuantity = viewModel.getPickedQuantity(itemId);
-    final totalQuantity = item.quantidade.toInt();
+    final pickedQuantity = viewModel.picked(itemId).display;
+    final totalQuantity = item.physicalTarget.display;
     final unidade = item.nomeUnidadeMedida;
 
     return Container(
@@ -287,9 +288,10 @@ class PickingItemCard extends StatelessWidget {
   }
 
   void _showQuantityDialog(BuildContext context, String itemId) {
-    final totalQuantity = item.quantidade.toInt();
-    final currentQuantity = viewModel.getPickedQuantity(itemId);
-    int newQuantity = currentQuantity;
+    final totalQuantity = item.physicalTarget.display;
+    final currentQuantity = viewModel.picked(itemId);
+    var newQuantity = currentQuantity;
+    final unit = StockShortageQuantity.parse('1');
 
     unawaited(
       showDialog<void>(
@@ -312,7 +314,13 @@ class PickingItemCard extends StatelessWidget {
                   mainAxisAlignment: MainAxisAlignment.center,
                   children: [
                     IconButton(
-                      onPressed: newQuantity > currentQuantity ? () => setState(() => newQuantity--) : null,
+                      onPressed: newQuantity.compareTo(currentQuantity) > 0
+                          ? () => setState(
+                              () => newQuantity = newQuantity.remainingAfter(currentQuantity).compareTo(unit) <= 0
+                                  ? currentQuantity
+                                  : newQuantity.remainingAfter(unit),
+                            )
+                          : null,
                       icon: const Icon(Icons.remove),
                     ),
                     Container(
@@ -322,12 +330,18 @@ class PickingItemCard extends StatelessWidget {
                         borderRadius: BorderRadius.circular(4),
                       ),
                       child: Text(
-                        '$newQuantity',
+                        newQuantity.display,
                         style: AppFonts.inter(fontSize: UIConstants.largeFontSize, fontWeight: FontWeight.bold),
                       ),
                     ),
                     IconButton(
-                      onPressed: newQuantity < totalQuantity ? () => setState(() => newQuantity++) : null,
+                      onPressed: newQuantity.compareTo(item.physicalTarget) < 0
+                          ? () => setState(
+                              () => newQuantity = item.physicalTarget.remainingAfter(newQuantity).compareTo(unit) <= 0
+                                  ? item.physicalTarget
+                                  : newQuantity + unit,
+                            )
+                          : null,
                       icon: const Icon(Icons.add),
                     ),
                   ],
@@ -360,8 +374,8 @@ class PickingItemCard extends StatelessWidget {
     );
   }
 
-  Future<void> _confirmQuantityChange(BuildContext context, String itemId, int newQuantity) async {
-    final result = await viewModel.updatePickedQuantityWithSync(itemId, newQuantity);
+  Future<void> _confirmQuantityChange(BuildContext context, String itemId, StockShortageQuantity newQuantity) async {
+    final result = await viewModel.updateExactWithSync(itemId, newQuantity);
     if (!context.mounted) return;
     Navigator.of(context).pop();
     final message = result.isSuccess ? result.message : result.message;

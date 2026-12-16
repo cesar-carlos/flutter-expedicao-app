@@ -46,10 +46,10 @@ class _QuantitySelectorCardState extends State<QuantitySelectorCard> {
       _lastNextItemId = newNextItemId;
       if (!mounted) return;
       if (vm != null && widget.controller.text.isNotEmpty) {
-        final current = int.tryParse(widget.controller.text) ?? _minQuantity;
+        final current = num.tryParse(widget.controller.text.replaceAll(',', '.')) ?? _minQuantity;
         final max = vm.maxQuantityForNextItem;
-        final clamped = current.clamp(_minQuantity, max);
-        widget.controller.text = clamped.toString();
+        if (current <= max) return;
+        widget.controller.text = max.toString().replaceAll('.', ',');
         widget.controller.selection = TextSelection.fromPosition(TextPosition(offset: widget.controller.text.length));
       }
     }
@@ -90,9 +90,9 @@ class _QuantitySelectorCardState extends State<QuantitySelectorCard> {
     );
   }
 
-  int get _maxQuantity => widget.viewModel?.maxQuantityForNextItem ?? 999;
+  num get _maxQuantity => widget.viewModel?.maxQuantityForNextItem ?? 999;
 
-  int get _currentQuantity => int.tryParse(widget.controller.text) ?? _minQuantity;
+  num get _currentQuantity => num.tryParse(widget.controller.text.replaceAll(',', '.')) ?? _minQuantity;
 
   void _incrementOnce() {
     if (!mounted) return;
@@ -100,7 +100,11 @@ class _QuantitySelectorCardState extends State<QuantitySelectorCard> {
     final max = _maxQuantity;
 
     if (current < max) {
-      widget.controller.text = (current + 1).toString();
+      widget.controller.text = (current + 1)
+          .clamp(0.0001, max)
+          .toStringAsFixed(4)
+          .replaceFirst(RegExp(r'\.?0+$'), '')
+          .replaceAll('.', ',');
     }
   }
 
@@ -109,7 +113,10 @@ class _QuantitySelectorCardState extends State<QuantitySelectorCard> {
     final current = _currentQuantity;
 
     if (current > _minQuantity) {
-      widget.controller.text = (current - 1).toString();
+      widget.controller.text = (current - 1)
+          .toStringAsFixed(4)
+          .replaceFirst(RegExp(r'\.?0+$'), '')
+          .replaceAll('.', ',');
     }
   }
 
@@ -262,9 +269,13 @@ class _QuantitySelectorCardState extends State<QuantitySelectorCard> {
         controller: widget.controller,
         focusNode: widget.focusNode,
         enabled: widget.enabled,
-        keyboardType: TextInputType.number,
+        keyboardType: const TextInputType.numberWithOptions(decimal: true),
         textAlign: TextAlign.center,
-        inputFormatters: [FilteringTextInputFormatter.digitsOnly, LengthLimitingTextInputFormatter(3)],
+        inputFormatters: [
+          TextInputFormatter.withFunction(
+            (oldValue, newValue) => RegExp(r'^\d{0,4}([,.]\d{0,4})?$').hasMatch(newValue.text) ? newValue : oldValue,
+          ),
+        ],
         onChanged: (value) {
           if (value.isEmpty) {
             widget.controller.text = _minQuantity.toString();
@@ -273,9 +284,9 @@ class _QuantitySelectorCardState extends State<QuantitySelectorCard> {
             );
             return;
           }
-          final intValue = int.tryParse(value);
-          if (intValue != null && intValue > _maxQuantity) {
-            widget.controller.text = _maxQuantity.toString();
+          final parsedQuantity = num.tryParse(value.replaceAll(',', '.'));
+          if (parsedQuantity != null && parsedQuantity > _maxQuantity) {
+            widget.controller.text = _maxQuantity.toString().replaceAll('.', ',');
             widget.controller.selection = TextSelection.fromPosition(
               TextPosition(offset: widget.controller.text.length),
             );
@@ -326,7 +337,7 @@ class _QuantitySelectorCardState extends State<QuantitySelectorCard> {
     final nextItem = viewModel?.nextItem;
     final remaining = nextItem == null || viewModel == null
         ? null
-        : nextItem.pickingCoverage(viewModel.getPickedQuantity(nextItem.item)).remaining.replaceAll('.', ',');
+        : nextItem.physicalTarget.remainingAfter(viewModel.picked(nextItem.item)).wireValue.replaceAll('.', ',');
 
     final helpText = remaining != null
         ? 'Quantidade restante a separar: $remaining'

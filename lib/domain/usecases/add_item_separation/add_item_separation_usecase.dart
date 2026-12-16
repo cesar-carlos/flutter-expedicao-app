@@ -1,3 +1,4 @@
+import 'package:data7_expedicao/domain/models/stock_shortage_quantity.dart';
 import 'package:data7_expedicao/domain/services/cart_registration.dart';
 import 'package:data7_expedicao/domain/services/stock_shortage_pending_guard.dart';
 import 'package:data7_expedicao/core/utils/app_logger.dart';
@@ -82,15 +83,13 @@ class AddItemSeparationUseCase {
       }
 
       // 4. Validar quantidade disponível
-      final availableQuantity = double.parse(
-        (separateItem.quantidade - separateItem.quantidadeSeparacao).toStringAsFixed(4),
-      );
-      if (availableQuantity < params.quantidade) {
+      final availableQuantity = separateItem.available;
+      if (availableQuantity.compareTo(StockShortageQuantity.parse(params.quantidade.toString())) < 0) {
         _recordOperationEnd(operationId, started, false);
         return failure(
           AddItemSeparationFailure.insufficientQuantity(
             requested: params.quantidade,
-            available: availableQuantity,
+            available: availableQuantity.numeric.toDouble(),
             codProduto: params.codProduto,
           ),
         );

@@ -1,3 +1,4 @@
+import 'package:data7_expedicao/domain/models/stock_shortage_quantity.dart';
 import 'package:data7_expedicao/domain/models/separate_item_consultation_model.dart';
 
 /// Estado de operação pendente
@@ -6,7 +7,7 @@ enum PendingOperationStatus { pending, syncing, synced, failed }
 /// Operação pendente de adição de item
 class PendingOperation {
   final String itemId;
-  final int quantity;
+  final num quantity;
   final DateTime timestamp;
   final PendingOperationStatus status;
   final String? errorMessage;
@@ -21,7 +22,7 @@ class PendingOperation {
 
   PendingOperation copyWith({
     String? itemId,
-    int? quantity,
+    num? quantity,
     DateTime? timestamp,
     PendingOperationStatus? status,
     String? errorMessage,
@@ -39,9 +40,9 @@ class PendingOperation {
 /// Modelo de estado para um item de picking
 class PickingItemState {
   final String itemId;
-  final int pickedQuantity;
+  final StockShortageQuantity pickedQuantity;
   final bool isCompleted;
-  final int totalQuantity;
+  final StockShortageQuantity totalQuantity;
   final List<PendingOperation> pendingOperations;
 
   const PickingItemState({
@@ -63,9 +64,9 @@ class PickingItemState {
 
   PickingItemState copyWith({
     String? itemId,
-    int? pickedQuantity,
+    StockShortageQuantity? pickedQuantity,
     bool? isCompleted,
-    int? totalQuantity,
+    StockShortageQuantity? totalQuantity,
     List<PendingOperation>? pendingOperations,
   }) {
     return PickingItemState(
@@ -78,8 +79,8 @@ class PickingItemState {
   }
 
   /// Atualiza a quantidade separada e recalcula se está completo
-  PickingItemState updateQuantity(int newQuantity) {
-    return copyWith(pickedQuantity: newQuantity, isCompleted: newQuantity >= totalQuantity);
+  PickingItemState updateQuantity(StockShortageQuantity newQuantity) {
+    return copyWith(pickedQuantity: newQuantity, isCompleted: newQuantity.compareTo(totalQuantity) >= 0);
   }
 
   /// Marca o item como completo com a quantidade total
@@ -88,7 +89,7 @@ class PickingItemState {
   }
 
   /// Adiciona uma nova operação pendente
-  PickingItemState addPendingOperation(int quantity, DateTime timestamp) {
+  PickingItemState addPendingOperation(num quantity, DateTime timestamp) {
     final newOperation = PendingOperation(
       itemId: itemId,
       quantity: quantity,
@@ -132,9 +133,9 @@ class PickingState {
     for (final item in items) {
       states[item.item] = PickingItemState(
         itemId: item.item,
-        pickedQuantity: item.quantidadeSeparacao.toInt(),
-        isCompleted: item.isCompletamenteSeparado,
-        totalQuantity: item.quantidade.toInt(),
+        pickedQuantity: item.exactPhysical,
+        isCompleted: item.exactPhysical.compareTo(item.physicalTarget) >= 0,
+        totalQuantity: item.physicalTarget,
       );
     }
 
@@ -145,7 +146,10 @@ class PickingState {
   PickingItemState? getItemState(String itemId) => _itemStates[itemId];
 
   /// Atualiza a quantidade de um item
-  PickingState updateItemQuantity(String itemId, int quantity) {
+  PickingState updateItemQuantity(String itemId, num quantity) =>
+      updateExact(itemId, StockShortageQuantity.parse(quantity.toString()));
+
+  PickingState updateExact(String itemId, StockShortageQuantity quantity) {
     final currentState = _itemStates[itemId];
     if (currentState == null) return this;
 
@@ -156,7 +160,7 @@ class PickingState {
   }
 
   /// Adiciona uma operação pendente a um item
-  PickingState addPendingOperation(String itemId, int quantity, DateTime timestamp) {
+  PickingState addPendingOperation(String itemId, num quantity, DateTime timestamp) {
     final currentState = _itemStates[itemId];
     if (currentState == null) return this;
 
@@ -205,8 +209,10 @@ class PickingState {
   }
 
   /// Obtém a quantidade separada de um item
-  int getPickedQuantity(String itemId) {
-    return _itemStates[itemId]?.pickedQuantity ?? 0;
+  StockShortageQuantity picked(String itemId) => _itemStates[itemId]?.pickedQuantity ?? StockShortageQuantity.zero;
+
+  num getPickedQuantity(String itemId) {
+    return picked(itemId).numeric;
   }
 
   /// Verifica se um item foi completado
@@ -239,10 +245,7 @@ class PickingState {
       (sum, state) =>
           sum +
           state.pendingOperations
-              .where(
-                (op) =>
-                    op.status == PendingOperationStatus.pending || op.status == PendingOperationStatus.syncing,
-              )
+              .where((op) => op.status == PendingOperationStatus.pending || op.status == PendingOperationStatus.syncing)
               .length,
     );
   }

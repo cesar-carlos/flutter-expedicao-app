@@ -229,6 +229,28 @@ void main() {
       });
     }
 
+    test('saldo de 0,9999 não permite bipar uma unidade no limite de 14 dígitos', () async {
+      final line = SeparateItemModel.fromJson({
+        ...separateAvailable().toJson(),
+        'Quantidade': '99999999999999.0001',
+        'QuantidadeSeparacao': '99999999999998.0002',
+      }).copyWith();
+      expect(line.available.wireValue, '0.9999');
+      expect(line.toJson()['QuantidadeSeparacao'], '99999999999998.0002');
+      final scans = _TrackingSeparationRepo();
+      final useCase = AddItemSeparationUseCase(
+        separateItemRepository: InMemorySeparateItemRepository([line]),
+        separationItemRepository: scans,
+        userSessionService: FakeUserSessionService(),
+      );
+      final result = await useCase(baseParams(quantidade: 1), userSystem: user());
+      expect(
+        (result.exceptionOrNull() as AddItemSeparationFailure).type,
+        AddItemSeparationFailureType.insufficientQuantity,
+      );
+      expect(scans._rows, isEmpty);
+    });
+
     test('pendência de carrinho impede bipagem', () async {
       final scans = _TrackingSeparationRepo();
       final line = ServerBalanceRepository([separateAvailable()], 8);

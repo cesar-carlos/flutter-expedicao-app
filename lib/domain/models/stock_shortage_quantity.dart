@@ -17,11 +17,29 @@ final class StockShortageQuantity implements Comparable<StockShortageQuantity> {
     );
   }
 
+  factory StockShortageQuantity.fromScaled(BigInt value) {
+    if (value.isNegative || value >= BigInt.from(10).pow(18)) throw const StockShortageQuantityFailure();
+    return StockShortageQuantity._(value);
+  }
+
+  static final zero = StockShortageQuantity._(BigInt.zero);
+  num get numeric => scaledValue % BigInt.from(10000) == BigInt.zero
+      ? (scaledValue ~/ BigInt.from(10000)).toInt()
+      : double.parse(wireValue);
+  String get display => wireValue.replaceFirst(RegExp(r'\.?0+$'), '').replaceAll('.', ',');
+
+  StockShortageQuantity operator +(StockShortageQuantity other) =>
+      StockShortageQuantity.fromScaled(scaledValue + other.scaledValue);
+
+  StockShortageQuantity remainingAfter(StockShortageQuantity other) =>
+      other.scaledValue >= scaledValue ? zero : StockShortageQuantity._(scaledValue - other.scaledValue);
+
   bool get isPositive => scaledValue > BigInt.zero;
 
   String get wireValue => formatScaled(scaledValue);
 
   static String formatScaled(BigInt scaledValue) {
+    if (scaledValue.isNegative) return '-${formatScaled(-scaledValue)}';
     final scale = BigInt.from(10000);
     return '${scaledValue ~/ scale}.${(scaledValue % scale).toString().padLeft(4, '0')}';
   }

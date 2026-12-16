@@ -1,3 +1,4 @@
+import 'package:data7_expedicao/domain/models/stock_shortage_quantity.dart';
 import 'package:data7_expedicao/domain/models/separate_item_consultation_model.dart';
 
 /// Gerencia o cache do "próximo item" a separar no fluxo de picking.
@@ -40,12 +41,14 @@ class NextItemCacheManager {
   /// Quantidade máxima que ainda pode ser separada para o próximo item em
   /// cache, descontando as leituras atuais e a falta registrada na linha.
   /// Mantém o mínimo 1 exigido pelo seletor; a leitura valida o saldo real.
-  int maxQuantity(int Function(String itemId) getPickedQuantity) {
+  num maxQuantity(StockShortageQuantity Function(String itemId) getPickedQuantity) {
     final nextItem = _cache;
     if (nextItem == null) return 999;
     final pickedQuantity = getPickedQuantity(nextItem.item);
-    final remainingQuantity = nextItem.remainingPickingQuantity(pickedQuantity);
-    return remainingQuantity > 0 ? remainingQuantity : 1;
+    final remaining = nextItem.physicalTarget.remainingAfter(pickedQuantity);
+    // Uma caixa pode representar menos de uma unidade do pedido.
+    if (nextItem.unidadeMedidas.length > 1) return 9999.9999;
+    return remaining.numeric.clamp(1, 9999.9999);
   }
 
   SeparateItemConsultationModel? _findNext(

@@ -10,6 +10,7 @@ enum ScanProcessStatus {
   wrongProduct,
   wrongShelf,
   shelfScanned,
+  invalidConversion,
   quantityExceeded,
   success,
 }
@@ -23,10 +24,10 @@ class ScanProcessResult {
   final ScanProcessStatus status;
   final SeparateItemConsultationModel? expectedItem;
   final SeparateItemConsultationModel? scannedItem;
-  final int? convertedQuantity;
+  final num? convertedQuantity;
   final int? userSectorCode;
-  final int? requestedQuantity;
-  final int? availableQuantity;
+  final num? requestedQuantity;
+  final num? availableQuantity;
   final String? scannedShelf;
   final String? expectedShelf;
 
@@ -42,7 +43,7 @@ class ScanProcessResult {
     this.expectedShelf,
   });
 
-  const ScanProcessResult.success(SeparateItemConsultationModel item, int convertedQuantity)
+  const ScanProcessResult.success(SeparateItemConsultationModel item, num convertedQuantity)
     : this(status: ScanProcessStatus.success, expectedItem: item, convertedQuantity: convertedQuantity);
 
   const ScanProcessResult.noItemsForSector(int? userSectorCode)
@@ -70,8 +71,8 @@ class ScanProcessResult {
 
   const ScanProcessResult.quantityExceeded(
     SeparateItemConsultationModel item,
-    int requestedQuantity,
-    int availableQuantity,
+    num requestedQuantity,
+    num availableQuantity,
   ) : this(
         status: ScanProcessStatus.quantityExceeded,
         expectedItem: item,

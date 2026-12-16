@@ -27,7 +27,7 @@ void main() {
 
   ScanProcessResult callResolve({
     String barcode = '7891234567890',
-    int inputQuantity = 1,
+    num inputQuantity = 1,
     bool isCartInSeparation = true,
     List<SeparateItemConsultationModel>? items,
     int? userSectorCode,
@@ -60,6 +60,11 @@ void main() {
     expect(callResolve(items: [item], inputQuantity: 2).status, ScanProcessStatus.quantityExceeded);
     pickedQuantities[item.item] = 7;
     expect(callResolve(items: [item]).status, ScanProcessStatus.quantityExceeded);
+  });
+
+  test('preserva quantidade manual e bloqueia fração além da quarta casa', () {
+    expect(callResolve(inputQuantity: 0.0001).convertedQuantity, 0.0001);
+    expect(callResolve(inputQuantity: 0.00001).status, ScanProcessStatus.invalidConversion);
   });
 
   test('não arredonda saldo fracionário para permitir leitura excedente', () {
@@ -236,6 +241,44 @@ void main() {
       expect(result.status, ScanProcessStatus.success);
       expect(result.convertedQuantity, equals(5));
     });
+
+    test('preserva a quinta casa do fator até calcular a quantidade final', () {
+      final item = _buildItem(
+        quantidade: 20,
+        unidadeMedidas: [
+          _buildUnidade(codigoBarras: '7891234567890'),
+          SeparateItemUnidadeMedidaConsultationModel.fromJson({
+            ..._buildUnidade(codigoBarras: 'CX', codUnidadeMedida: 'CX').toJson(),
+            'FatorConversao': '1.00001',
+          }),
+        ],
+      );
+      expect(callResolve(barcode: 'CX', inputQuantity: 10, items: [item]).convertedQuantity, 10.0001);
+    });
+
+    for (final (factor, divide, expected) in [
+      (1.5, false, 1.5),
+      (8.0, true, 0.125),
+      (0.0001, false, 0.0001),
+      (3.0, true, null),
+      (0.0, true, null),
+    ]) {
+      test('conversão exata de fator $factor divisão=$divide', () {
+        final item = _buildItem(
+          unidadeMedidas: [
+            _buildUnidade(codigoBarras: '7891234567890'),
+            _buildUnidade(
+              codigoBarras: 'CX',
+              codUnidadeMedida: 'CX',
+              fatorConversao: factor,
+            ).copyWith(tipoFatorConversao: divide ? TipoFatorConversao.divisao : TipoFatorConversao.multiplicacao),
+          ],
+        );
+        final result = callResolve(barcode: 'CX', items: [item]);
+        expect(result.status, expected == null ? ScanProcessStatus.invalidConversion : ScanProcessStatus.success);
+        expect(result.convertedQuantity, expected);
+      });
+    }
 
     test('barcode da unidade caixa converte 2 caixas em 24 unidades', () {
       final item = _buildItem(

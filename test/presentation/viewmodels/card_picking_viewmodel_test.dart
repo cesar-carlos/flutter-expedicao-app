@@ -600,7 +600,7 @@ void main() {
       expect(viewModel.items, hasLength(1));
     });
 
-    for (final balance in [7.0, 5.0, null]) {
+    for (final balance in [7.0, 5.0, 6.9999, null]) {
       test('reconcilia prévia de 7 físicos e 3 faltantes com saldo do servidor $balance', () async {
         final queuedAddUseCase = QueuedAddItemSeparationUseCase();
         final response = Completer<Result<AddItemSeparationSuccess>>();
@@ -658,7 +658,7 @@ void main() {
               : queuedAddUseCase.buildSuccess(_buildAddParamsForItem(first), serverBalance: balance),
         );
         await Future<void>.delayed(Duration.zero);
-        expect(viewModel.getPickedQuantity(first.item), balance?.toInt() ?? 6);
+        expect(viewModel.getPickedQuantity(first.item), balance ?? 6);
         expect(viewModel.isItemCompleted(first.item), balance == 7);
         expect(viewModel.nextItem?.item, balance == 7 ? second.item : first.item);
       });

@@ -134,7 +134,7 @@ class _NextItemViewData {
   final int completedCount;
   final int totalCount;
   final int? userSectorCode;
-  final int pickedQuantity;
+  final num pickedQuantity;
   final PickingItemState? itemState;
   final bool hasItemsForUserSector;
 
@@ -204,7 +204,7 @@ class _NextItemViewData {
 
 class _QuantitySelectorViewData {
   final String? nextItemId;
-  final int maxQuantity;
+  final num maxQuantity;
   final String? remaining;
 
   _QuantitySelectorViewData({this.nextItemId, required this.maxQuantity, this.remaining});
@@ -214,7 +214,7 @@ class _QuantitySelectorViewData {
     return _QuantitySelectorViewData(
       nextItemId: nextItem?.item,
       maxQuantity: vm.maxQuantityForNextItem,
-      remaining: nextItem?.pickingCoverage(vm.getPickedQuantity(nextItem.item)).remaining,
+      remaining: nextItem?.physicalTarget.remainingAfter(vm.picked(nextItem.item)).wireValue,
     );
   }
 

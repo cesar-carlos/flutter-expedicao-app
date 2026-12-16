@@ -1,5 +1,6 @@
 import 'dart:async';
 
+import 'package:data7_expedicao/domain/models/stock_shortage_quantity.dart';
 import 'package:data7_expedicao/core/results/index.dart';
 import 'package:data7_expedicao/core/utils/app_logger.dart';
 import 'package:data7_expedicao/domain/models/picking_state.dart';
@@ -60,7 +61,7 @@ class PickingAddItemCoordinator {
     AddItemSeparationParams params,
     UserSystemModel userSystem,
     String itemId,
-    int quantity,
+    num quantity,
     DateTime timestamp,
   ) async {
     final key = (params.codEmpresa, params.codSepararEstoque, params.itemSepararEstoque);
@@ -95,7 +96,7 @@ class PickingAddItemCoordinator {
     AddItemSeparationParams params,
     UserSystemModel userSystem,
     String itemId,
-    int quantity,
+    num quantity,
     DateTime timestamp,
   ) async {
     try {
@@ -111,8 +112,11 @@ class PickingAddItemCoordinator {
               // Só a prévia inclui as leituras ainda na fila. O total persistido vem do servidor.
               final queued = state.pendingOperations
                   .where((op) => op.status == PendingOperationStatus.pending)
-                  .fold<int>(0, (sum, op) => sum + op.quantity);
-              _stateManager.updateItemQuantity(itemId, success.newTotalSeparationQuantity.toInt() + queued);
+                  .fold<StockShortageQuantity>(
+                    StockShortageQuantity.zero,
+                    (sum, op) => sum + StockShortageQuantity.parse(op.quantity.toString()),
+                  );
+              _stateManager.updateExact(itemId, success.updatedSeparateItem.exactPhysical + queued);
             }
           }
           _updateOperationStatus(itemId, timestamp, PendingOperationStatus.synced);
@@ -146,7 +150,7 @@ class PickingAddItemCoordinator {
     }
   }
 
-  void _handleAddItemFailure(String itemId, int quantity, DateTime timestamp, dynamic error) {
+  void _handleAddItemFailure(String itemId, num quantity, DateTime timestamp, dynamic error) {
     if (_isDisposed()) return;
     final errorMessage = AppFailure.forUser(error, fallback: 'Não foi possível adicionar o item. Tente novamente.');
     _stateManager.revertQuantityAndMarkOperationFailed(itemId, quantity, timestamp, errorMessage);

@@ -1,3 +1,4 @@
+import 'package:data7_expedicao/domain/models/stock_shortage_quantity.dart';
 import 'package:data7_expedicao/domain/services/i_stock_shortage_pending_store.dart';
 import 'package:data7_expedicao/domain/services/i_app_config_service.dart';
 import 'package:data7_expedicao/domain/models/stock_shortage.dart';
@@ -492,7 +493,7 @@ class CardPickingViewModel extends ChangeNotifier {
   /// pura). O viewmodel apenas fornece o state atual via parâmetros.
   ScanProcessResult processScan({
     required String barcode,
-    required int inputQuantity,
+    required num inputQuantity,
     required bool isCartInSeparation,
   }) {
     final nextItem = _nextItemCacheManager.currentOrCompute(_items, isItemCompleted);
@@ -509,6 +510,7 @@ class CardPickingViewModel extends ChangeNotifier {
       onShelfAddressMatched: updateScannedAddress,
       isItemCompleted: isItemCompleted,
       getPickedQuantity: _stateManager.getPickedQuantity,
+      exactPicked: picked,
       onScanRecorded: (b, t, s, e) => _metrics.recordScan(barcode: b, startTime: t, success: s, errorMessage: e),
       allowOutOfSequence: _userModel?.canSeparateOutOfSequence ?? false,
     );
@@ -521,7 +523,7 @@ class CardPickingViewModel extends ChangeNotifier {
     await _loadFilteredItems();
   }
 
-  Future<AddItemSeparationResult> addScannedItem({required String itemId, required int quantity}) async {
+  Future<AddItemSeparationResult> addScannedItem({required String itemId, required num quantity}) async {
     if (_disposed) return AddItemSeparationResult.error('ViewModel foi descartado');
     if (_cart == null) return AddItemSeparationResult.error('Carrinho não inicializado');
     if (_requiresCartReload) {
@@ -559,7 +561,12 @@ class CardPickingViewModel extends ChangeNotifier {
       }
       final sessionId = socketValidation.sessionId!;
 
-      if (quantity <= 0 || quantity > item.remainingPickingQuantity(getPickedQuantity(itemId))) {
+      if (quantity <= 0 ||
+          quantity > 9999.9999 ||
+          StockShortageQuantity.parse(
+                quantity.toString(),
+              ).compareTo(item.physicalTarget.remainingAfter(picked(itemId))) >
+              0) {
         return AddItemSeparationResult.error('A quantidade excede o saldo disponível após considerar a falta.');
       }
 
@@ -589,13 +596,13 @@ class CardPickingViewModel extends ChangeNotifier {
     }
   }
 
-  void _updateLocalPickingStateOptimistic(String itemId, int quantity, DateTime timestamp) {
+  void _updateLocalPickingStateOptimistic(String itemId, num quantity, DateTime timestamp) {
     if (_disposed) return;
     _stateManager.updateItemQuantityAndAddPending(itemId, quantity, timestamp);
     _notifyPickingStateChanged();
   }
 
-  void updatePickedQuantity(String itemId, int quantity) {
+  void updatePickedQuantity(String itemId, num quantity) {
     if (_disposed) return;
     _stateManager.updateItemQuantity(itemId, quantity);
 
@@ -603,7 +610,10 @@ class CardPickingViewModel extends ChangeNotifier {
     _safeNotifyListeners();
   }
 
-  Future<AddItemSeparationResult> updatePickedQuantityWithSync(String itemId, int newQuantity) async {
+  Future<AddItemSeparationResult> updatePickedQuantityWithSync(String itemId, num newQuantity) =>
+      updateExactWithSync(itemId, StockShortageQuantity.parse(newQuantity.toString()));
+
+  Future<AddItemSeparationResult> updateExactWithSync(String itemId, StockShortageQuantity newQuantity) async {
     if (_disposed) return AddItemSeparationResult.error('ViewModel foi descartado');
     if (_cart == null) return AddItemSeparationResult.error('Carrinho não inicializado');
     if (_requiresCartReload) {
@@ -614,18 +624,18 @@ class CardPickingViewModel extends ChangeNotifier {
     final item = _findItemByItemId(itemId);
     if (item == null) return AddItemSeparationResult.error('Item não encontrado');
 
-    final currentQuantity = _stateManager.getPickedQuantity(itemId);
+    final currentQuantity = picked(itemId);
     if (newQuantity == currentQuantity) {
       return AddItemSeparationResult.success('Quantidade mantida', addedQuantity: 0);
     }
 
-    if (newQuantity < currentQuantity) {
+    if (newQuantity.compareTo(currentQuantity) < 0) {
       return AddItemSeparationResult.error(
         'Redução de quantidade não é suportada nesta tela. Exclua a separação e refaça com a nova quantidade.',
       );
     }
 
-    final delta = newQuantity - currentQuantity;
+    final delta = newQuantity.remainingAfter(currentQuantity).numeric;
     try {
       if (_isShortageScreenOpen || await _hasShortagePending(itemId)) {
         return AddItemSeparationResult.error('Resolva a operação de falta antes de alterar esta linha.');
@@ -651,11 +661,11 @@ class CardPickingViewModel extends ChangeNotifier {
       }
       final sessionId = socketValidation.sessionId!;
 
-      if (delta > item.remainingPickingQuantity(getPickedQuantity(itemId))) {
+      if (picked(itemId) != currentQuantity || delta > 9999.9999 || newQuantity.compareTo(item.physicalTarget) > 0) {
         return AddItemSeparationResult.error('A quantidade excede o saldo disponível após considerar a falta.');
       }
 
-      _stateManager.updateItemQuantity(itemId, newQuantity);
+      _stateManager.updateExact(itemId, newQuantity);
       _nextItemCacheManager.update(_items, isItemCompleted);
       _safeNotifyListeners();
 
@@ -684,7 +694,7 @@ class CardPickingViewModel extends ChangeNotifier {
         addedQuantity: delta.toDouble(),
       );
     } catch (e) {
-      _stateManager.updateItemQuantity(itemId, currentQuantity);
+      _stateManager.updateExact(itemId, currentQuantity);
       _nextItemCacheManager.update(_items, isItemCompleted);
       _safeNotifyListeners();
       return AddItemSeparationResult.error(
@@ -701,15 +711,15 @@ class CardPickingViewModel extends ChangeNotifier {
     _safeNotifyListeners();
   }
 
-  int getPickedQuantity(String itemId) => _stateManager.getPickedQuantity(itemId);
+  StockShortageQuantity picked(String itemId) => _stateManager.picked(itemId);
+
+  num getPickedQuantity(String itemId) => _stateManager.getPickedQuantity(itemId);
 
   bool isItemCompleted(String itemId) {
-    final item = _findItemByItemId(itemId);
-    if (item == null || (item.quantidadeFaltaEstoque ?? 0) <= 0) return _stateManager.isItemCompleted(itemId);
-    return item.pickingCoverage(getPickedQuantity(itemId)).isCovered;
+    return _stateManager.isItemCompleted(itemId);
   }
 
-  int get maxQuantityForNextItem => _nextItemCacheManager.maxQuantity(getPickedQuantity);
+  num get maxQuantityForNextItem => _nextItemCacheManager.maxQuantity(picked);
 
   Future<bool> finalizePicking() async {
     if (_disposed) return false;

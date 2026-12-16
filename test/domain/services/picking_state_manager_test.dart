@@ -32,6 +32,26 @@ void main() {
       );
     }
 
+    test('preserva 14+4 na carga, na soma otimista e na reversão', () {
+      final manager = PickingStateManager();
+      final item = SeparateItemConsultationModel.fromJson({
+        ...buildItem(itemId: 'A').toJson(),
+        'Quantidade': '99999999999999.9999',
+        'QuantidadeSeparacao': '99999999999999.9997',
+        'QuantidadeFaltaEstoque': '0.0001',
+      });
+      manager.initial([item]);
+      expect(manager.isComplete, isFalse);
+      expect(manager.picked('A').wireValue, '99999999999999.9997');
+      final ts = DateTime(2026);
+      manager.updateItemQuantityAndAddPending('A', 0.0001, ts);
+      expect(manager.picked('A').wireValue, '99999999999999.9998');
+      expect(manager.isComplete, isTrue);
+      manager.revertQuantityAndMarkOperationFailed('A', 0.0001, ts, 'falha');
+      expect(manager.picked('A').wireValue, '99999999999999.9997');
+      expect(manager.isComplete, isFalse);
+    });
+
     test('initial define totais e progresso', () {
       final manager = PickingStateManager();
       manager.initial([buildItem(itemId: 'A', qty: 5)]);
