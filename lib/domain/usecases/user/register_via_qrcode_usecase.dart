@@ -119,6 +119,9 @@ class RegisterViaQRCodeUseCase extends UseCase<RegisterViaQRCodeSuccess, Registe
       try {
         AppLogger.info('Tentando login-app com credenciais do QR', tag: 'RegisterViaQRCodeUseCase');
         final loginResponse = await _userRepository.login(userName, qrData.senhaUsuario);
+        if (loginResponse.user.codUsuario != qrData.codUsuario) {
+          return failure(RegisterViaQRCodeFailure.userConfirmationFailed());
+        }
         final user = await _confirmUserInSystem(
           codLoginApp: loginResponse.user.codLoginApp,
           ativo: loginResponse.user.ativo,
@@ -154,6 +157,11 @@ class RegisterViaQRCodeUseCase extends UseCase<RegisterViaQRCodeSuccess, Registe
             profileImage: null,
             codUsuario: qrData.codUsuario,
           );
+          final authenticated = await _userRepository.login(userName, qrData.senhaUsuario);
+          if (authenticated.user.codLoginApp != createResponse.codLoginApp ||
+              authenticated.user.codUsuario != qrData.codUsuario) {
+            throw UserApiException('Login divergente após cadastro.', statusCode: 401);
+          }
           final user = await _confirmUserInSystem(
             codLoginApp: createResponse.codLoginApp,
             ativo: Situation.fromCodeWithFallback(createResponse.ativo),

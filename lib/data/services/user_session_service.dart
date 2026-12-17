@@ -1,3 +1,4 @@
+import 'package:data7_expedicao/data/services/queue_operator.dart';
 import 'dart:convert';
 import 'package:shared_preferences/shared_preferences.dart';
 
@@ -111,6 +112,7 @@ class UserSessionService implements IUserSessionService {
 
   @override
   Future<void> clearUserSession() async {
+    QueueOperator.clear();
     try {
       final prefs = await SharedPreferences.getInstance();
       await Future.wait([prefs.remove(_appUserKey), prefs.remove(_isLoggedInKey)]);

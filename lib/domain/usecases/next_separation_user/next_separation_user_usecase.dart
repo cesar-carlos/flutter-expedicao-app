@@ -31,6 +31,7 @@ class NextSeparationUserUseCase {
       final station = DeviceHelper.getDeviceIdentifier().trim();
       final document = await _repository.assign(
         validateAccess: validateAccess,
+        login: params.codLoginApp,
         company: params.codEmpresa,
         user: params.codUsuario,
         sector: user.codSetorEstoque!,

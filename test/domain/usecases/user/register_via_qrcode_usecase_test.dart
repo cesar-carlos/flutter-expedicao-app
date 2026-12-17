@@ -38,7 +38,7 @@ void main() {
         final qrCodeData = _defaultQrCodeData(nomeUsuario: 'Usuario Existente');
         final loginResponse = LoginResponse(
           message: 'Login realizado',
-          user: AppUser(codLoginApp: 789, ativo: Situation.ativo, nome: 'Usuario Existente', codUsuario: 999),
+          user: AppUser(codLoginApp: 789, ativo: Situation.ativo, nome: 'Usuario Existente', codUsuario: 123),
         );
         final authoritativeUser = _userSystemModel(codUsuario: 123, nomeUsuario: 'Usuario Existente');
 
@@ -69,14 +69,31 @@ void main() {
         );
       });
 
+      test('recusa QR de outro operador mesmo com login válido', () async {
+        when(mockUserRepository.login('Teste QR', '1234')).thenAnswer(
+          (_) async => LoginResponse(
+            message: 'OK',
+            user: AppUser(codLoginApp: 456, ativo: Situation.ativo, nome: 'Teste QR', codUsuario: 999),
+          ),
+        );
+        final result = await useCase(RegisterViaQRCodeParams(qrCodeData: _defaultQrCodeData(nomeUsuario: 'Teste QR')));
+        expect(result.isError(), isTrue);
+        verifyNever(mockUserSessionService.saveUserSession(any));
+      });
+
       test('deve registrar usuario quando login retorna 401 e confirmar via /usuarios', () async {
         final qrCodeData = _defaultQrCodeData(nomeUsuario: 'Teste QR');
         final createUserResponse = CreateUserResponse(codLoginApp: 456, ativo: 'S', nome: 'Teste QR');
         final authoritativeUser = _userSystemModel(codUsuario: 123, nomeUsuario: 'Teste QR');
 
-        when(
-          mockUserRepository.login('Teste QR', '1234'),
-        ).thenThrow(UserApiException('Credenciais invalidas', statusCode: 401));
+        var attempts = 0;
+        when(mockUserRepository.login('Teste QR', '1234')).thenAnswer((_) async {
+          if (attempts++ == 0) throw UserApiException('Credenciais invalidas', statusCode: 401);
+          return LoginResponse(
+            message: 'OK',
+            user: AppUser(codLoginApp: 456, ativo: Situation.ativo, nome: 'Teste QR', codUsuario: 123),
+          );
+        });
         when(
           mockUserRepository.createUser(nome: 'Teste QR', senha: '1234', profileImage: null, codUsuario: 123),
         ).thenAnswer((_) async => createUserResponse);
@@ -92,7 +109,7 @@ void main() {
         expect(success.user.userSystemModel, equals(authoritativeUser));
         expect(success.message, contains('Cadastro realizado via Login System'));
 
-        verify(mockUserRepository.login('Teste QR', '1234')).called(1);
+        verify(mockUserRepository.login('Teste QR', '1234')).called(2);
         verify(
           mockUserRepository.createUser(nome: 'Teste QR', senha: '1234', profileImage: null, codUsuario: 123),
         ).called(1);
@@ -194,7 +211,7 @@ void main() {
       test('deve falhar quando confirmacao autoritativa retorna null', () async {
         final loginResponse = LoginResponse(
           message: 'Login realizado',
-          user: AppUser(codLoginApp: 789, ativo: Situation.ativo, nome: 'Usuario Existente', codUsuario: 999),
+          user: AppUser(codLoginApp: 789, ativo: Situation.ativo, nome: 'Usuario Existente', codUsuario: 123),
         );
 
         when(mockUserRepository.login('Usuario Existente', '1234')).thenAnswer((_) async => loginResponse);
@@ -213,9 +230,14 @@ void main() {
       test('deve falhar quando confirmacao autoritativa lanca erro', () async {
         final createUserResponse = CreateUserResponse(codLoginApp: 456, ativo: 'S', nome: 'Teste QR');
 
-        when(
-          mockUserRepository.login('Teste QR', '1234'),
-        ).thenThrow(UserApiException('Credenciais invalidas', statusCode: 401));
+        var attempts = 0;
+        when(mockUserRepository.login('Teste QR', '1234')).thenAnswer((_) async {
+          if (attempts++ == 0) throw UserApiException('Credenciais invalidas', statusCode: 401);
+          return LoginResponse(
+            message: 'OK',
+            user: AppUser(codLoginApp: 456, ativo: Situation.ativo, nome: 'Teste QR', codUsuario: 123),
+          );
+        });
         when(
           mockUserRepository.createUser(nome: 'Teste QR', senha: '1234', profileImage: null, codUsuario: 123),
         ).thenAnswer((_) async => createUserResponse);

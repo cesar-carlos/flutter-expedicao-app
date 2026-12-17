@@ -77,14 +77,19 @@ class NextSeparationCoordinator {
     Future<bool> Function()? waitUntilReady,
     bool Function()? canPresent,
   }) async {
+    if (!await _userSessionService.hasActiveSession()) return const NextSeparationSessionError();
     final appUser = await _userSessionService.loadUserSession();
 
-    if (appUser == null || appUser.ativo != Situation.ativo || appUser.userSystemModel?.ativo != Situation.ativo) {
+    if (appUser == null ||
+        appUser.codUsuario != appUser.userSystemModel?.codUsuario ||
+        appUser.ativo != Situation.ativo ||
+        appUser.userSystemModel?.ativo != Situation.ativo) {
       return const NextSeparationSessionError();
     }
 
     final userSystemModel = appUser.userSystemModel!;
     final params = NextSeparationUserParams(
+      codLoginApp: appUser.codLoginApp,
       codEmpresa: userSystemModel.codEmpresa ?? 0,
       codUsuario: userSystemModel.codUsuario,
       codSetorEstoque: userSystemModel.codSetorEstoque,
@@ -96,11 +101,14 @@ class NextSeparationCoordinator {
     }
 
     Future<bool> sameOperator() async {
+      if (!await _userSessionService.hasActiveSession()) return false;
       final session = await _userSessionService.loadUserSession();
       final current = session?.userSystemModel;
-      return session?.codLoginApp == appUser.codLoginApp &&
+      return await _userSessionService.hasActiveSession() &&
+          session?.codLoginApp == appUser.codLoginApp &&
           session?.ativo == Situation.ativo &&
           current != null &&
+          session?.codUsuario == params.codUsuario &&
           current.codEmpresa == params.codEmpresa &&
           current.codUsuario == params.codUsuario &&
           current.codSetorEstoque == params.codSetorEstoque &&

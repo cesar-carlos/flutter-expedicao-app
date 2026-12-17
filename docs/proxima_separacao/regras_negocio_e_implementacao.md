@@ -11,6 +11,25 @@ permanece visível e informa a falta de configuração ao toque. Se a conexão
 estiver sendo restabelecida, o coletor confere novamente o operador, a empresa
 e o setor antes de emitir. Um pedido antigo não acompanha a troca de sessão.
 
+## Identidade e reconexão
+
+O login HTTP solicita a credencial da fila com o cabeçalho `X-Fila: 1`.
+O coletor mantém a chave em memória e envia no envelope `Operador` com
+`Id` e `Mac`, vinculados ao socket, ao pedido e aos dados da atribuição.
+O cadastro por QR confirma o login antes de salvar a sessão. Um QR de
+outro operador, uma sessão inativa ou um vínculo divergente impede a operação.
+
+Após queda de rede, toque novamente em **Próxima Separação**. A nova
+assinatura usa a conexão atual. Após reinício do aplicativo ou servidor,
+ou após 24 horas, saia e entre novamente para obter outra credencial.
+A atribuição pendente permanece no servidor. Atualize servidor e coletor
+juntos, incluindo a migração V37.
+
+A releitura do setor exige `SetorConsistente = S` e documento em
+`AGUARDANDO` ou `SEPARANDO`. Um saldo inválido exige revisão. Um
+carrinho aberto usado exclusivamente por outro operador não impede a
+liberação de quem concluiu o próprio setor e salvou os próprios carrinhos.
+
 ## Escolha do documento
 
 O [repositório](../../lib/data/repositories/next_separation_repository_impl.dart)

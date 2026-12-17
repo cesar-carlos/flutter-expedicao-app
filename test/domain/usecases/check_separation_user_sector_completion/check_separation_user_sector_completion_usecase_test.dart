@@ -72,6 +72,8 @@ void main() {
         'QuantidadeItensFaltaEstoque': 6.25,
         'UsuarioConcluiuSetor': 'S',
         'SetorCoberto': 'S',
+        'SetorConsistente': 'S',
+        'SepararEstoqueSituacao': 'SEPARANDO',
         'CarrinhosAbertosUsuario': 'N',
       };
       final row = SeparationUserSectorConsultationModel.fromJson(json);
@@ -90,6 +92,8 @@ void main() {
       for (final change in [
         {'CarrinhosAbertosUsuario': 'S'},
         {'SetorCoberto': 'N'},
+        {'SetorConsistente': null},
+        {'SepararEstoqueSituacao': null},
         {'CodUsuario': 2},
         {'UsuarioConcluiuSetor': null},
       ]) {
@@ -174,6 +178,7 @@ SeparationUserSectorConsultationModel _createRecord({
     quantidadeItensSeparacao: 8,
     quantidadeItensSetor: quantidadeItensSetor,
     quantidadeItensSeparacaoSetor: quantidadeItensSeparacaoSetor,
+    setorConsistente: 'S',
     setorCoberto: completed ? 'S' : 'N',
     usuarioConcluiuSetor: completed ? 'S' : 'N',
     carrinhosAbertosUsuario: carrinhosAbertosUsuario,

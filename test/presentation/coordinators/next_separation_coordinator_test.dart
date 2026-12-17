@@ -19,6 +19,9 @@ void main() {
   Future<NextSeparationResult> find({
     String status = 'SEPARANDO',
     int owner = 2,
+    String? latestStatus,
+    String consistent = 'S',
+    bool active = true,
     bool completed = false,
     bool changed = false,
     BuildContext? context,
@@ -35,12 +38,15 @@ void main() {
     final link = SeparationUserSectorConsultationModel.fromJson({
       ...keys,
       'CodUsuario': owner,
+      'SepararEstoqueSituacao': latestStatus ?? status,
+      'SetorConsistente': consistent,
+      'CarrinhosAbertosUsuario': 'N',
       'UsuarioConcluiuSetor': completed ? 'S' : 'N',
       'SetorCoberto': completed ? 'S' : 'N',
       'CodSetorEstoque': 7,
     });
     return NextSeparationCoordinator(
-      userSessionService: _Session(changed),
+      userSessionService: _Session(changed, active),
       nextSeparationUserUseCase: NextSeparationUserUseCase(queue ?? _Queue()),
       getSeparationConsultationUseCase: GetSeparationConsultationUseCase(repository: _Read(document)),
       checkCompletion: CheckSeparationUserSectorCompletionUseCase(repository: _Read(link)),
@@ -49,6 +55,19 @@ void main() {
       canPresent: context == null ? null : () => DialogRoutes.canScan(context),
     );
   }
+
+  test('rejects stale documents and inconsistent coverage after assignment', () async {
+    for (final status in ['SEPARADO', 'CANCELADA', 'EM PAUSA', '']) {
+      expect(await find(latestStatus: status), isA<NextSeparationConsultError>());
+    }
+    expect(await find(consistent: 'N'), isA<NextSeparationConsultError>());
+  });
+
+  test('does not assign with residual user after logout', () async {
+    final queue = _Queue();
+    expect(await find(active: false, queue: queue), isA<NextSeparationSessionError>());
+    expect(queue.calls, 0);
+  });
 
   for (final mode in ['ready', 'changed', 'lost', 'completed']) {
     testWidgets('should wait for consecutive notices without a new assignment when result is $mode', (tester) async {
@@ -124,6 +143,7 @@ class _Queue implements INextSeparationRepository {
   int calls = 0;
   @override
   Future<int?> assign({
+    required int login,
     required int company,
     required int user,
     required int sector,
@@ -137,11 +157,15 @@ class _Queue implements INextSeparationRepository {
 
 class _Session extends Fake implements IUserSessionService {
   final bool changed;
-  _Session(this.changed);
+  final bool active;
+  _Session(this.changed, this.active);
+  @override
+  Future<bool> hasActiveSession() async => active;
   int reads = 0;
   @override
   Future<AppUser?> loadUserSession() async => AppUser.fromJson({
     'CodLoginApp': 1,
+    'CodUsuario': 2,
     'Ativo': 'S',
     'UserSystem': {'Ativo': 'S', 'CodEmpresa': 1, 'CodSetorEstoque': 7, 'CodUsuario': changed && reads++ > 0 ? 3 : 2},
   });

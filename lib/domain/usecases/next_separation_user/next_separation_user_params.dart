@@ -1,12 +1,14 @@
 import 'package:data7_expedicao/domain/models/user_system_models.dart';
 
 class NextSeparationUserParams {
+  final int codLoginApp;
   final int codEmpresa;
   final int codUsuario;
   final int? codSetorEstoque;
   final UserSystemModel? userSystemModel;
 
   const NextSeparationUserParams({
+    required this.codLoginApp,
     required this.codEmpresa,
     required this.codUsuario,
     this.codSetorEstoque,
@@ -18,6 +20,7 @@ class NextSeparationUserParams {
   List<String> get validationErrors {
     final errors = <String>[];
 
+    if (codLoginApp <= 0) errors.add('Login inválido');
     if (codEmpresa <= 0) errors.add('Código da empresa deve ser maior que zero');
     if (codUsuario <= 0) errors.add('Código do usuário deve ser maior que zero');
     if (userSystemModel == null) errors.add('Dados do usuário do sistema não fornecidos');
@@ -39,6 +42,7 @@ class NextSeparationUserParams {
   bool operator ==(Object other) {
     if (identical(this, other)) return true;
     return other is NextSeparationUserParams &&
+        other.codLoginApp == codLoginApp &&
         other.codUsuario == codUsuario &&
         other.codEmpresa == codEmpresa &&
         other.codSetorEstoque == codSetorEstoque &&
@@ -46,7 +50,7 @@ class NextSeparationUserParams {
   }
 
   @override
-  int get hashCode => Object.hash(codUsuario, codEmpresa, codSetorEstoque, userSystemModel);
+  int get hashCode => Object.hash(codLoginApp, codUsuario, codEmpresa, codSetorEstoque, userSystemModel);
 
   @override
   String toString() => description;

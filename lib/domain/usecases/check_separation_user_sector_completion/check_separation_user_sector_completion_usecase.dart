@@ -1,3 +1,4 @@
+import 'package:data7_expedicao/domain/models/situation/expedition_situation_model.dart';
 import 'package:data7_expedicao/core/errors/app_error.dart';
 import 'package:data7_expedicao/core/results/index.dart';
 import 'package:data7_expedicao/domain/models/pagination/query_builder.dart';
@@ -30,13 +31,19 @@ class CheckSeparationUserSectorCompletionUseCase {
       final results = await _repository.selectConsultation(query);
       if (results.length != 1) return Failure(DataFailure.notFound('Vínculo único do setor'));
       final row = results.single;
-      if (row.codEmpresa != params.codEmpresa ||
+      if (row.setorConsistente != 'S' ||
+          !const {ExpeditionSituation.aguardando, ExpeditionSituation.separando}.contains(row.separarEstoqueSituacao) ||
+          !const {'S', 'N'}.contains(row.carrinhosAbertosUsuario) ||
+          row.codEmpresa != params.codEmpresa ||
           row.codSepararEstoque != params.codSepararEstoque ||
           row.codSetorEstoque != params.codSetorEstoque ||
           row.codUsuario != params.codUsuario ||
           !const {'S', 'N'}.contains(row.usuarioConcluiuSetor) ||
           !const {'S', 'N'}.contains(row.setorCoberto) ||
-          (row.usuarioConcluiuSetor == 'S' && (row.setorCoberto != 'S' || row.carrinhosAbertosUsuario == 'S'))) {
+          (row.usuarioConcluiuSetor == 'S' &&
+              (row.separarEstoqueSituacao != ExpeditionSituation.separando ||
+                  row.setorCoberto != 'S' ||
+                  row.carrinhosAbertosUsuario == 'S'))) {
         return Failure(ValidationFailure.fromErrors(['Dados de conclusão do setor inconsistentes.']));
       }
       return Success(row.usuarioConcluiuSetor == 'S');

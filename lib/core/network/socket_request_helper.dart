@@ -129,6 +129,7 @@ class SocketRequestHelper {
     required String baseEvent,
     required Map<String, dynamic> entityJson,
     bool singleElementList = false,
+    Map<String, String> Function(String, String)? operatorProof,
     String? expectedSession,
     Future<bool> Function()? validateAccess,
     void Function()? beforeEmit,
@@ -141,6 +142,7 @@ class SocketRequestHelper {
       buildPayload: (sessionId, responseId) {
         final dto = SendMutationSocketDto(session: sessionId, responseIn: responseId, mutation: entityJson);
         final envelope = dto.toJson();
+        if (operatorProof != null) envelope['Operador'] = operatorProof(sessionId, responseId);
         if (singleElementList) envelope['Mutation'] = [entityJson];
         return jsonEncode(envelope);
       },

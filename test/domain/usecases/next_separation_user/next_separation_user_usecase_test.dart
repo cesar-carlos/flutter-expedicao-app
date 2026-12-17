@@ -1,3 +1,4 @@
+import 'package:data7_expedicao/data/services/queue_operator.dart';
 import 'dart:convert';
 import 'dart:io';
 
@@ -13,8 +14,23 @@ void main() {
   late _Socket socket;
   late NextSeparationUserUseCase useCase;
   setUp(() {
+    QueueOperator.bind(4, '00000000-0000-4000-8000-000000000001.${'01' * 32}');
     socket = _Socket();
     useCase = NextSeparationUserUseCase(NextSeparationRepositoryImpl(socket: socket));
+  });
+
+  tearDown(QueueOperator.clear);
+
+  test('rejects a login change even when the same operator reconnects', () async {
+    final result = await useCase(
+      _createValidParams(),
+      validateAccess: () async {
+        QueueOperator.clear();
+        return true;
+      },
+    );
+    expect(result.isError(), isTrue);
+    expect(socket.events, isEmpty);
   });
 
   test('should expose only assignment and consultation when using sector socket events', () {
@@ -66,6 +82,7 @@ void main() {
       expect(socket.payload, {
         'Session': 'session',
         'ResponseIn': isNotEmpty,
+        'Operador': {'Id': '00000000-0000-4000-8000-000000000001', 'Mac': matches(r'^[a-f0-9]{64}$')},
         'Mutation': [
           {
             'CodEmpresa': 1,
@@ -83,6 +100,7 @@ void main() {
     for (final sector in <int?>[null, 0, -1]) {
       final user = UserSystemModel.fromJson({..._createTestUserSystemModel().toMap(), 'CodSetorEstoque': sector});
       final params = NextSeparationUserParams(
+        codLoginApp: 4,
         codEmpresa: 1,
         codUsuario: 1,
         codSetorEstoque: sector,
@@ -99,6 +117,7 @@ void main() {
       _createInvalidParams(),
       _createInvalidParams(codEmpresa: 2, codUsuario: 1),
       NextSeparationUserParams(
+        codLoginApp: 4,
         codEmpresa: 1,
         codUsuario: 1,
         codSetorEstoque: 0,
@@ -199,6 +218,7 @@ class _Socket {
 
 NextSeparationUserParams _createValidParams() {
   return NextSeparationUserParams(
+    codLoginApp: 4,
     codEmpresa: 1,
     codUsuario: 1,
     codSetorEstoque: 100,
@@ -208,6 +228,7 @@ NextSeparationUserParams _createValidParams() {
 
 NextSeparationUserParams _createInvalidParams({int? codEmpresa, int? codUsuario}) {
   return NextSeparationUserParams(
+    codLoginApp: 4,
     codEmpresa: codEmpresa ?? 0,
     codUsuario: codUsuario ?? 0,
     codSetorEstoque: 100,

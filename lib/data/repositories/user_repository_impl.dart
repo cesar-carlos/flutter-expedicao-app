@@ -1,3 +1,4 @@
+import 'package:data7_expedicao/data/services/queue_operator.dart';
 import 'dart:io';
 import 'package:dio/dio.dart';
 
@@ -58,7 +59,11 @@ class UserRepositoryImpl implements UserRepository {
       final loginDto = LoginDto(nome: nome, senha: senha);
 
       final url = '$_baseUrl/expedicao/login-app';
-      final response = await _dio.post(url, data: loginDto.toApiRequest());
+      final response = await _dio.post(
+        url,
+        data: loginDto.toApiRequest(),
+        options: Options(headers: {'X-Fila': '1'}),
+      );
 
       if (response.statusCode == 200) {
         // Bug AA: valida tipo de response.data antes de chamar fromJson.
@@ -73,6 +78,7 @@ class UserRepositoryImpl implements UserRepository {
           );
         }
         final loginResponseDto = LoginResponseDto.fromJson(data);
+        QueueOperator.bind(loginResponseDto.user.codLoginApp, response.headers.value('x-fila'));
         return loginResponseDto.toDomain();
       } else {
         throw UserApiException('Erro inesperado no login', statusCode: response.statusCode);

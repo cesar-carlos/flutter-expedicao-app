@@ -17,6 +17,7 @@ class SeparationUserSectorConsultationModel {
   final double quantidadeItensSetor;
   final double quantidadeItensSeparacaoSetor;
   final String carrinhosAbertosUsuario;
+  final String? setorConsistente;
   final String? setorCoberto;
   final String? usuarioConcluiuSetor;
   final num? quantidadeItensFaltaEstoqueSetor;
@@ -39,6 +40,7 @@ class SeparationUserSectorConsultationModel {
     required this.quantidadeItensSetor,
     required this.quantidadeItensSeparacaoSetor,
     required this.carrinhosAbertosUsuario,
+    this.setorConsistente,
     this.setorCoberto,
     this.usuarioConcluiuSetor,
     this.quantidadeItensFaltaEstoqueSetor,
@@ -63,6 +65,7 @@ class SeparationUserSectorConsultationModel {
       quantidadeItensSetor: quantidadeItensSetor,
       quantidadeItensSeparacaoSetor: quantidadeItensSeparacaoSetor,
       carrinhosAbertosUsuario: carrinhosAbertosUsuario,
+      setorConsistente: setorConsistente,
       setorCoberto: setorCoberto,
       usuarioConcluiuSetor: usuarioConcluiuSetor,
       quantidadeItensFaltaEstoqueSetor: quantidadeItensFaltaEstoqueSetor,
@@ -79,7 +82,7 @@ class SeparationUserSectorConsultationModel {
       codSepararEstoque: JsonParse.parseIntOr(json['CodSepararEstoque'], 0),
       separarEstoqueSituacao:
           ExpeditionSituation.fromCode(JsonParse.parseStringOr(json['SepararEstoqueSituacao'], '')) ??
-          ExpeditionSituation.aguardando,
+          ExpeditionSituation.naoLocalizada,
       codSetorEstoque: JsonParse.parseIntOr(json['CodSetorEstoque'], 0),
       descricaoSetorEstoque: JsonParse.parseStringOr(json['DescricaoSetorEstoque'], ''),
       codPrioridade: JsonParse.parseIntOr(json['CodPrioridade'], 0),
@@ -90,6 +93,7 @@ class SeparationUserSectorConsultationModel {
       quantidadeItensSetor: AppHelper.stringToDouble(json['QuantidadeItensSetor']),
       quantidadeItensSeparacaoSetor: AppHelper.stringToDouble(json['QuantidadeItensSeparacaoSetor']),
       carrinhosAbertosUsuario: JsonParse.parseStringOr(json['CarrinhosAbertosUsuario'], ''),
+      setorConsistente: json['SetorConsistente'] as String?,
       setorCoberto: json['SetorCoberto'] as String?,
       usuarioConcluiuSetor: json['UsuarioConcluiuSetor'] as String?,
       quantidadeItensFaltaEstoqueSetor: json['QuantidadeItensFaltaEstoqueSetor'] as num?,
@@ -115,6 +119,7 @@ class SeparationUserSectorConsultationModel {
       'QuantidadeItensSetor': quantidadeItensSetor,
       'QuantidadeItensSeparacaoSetor': quantidadeItensSeparacaoSetor,
       'CarrinhosAbertosUsuario': carrinhosAbertosUsuario,
+      'SetorConsistente': setorConsistente,
       'SetorCoberto': setorCoberto,
       'UsuarioConcluiuSetor': usuarioConcluiuSetor,
       'QuantidadeItensFaltaEstoqueSetor': quantidadeItensFaltaEstoqueSetor,

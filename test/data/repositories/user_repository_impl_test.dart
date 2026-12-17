@@ -1,3 +1,4 @@
+import 'package:data7_expedicao/data/services/queue_operator.dart';
 import 'package:dio/dio.dart';
 import 'package:flutter_test/flutter_test.dart';
 
@@ -6,6 +7,46 @@ import 'package:data7_expedicao/domain/models/user/user_models.dart';
 
 void main() {
   group('UserRepositoryImpl', () {
+    test('assina o pedido com o login HTTP e a sessão atual sem expor a chave', () async {
+      final dio = Dio(BaseOptions(baseUrl: 'http://stub.test'));
+      addTearDown(dio.close);
+      addTearDown(QueueOperator.clear);
+      const id = '00000000-0000-4000-8000-000000000001';
+      dio.interceptors.add(
+        InterceptorsWrapper(
+          onRequest: (options, handler) {
+            expect(options.headers['X-Fila'], '1');
+            handler.resolve(
+              Response(
+                requestOptions: options,
+                statusCode: 200,
+                headers: Headers.fromMap({
+                  'x-fila': ['$id.${'01' * 32}'],
+                }),
+                data: {
+                  'message': 'ok',
+                  'user': {'CodLoginApp': 7, 'CodUsuario': 2, 'Nome': 'user', 'Ativo': 'S'},
+                },
+              ),
+            );
+          },
+        ),
+      );
+      await UserRepositoryImpl(dio: dio).login('user', '1234');
+      final sign = QueueOperator.signer(7, {
+        'CodEmpresa': 1,
+        'CodUsuario': 2,
+        'CodSetorEstoque': 3,
+        'EstacaoSeparacao': 'ESTAÇÃO',
+      });
+      expect(sign('socket', 'response'), {
+        'Id': id,
+        'Mac': 'd6b917e490f46e61d10ef743b3294a7a466703b4dc2a81722d9b8877435689d8',
+      });
+      expect(sign('socket', 'response'), isNot(sign('reconnected', 'response')));
+      QueueOperator.clear();
+      expect(() => sign('socket', 'response'), throwsStateError);
+    });
     test('should preserve historical lowercase passwords in login, creation and updates', () async {
       final sentPasswords = <String>[];
       final dio = Dio(BaseOptions(baseUrl: 'http://stub.test'));
