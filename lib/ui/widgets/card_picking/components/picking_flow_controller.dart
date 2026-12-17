@@ -54,6 +54,7 @@ class PickingFlowController {
           context: context,
           barrierDismissible: false,
           builder: (context) => ShelfScanningModalV2(
+            expectedItem: nextItem.item,
             expectedAddress: nextItem.endereco!,
             expectedAddressDescription: nextItem.enderecoDescricao ?? 'Endereço não definido',
             viewModel: viewModel,

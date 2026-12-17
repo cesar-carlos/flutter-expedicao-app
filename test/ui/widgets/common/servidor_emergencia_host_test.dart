@@ -9,6 +9,31 @@ import 'package:data7_expedicao/ui/widgets/common/servidor_emergencia_host.dart'
 import 'emergency_fakes.dart';
 
 void main() {
+  testWidgets('mantém a sessão bloqueada na falha e até conectar e consumir os avisos', (tester) async {
+    final host = await _showPicking(tester);
+    host.socket.failNext = true;
+    host.socket.endSession();
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Reconectar'));
+    await tester.pumpAndSettle();
+    expect(find.text('Reconectar').hitTestable(), findsOneWidget);
+    await tester.tap(find.text('Reconectar'));
+    host.service.send('Aviso A');
+    host.service.send('Aviso B');
+    await tester.pumpAndSettle();
+    expect(find.text('Reconectando...'), findsOneWidget);
+    expect(host.socket.attempts, 2);
+    host.socket.reconnected.complete();
+    await tester.pumpAndSettle();
+    for (final message in ['Aviso A', 'Aviso B']) {
+      expect(find.text(message).hitTestable(), findsOneWidget);
+      expect(find.text('Salvar Carrinho').hitTestable(), findsNothing);
+      await tester.tap(find.text('Entendi'));
+      await tester.pumpAndSettle();
+    }
+    expect(find.text('Salvar Carrinho').hitTestable(), findsOneWidget);
+  });
+
   testWidgets('should keep the next warning when the first is acknowledged above picking', (tester) async {
     final host = await _showPicking(tester);
     host.service.send('Primeiro aviso');

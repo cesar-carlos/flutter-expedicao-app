@@ -20,6 +20,7 @@ import 'package:data7_expedicao/presentation/viewmodels/config_viewmodel.dart';
 import 'package:data7_expedicao/ui/widgets/common/dialog_routes.dart';
 
 class ShelfScanningModalV2 extends StatefulWidget {
+  final String expectedItem;
   final String expectedAddress;
   final String expectedAddressDescription;
   final CardPickingViewModel viewModel;
@@ -31,6 +32,7 @@ class ShelfScanningModalV2 extends StatefulWidget {
 
   const ShelfScanningModalV2({
     super.key,
+    required this.expectedItem,
     required this.expectedAddress,
     required this.expectedAddressDescription,
     required this.viewModel,
@@ -60,6 +62,35 @@ class _ShelfScanningModalV2State extends State<ShelfScanningModalV2> {
   bool _isManualMode = false;
   bool _isClosingFromSuccess = false;
   bool _hasFocus = false;
+  bool _invalidated = false;
+  bool _covered = false;
+
+  bool get _matchesCart {
+    final vm = widget.viewModel;
+    final next = vm.nextItem;
+    return vm.isCartInSeparationStatus &&
+        next != null &&
+        next.item == widget.expectedItem &&
+        next.endereco == widget.expectedAddress &&
+        (next.enderecoDescricao ?? 'Endereço não definido') == widget.expectedAddressDescription &&
+        vm.shouldScanShelf(next);
+  }
+
+  void _checkCart() {
+    if (!mounted || _invalidated || _isClosingFromSuccess || _matchesCart) return;
+    _invalidated = true;
+    _inputTimer?.cancel();
+    _validationTimer?.cancel();
+    WidgetsBinding.instance.ensureVisualUpdate();
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (!mounted) return;
+      final route = ModalRoute.of(context);
+      if (route != null && route.isActive) route.navigator!.removeRoute(route);
+    });
+  }
+
+  bool get _canRead => mounted && !_invalidated && DialogRoutes.canScan(context) && _matchesCart;
+
   Timer? _inputTimer;
   Timer? _validationTimer;
 
@@ -71,6 +102,8 @@ class _ShelfScanningModalV2State extends State<ShelfScanningModalV2> {
   @override
   void initState() {
     super.initState();
+    widget.viewModel.addListener(_checkCart);
+    _checkCart();
     _scanController = TextEditingController();
     _focusNode = FocusNode();
     _shelfScanningService = widget.shelfScanningService ?? locator<ShelfScanningService>();
@@ -98,7 +131,7 @@ class _ShelfScanningModalV2State extends State<ShelfScanningModalV2> {
               _enableScannerMode();
               unawaited(
                 Future<void>.delayed(UIConstants.shortDelay, () {
-                  if (mounted) {
+                  if (_canRead) {
                     _focusNode.requestFocus();
                   }
                 }).catchError((Object e, StackTrace s) {
@@ -128,13 +161,26 @@ class _ShelfScanningModalV2State extends State<ShelfScanningModalV2> {
   void didChangeDependencies() {
     super.didChangeDependencies();
     if (ModalRoute.isCurrentOf(context) != true) {
+      _covered = true;
       _inputTimer?.cancel();
       _validationTimer?.cancel();
+    } else if (_covered) {
+      _covered = false;
+      WidgetsBinding.instance.addPostFrameCallback((_) async {
+        if (!mounted || !await DialogRoutes.ready(context) || !_canRead || _isBroadcastActive) return;
+        if (_isManualMode) {
+          _enableKeyboardMode();
+        } else {
+          _scanController.clear();
+          _enableScannerMode();
+        }
+      });
     }
   }
 
   @override
   void dispose() {
+    widget.viewModel.removeListener(_checkCart);
     _inputTimer?.cancel();
     _scanController.removeListener(_onScannerInput);
     _focusNode.removeListener(_onFocusChange);
@@ -190,7 +236,7 @@ class _ShelfScanningModalV2State extends State<ShelfScanningModalV2> {
       ScannerModePreferences(mode: _scannerMode, action: _broadcastAction, extraKey: _broadcastExtraKey);
 
   void _onBroadcastCode(String code) {
-    if (!mounted || !DialogRoutes.current(context)) return;
+    if (!_canRead) return;
     final trimmed = _shelfScanningService.cleanScannedAddress(code);
     if (trimmed.isEmpty) return;
     _handleCompleteBarcode(trimmed);
@@ -222,7 +268,7 @@ class _ShelfScanningModalV2State extends State<ShelfScanningModalV2> {
   }
 
   void _onScannerInput() {
-    if (_isBroadcastActive || !DialogRoutes.current(context)) return;
+    if (_isBroadcastActive || !_canRead) return;
     if (_isManualMode || _scanController.text.isEmpty) return;
 
     _processScannerInput();
@@ -241,7 +287,7 @@ class _ShelfScanningModalV2State extends State<ShelfScanningModalV2> {
     }
 
     _inputTimer = Timer(UIConstants.shortLoadingDelay, () {
-      if (mounted && DialogRoutes.current(context) && _scanController.text.trim() == text) {
+      if (_canRead && _scanController.text.trim() == text) {
         _handleCompleteBarcode(text);
       }
     });
@@ -278,7 +324,7 @@ class _ShelfScanningModalV2State extends State<ShelfScanningModalV2> {
     _validationTimer?.cancel();
 
     _validationTimer = Timer(UIConstants.shortLoadingDelay, () {
-      if (!mounted || _isClosingFromSuccess || !DialogRoutes.current(context)) return;
+      if (!mounted || _isClosingFromSuccess || !_canRead) return;
 
       final input = (scannedValue ?? _scanController.text).trim();
       if (input.isEmpty) return;
@@ -370,7 +416,7 @@ class _ShelfScanningModalV2State extends State<ShelfScanningModalV2> {
     if (!_isBroadcastActive) {
       unawaited(
         Future<void>.delayed(UIConstants.shortDelay, () {
-          if (mounted) {
+          if (_canRead) {
             _focusNode.requestFocus();
           }
         }).catchError((Object e, StackTrace s) {
@@ -393,7 +439,7 @@ class _ShelfScanningModalV2State extends State<ShelfScanningModalV2> {
 
     unawaited(
       Future<void>.delayed(UIConstants.shortDelay, () {
-        if (mounted) {
+        if (_canRead) {
           _focusNode.requestFocus();
           _forceKeyboardShow();
         }
@@ -411,13 +457,13 @@ class _ShelfScanningModalV2State extends State<ShelfScanningModalV2> {
   void _forceKeyboardShow() {
     unawaited(
       Future<void>.delayed(UIConstants.shortLoadingDelay, () {
-        if (mounted) {
+        if (_canRead) {
           try {
             SystemChannels.textInput.invokeMethod('TextInput.show');
           } catch (e) {
             unawaited(
               Future<void>.delayed(UIConstants.shortDelay, () {
-                if (mounted) {
+                if (_canRead) {
                   _focusNode.requestFocus();
                 }
               }).catchError((Object err, StackTrace st) {

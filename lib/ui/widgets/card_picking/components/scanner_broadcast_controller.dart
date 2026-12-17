@@ -49,9 +49,13 @@ class ScannerBroadcastController {
     AppLogger.debug('Starting broadcast listener: action=$action extraKey=$extraKey', tag: _logTag);
 
     _onBarcodeReceived = onBarcodeReceived;
+    final prefs = _coordinator.preferences;
+    final sameConfig = prefs.action == action && prefs.extraKey == extraKey;
+    if (sameConfig && isActive) return;
     // Garante que start() apos um stop() (que setou manual override) volte
     // a ouvir antes de aplicar as novas preferencias.
     await _coordinator.setManualOverride(false);
+    if (sameConfig && isActive) return;
     await _coordinator.start(
       ScannerModePreferences(mode: ScannerInputMode.broadcast, action: action, extraKey: extraKey),
     );

@@ -54,6 +54,9 @@ abstract final class DialogRoutes {
 
   static bool current(BuildContext context) => context.mounted && ModalRoute.of(context)?.isCurrent == true;
 
+  static bool canScan(BuildContext context) =>
+      current(context) && _notices[Navigator.of(context, rootNavigator: true)]?.isNotEmpty != true;
+
   static bool close<T>(BuildContext context, [T? result]) {
     if (!current(context)) return false;
     Navigator.of(context).pop<T>(result);

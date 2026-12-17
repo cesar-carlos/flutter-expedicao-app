@@ -98,16 +98,14 @@ class _PickingCardScanState extends State<PickingCardScan> with AutomaticKeepAli
 
   bool _hasShownInitialShelfScan = false;
 
-  /// Garante que a ativação inicial via didChangeDependencies aconteça
-  /// uma única vez. MediaQuery muda quando o campo do scanner ganha foco;
-  /// se esta flag ficar falsa, cada didChangeDependencies agenda outro
-  /// requestFocus e trava a UI (ANR).
-  bool _scannerInitialized = false;
+  bool _resuming = false;
+  bool _shelfOpen = false;
+  bool? _visible;
+  Timer? _retryScanner;
 
   /// Item 2/6: último valor conhecido de isCartInSeparationStatus, para
   /// reagir apenas quando a situação do carrinho muda (e não a cada build).
   bool? _lastCartInSeparationStatus;
-  bool _shortageWasOpen = false;
 
   /// Item 5: enquanto o carrinho está sendo salvo/finalizado, scans
   /// concorrentes (foco e broadcast) são ignorados.
@@ -121,45 +119,7 @@ class _PickingCardScanState extends State<PickingCardScan> with AutomaticKeepAli
     super.initState();
     _initializeComponents();
     _setupListeners();
-    _syncScannerEnabled();
-    if (_shouldActivateScanner()) {
-      _requestInitialFocus();
-    }
-
-    WidgetsBinding.instance.addPostFrameCallback((_) {
-      if (!mounted) return;
-
-      _scannerPreferencesController.loadPreferences();
-      _statusCache.forceCheckCartStatus();
-      _syncScannerEnabled();
-
-      if (_shouldActivateScanner()) {
-        unawaited(
-          Future<void>.delayed(UIConstants.scannerInitDelay, () {
-            if (!mounted || !_shouldActivateScanner()) return;
-            _scannerActivationController.activate(
-              scanState: _scanState,
-              keyboardController: _keyboardController,
-              scanFocusNode: _scanFocusNode,
-              scanController: _scanController,
-              onBarcodeScanned: _onBarcodeScanned,
-              mounted: () => mounted,
-            );
-          }).catchError((Object e, StackTrace s) {
-            AppLogger.warning(
-              'Falha na ativação inicial do scanner (card picking)',
-              tag: 'PickingCardScan',
-              error: e,
-              stackTrace: s,
-            );
-          }),
-        );
-      }
-
-      if (mounted) {
-        _scanState.forceUpdate();
-      }
-    });
+    _scanState.setEnabled(false);
 
     _errorSubscription = widget.viewModel.operationErrors.listen(_handleOperationError);
 
@@ -216,10 +176,6 @@ class _PickingCardScanState extends State<PickingCardScan> with AutomaticKeepAli
     _scanController.addListener(_onScannerInput);
   }
 
-  void _requestInitialFocus() {
-    _keyboardController.requestInitialFocus();
-  }
-
   bool get _isBroadcastMode => _scannerPreferencesController.isBroadcastConfigured;
 
   bool _isCartInSeparationStatus() {
@@ -227,7 +183,7 @@ class _PickingCardScanState extends State<PickingCardScan> with AutomaticKeepAli
   }
 
   bool _shouldActivateScanner() {
-    if (_isSavingCart) return false;
+    if (_isSavingCart || widget.viewModel.isLoading) return false;
     if (widget.viewModel.isShortageScreenOpen) return false;
     return shouldActivatePickingScanner(
       isCartInSeparation: _isCartInSeparationStatus(),
@@ -235,91 +191,106 @@ class _PickingCardScanState extends State<PickingCardScan> with AutomaticKeepAli
     );
   }
 
-  void _syncScannerEnabled() {
-    _scanState.setEnabled(_shouldActivateScanner());
+  bool get _canResume =>
+      mounted &&
+      !_shelfOpen &&
+      DialogRoutes.canScan(context) &&
+      widget.viewModel.isCartInSeparationStatus &&
+      _shouldActivateScanner();
+
+  void _suspendScanner() {
+    _retryScanner?.cancel();
+    _scannerActivationController.suspend();
+    _scanState.setEnabled(false);
   }
 
   void _invalidateCartStatusCache() {
     _statusCache.invalidateCache();
   }
 
-  Future<void> _pauseScannerForShelf() async {
-    await _scannerActivationController.pause(
-      scanState: _scanState,
-      scanFocusNode: _scanFocusNode,
-      mounted: () => mounted,
-    );
+  Future<void> _openShelf(SeparateItemConsultationModel nextItem) async {
+    if (!mounted || _shelfOpen || !_shouldActivateScanner() || !widget.viewModel.isCartInSeparationStatus) return;
+    _shelfOpen = true;
+    try {
+      await _scannerActivationController.pause(
+        scanState: _scanState,
+        scanFocusNode: _scanFocusNode,
+        mounted: () => mounted,
+      );
+      if (mounted && !_isSavingCart) await _flowController.showShelfScanDialog(context, nextItem);
+    } finally {
+      _shelfOpen = false;
+      if (mounted) unawaited(_resumeScanner());
+    }
   }
 
-  bool _resumeShelfPending = false;
-
-  void _reactivateScanner() {
-    _resumeShelfPending = true;
-    if (!DialogRoutes.current(context) || !_shouldActivateScanner()) return;
-    _resumeShelfPending = false;
-
-    _scannerActivationController.reactivate(
-      scanState: _scanState,
-      keyboardController: _keyboardController,
-      scanFocusNode: _scanFocusNode,
-      scanController: _scanController,
-      onBarcodeScanned: _onBarcodeScanned,
-      mounted: () => mounted,
-    );
+  Future<void> _resumeScanner({bool retry = true}) async {
+    if (!mounted ||
+        _resuming ||
+        _shelfOpen ||
+        !_shouldActivateScanner() ||
+        _scannerActivationController.isInitialized ||
+        !DialogRoutes.current(context)) {
+      return;
+    }
+    _resuming = true;
+    _retryScanner?.cancel();
+    var failed = false;
+    try {
+      if (!await DialogRoutes.ready(context) || !_canResume) return;
+      await _scannerActivationController.reactivate(
+        scanState: _scanState,
+        keyboardController: _keyboardController,
+        scanFocusNode: _scanFocusNode,
+        scanController: _scanController,
+        onBarcodeScanned: _onBarcodeScanned,
+        canResume: () => _canResume,
+      );
+    } catch (error, stackTrace) {
+      failed = true;
+      AppLogger.warning('Falha ao retomar o scanner', tag: 'PickingCardScan', error: error, stackTrace: stackTrace);
+    } finally {
+      _resuming = false;
+      if (mounted && _scannerActivationController.isPaused) {
+        _scanState.setEnabled(false);
+        if (_canResume) {
+          if (failed && !retry) {
+            ScaffoldMessenger.of(context).showSnackBar(
+              SnackBar(
+                content: const Text('Não foi possível ativar o scanner.'),
+                action: SnackBarAction(label: 'Tentar novamente', onPressed: () => unawaited(_resumeScanner())),
+              ),
+            );
+          } else {
+            _retryScanner = Timer(
+              UIConstants.scannerReactivationDelay,
+              () => unawaited(_resumeScanner(retry: !failed)),
+            );
+          }
+        }
+      }
+    }
   }
 
   @override
   void didChangeDependencies() {
     super.didChangeDependencies();
-
-    // Uma rota local ou de sessão pode ter interrompido a leitura da prateleira.
-    if (ModalRoute.isCurrentOf(context) == true && _resumeShelfPending) {
-      WidgetsBinding.instance.addPostFrameCallback((_) {
-        if (mounted && _resumeShelfPending) _reactivateScanner();
-      });
-    }
-    if (_scannerInitialized) return;
-    _scannerInitialized = true;
-
+    final visible = ModalRoute.isCurrentOf(context) == true;
+    if (_visible == visible) return;
+    _visible = visible;
+    if (!visible) _scannerActivationController.suspend();
     WidgetsBinding.instance.addPostFrameCallback((_) {
-      if (!mounted) return;
-
-      _statusCache.forceCheckCartStatus();
-      _syncScannerEnabled();
-
-      if (widget.viewModel.isShortageScreenOpen || !_shouldActivateScanner()) {
-        return;
+      if (!mounted || _visible != visible) return;
+      if (visible) {
+        unawaited(_resumeScanner());
+      } else {
+        _scanState.setEnabled(false);
       }
-
-      unawaited(
-        Future<void>.delayed(UIConstants.scannerActivationDelay, () {
-          if (!mounted || !_shouldActivateScanner()) return;
-          if (!_scannerActivationController.isInitialized) {
-            _scannerActivationController.activate(
-              scanState: _scanState,
-              keyboardController: _keyboardController,
-              scanFocusNode: _scanFocusNode,
-              scanController: _scanController,
-              onBarcodeScanned: _onBarcodeScanned,
-              mounted: () => mounted,
-            );
-          }
-          _scanState.setEnabled(true);
-          _scanFocusNode.requestFocus();
-        }).catchError((Object e, StackTrace s) {
-          AppLogger.warning(
-            'Falha na reativação do scanner (didChangeDependencies)',
-            tag: 'PickingCardScan',
-            error: e,
-            stackTrace: s,
-          );
-        }),
-      );
     });
   }
 
   void _onScannerInput() {
-    if (_isBroadcastMode) return;
+    if (_isBroadcastMode || _scannerActivationController.isPaused || !_canResume) return;
     if (_scanState.keyboardEnabled || _scanController.text.isEmpty) return;
 
     _processScannerInput();
@@ -367,7 +338,7 @@ class _PickingCardScanState extends State<PickingCardScan> with AutomaticKeepAli
     _scanState.toggleKeyboard();
 
     WidgetsBinding.instance.addPostFrameCallback((_) {
-      if (mounted) {
+      if (_canResume && !_scannerActivationController.isPaused) {
         if (_scanState.keyboardEnabled) {
           _keyboardController.enableKeyboardMode();
         } else {
@@ -398,6 +369,7 @@ class _PickingCardScanState extends State<PickingCardScan> with AutomaticKeepAli
 
   @override
   void dispose() {
+    _retryScanner?.cancel();
     _flowController.dispose();
     _shelfScanTimer?.cancel();
     _reactivationTimer?.cancel();
@@ -420,26 +392,13 @@ class _PickingCardScanState extends State<PickingCardScan> with AutomaticKeepAli
   void _onViewModelChanged() {
     if (!mounted) return;
 
-    final shortageOpen = widget.viewModel.isShortageScreenOpen;
-    if (_shortageWasOpen && !shortageOpen && _shouldActivateScanner()) {
-      _keyboardController.restoreInputFocus(keyboardEnabled: _scanState.keyboardEnabled);
-    }
-    _shortageWasOpen = shortageOpen;
     final isCartInSeparation = widget.viewModel.isCartInSeparationStatus;
     if (_lastCartInSeparationStatus != isCartInSeparation) {
       _lastCartInSeparationStatus = isCartInSeparation;
       _invalidateCartStatusCache();
     }
 
-    final shouldActivate = _shouldActivateScanner();
-    if (!_isSavingCart && _scanState.enabled != shouldActivate) {
-      WidgetsBinding.instance.addPostFrameCallback((_) {
-        if (mounted && !_isSavingCart) {
-          _syncScannerEnabled();
-        }
-      });
-    }
-
+    if (!_shouldActivateScanner()) _suspendScanner();
     _shelfScanTimer?.cancel();
     _reactivationTimer?.cancel();
 
@@ -451,32 +410,7 @@ class _PickingCardScanState extends State<PickingCardScan> with AutomaticKeepAli
       if (mounted) _checkInitialShelfScan();
     });
 
-    _reactivationTimer = Timer(UIConstants.scannerReactivationDelay, () {
-      if (!mounted || !_shouldActivateScanner() || !DialogRoutes.current(context)) return;
-      if (_resumeShelfPending) {
-        _reactivateScanner();
-        return;
-      }
-
-      if (!_scanState.enabled) {
-        if (!_scannerActivationController.isInitialized) {
-          _scannerActivationController.activate(
-            scanState: _scanState,
-            keyboardController: _keyboardController,
-            scanFocusNode: _scanFocusNode,
-            scanController: _scanController,
-            onBarcodeScanned: _onBarcodeScanned,
-            mounted: () => mounted,
-          );
-        }
-        WidgetsBinding.instance.addPostFrameCallback((_) {
-          if (mounted && _shouldActivateScanner()) {
-            _scanState.setEnabled(true);
-            _scanFocusNode.requestFocus();
-          }
-        });
-      }
-    });
+    _reactivationTimer = Timer(UIConstants.scannerReactivationDelay, () => unawaited(_resumeScanner()));
   }
 
   @override
@@ -507,7 +441,7 @@ class _PickingCardScanState extends State<PickingCardScan> with AutomaticKeepAli
       'Barcode scanned: mode=${_scannerPreferencesController.mode} code="$barcode"',
       tag: 'PickingCardScan',
     );
-    if (barcode.trim().isEmpty || !mounted || !DialogRoutes.current(context)) return;
+    if (barcode.trim().isEmpty || !_canResume || _scannerActivationController.isPaused) return;
 
     if (widget.viewModel.isShortageScreenOpen || !_shouldActivateScanner()) {
       AppLogger.debug('Scan ignorado: scanner inativo neste estado do carrinho', tag: 'PickingCardScan');
@@ -530,9 +464,7 @@ class _PickingCardScanState extends State<PickingCardScan> with AutomaticKeepAli
         // Libera o lock antes de pausar para shelf, pois o fluxo dali
         // entra em outro caminho assincrono.
         _scanState.stopProcessing();
-        await _pauseScannerForShelf();
-        if (!mounted) return;
-        _flowController.showShelfScanDialog(context, nextItem, onShelfScanCompleted: _reactivateScanner);
+        await _openShelf(nextItem);
         return;
       }
 
@@ -637,21 +569,7 @@ class _PickingCardScanState extends State<PickingCardScan> with AutomaticKeepAli
       unawaited(
         Future<void>.delayed(UIConstants.shortLoadingDelay, () {
           if (mounted) {
-            unawaited(
-              _pauseScannerForShelf()
-                  .then((_) {
-                    if (!mounted) return;
-                    _flowController.showShelfScanDialog(context, nextItem, onShelfScanCompleted: _reactivateScanner);
-                  })
-                  .catchError((Object e, StackTrace s) {
-                    AppLogger.warning(
-                      'Falha ao abrir scan inicial de prateleira',
-                      tag: 'PickingCardScan',
-                      error: e,
-                      stackTrace: s,
-                    );
-                  }),
-            );
+            return _openShelf(nextItem);
           }
         }).catchError((Object e, StackTrace s) {
           AppLogger.warning(
@@ -672,9 +590,7 @@ class _PickingCardScanState extends State<PickingCardScan> with AutomaticKeepAli
     final nextItem = widget.viewModel.nextItem;
 
     if (nextItem != null && widget.viewModel.shouldScanShelf(nextItem)) {
-      await _pauseScannerForShelf();
-      if (!mounted) return;
-      await _flowController.showShelfScanDialog(context, nextItem, onShelfScanCompleted: _reactivateScanner);
+      await _openShelf(nextItem);
     }
   }
 
@@ -688,14 +604,13 @@ class _PickingCardScanState extends State<PickingCardScan> with AutomaticKeepAli
     if (!mounted || _isSavingCart || !DialogRoutes.current(context)) return;
     // Após sucesso, mantenha o scanner bloqueado até a saída da tela.
     _isSavingCart = true;
-    _scanState.setEnabled(false);
+    _suspendScanner();
     try {
       await _flowController.finishPicking();
     } finally {
       _isSavingCart = _flowController.isFinishing;
       if (mounted && !_isSavingCart) {
-        if (_resumeShelfPending) _reactivateScanner();
-        _syncScannerEnabled();
+        unawaited(_resumeScanner());
       }
     }
   }

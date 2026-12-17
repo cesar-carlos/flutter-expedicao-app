@@ -32,6 +32,11 @@ class TestWarnings implements IServidorEmergenciaService {
 }
 
 class TestSession extends Fake implements ISocketConnectionPort {
+  bool failNext = false;
+  @override
+  bool isConnected = true;
+  @override
+  bool get isTrafficPaused => isSessionEndedByServer;
   final reconnected = Completer<void>();
   int attempts = 0;
   VoidCallback? _listener;
@@ -43,6 +48,7 @@ class TestSession extends Fake implements ISocketConnectionPort {
   void removeListener(VoidCallback listener) => _listener = null;
 
   void endSession() {
+    isConnected = false;
     isSessionEndedByServer = true;
     _listener?.call();
   }
@@ -50,8 +56,14 @@ class TestSession extends Fake implements ISocketConnectionPort {
   @override
   Future<void> reconnectAfterServerEnd() async {
     attempts++;
-    await reconnected.future;
     isSessionEndedByServer = false;
+    _listener?.call();
+    if (failNext) {
+      failNext = false;
+      throw StateError('Sem conexão');
+    }
+    await reconnected.future;
+    isConnected = true;
     _listener?.call();
   }
 }

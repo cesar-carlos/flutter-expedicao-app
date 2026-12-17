@@ -14,6 +14,7 @@ class ServidorEmergenciaViewModel extends ChangeNotifier {
   StreamSubscription<ServidorEmergenciaAvisoModel>? _avisoSubscription;
   VoidCallback? _socketListener;
   final _avisos = Queue<ServidorEmergenciaAvisoModel>();
+  bool _awaitingConnection = false;
   bool _initialized = false;
 
   ServidorEmergenciaViewModel({required IServidorEmergenciaService service, required ISocketConnectionPort socket})
@@ -24,7 +25,17 @@ class ServidorEmergenciaViewModel extends ChangeNotifier {
 
   ServidorEmergenciaAvisoModel? get pendingAviso => _avisos.firstOrNull;
 
-  bool get isSessionEndedByServer => _socket.isSessionEndedByServer;
+  bool get isSessionEndedByServer => _awaitingConnection || _socket.isSessionEndedByServer;
+
+  void _onConnectionChanged() {
+    // O socket libera o tráfego antes de iniciar a tentativa de conexão.
+    if (_socket.isSessionEndedByServer) {
+      _awaitingConnection = true;
+    } else if (_awaitingConnection && _socket.isConnected && !_socket.isTrafficPaused) {
+      _awaitingConnection = false;
+    }
+    notifyListeners();
+  }
 
   void initialize() {
     if (_initialized) {
@@ -33,7 +44,8 @@ class ServidorEmergenciaViewModel extends ChangeNotifier {
     _initialized = true;
     _service.start();
     _avisoSubscription = _service.avisos.listen(_onAviso);
-    _socketListener = notifyListeners;
+    _awaitingConnection = _socket.isSessionEndedByServer;
+    _socketListener = _onConnectionChanged;
     _socket.addListener(_socketListener!);
   }
 

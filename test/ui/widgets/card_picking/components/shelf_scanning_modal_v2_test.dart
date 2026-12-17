@@ -1,21 +1,32 @@
 import 'dart:async';
 
-import 'package:material_ui/material_ui.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:get_it/get_it.dart';
+import 'package:material_ui/material_ui.dart';
+import 'package:provider/provider.dart';
 
 import 'package:data7_expedicao/core/services/audio_service.dart';
 import 'package:data7_expedicao/core/services/barcode_broadcast_service.dart';
 import 'package:data7_expedicao/core/services/shelf_scanning_service.dart';
 import 'package:data7_expedicao/di/locator.dart';
 import 'package:data7_expedicao/domain/models/api_config.dart';
+import 'package:data7_expedicao/domain/models/expedition_cart_route_internship_consultation_model.dart';
+import 'package:data7_expedicao/domain/models/picking_state.dart';
 import 'package:data7_expedicao/domain/models/scanner_input_mode.dart';
-import 'package:data7_expedicao/presentation/viewmodels/config_viewmodel.dart';
+import 'package:data7_expedicao/domain/models/separate_item_consultation_model.dart';
+import 'package:data7_expedicao/domain/models/stock_shortage_quantity.dart';
+import 'package:data7_expedicao/domain/models/user_system_models.dart';
 import 'package:data7_expedicao/l10n/app_localizations.dart';
 import 'package:data7_expedicao/presentation/viewmodels/card_picking_viewmodel.dart';
+import 'package:data7_expedicao/presentation/viewmodels/config_viewmodel.dart';
+import 'package:data7_expedicao/presentation/viewmodels/servidor_emergencia_viewmodel.dart';
 import 'package:data7_expedicao/ui/widgets/card_picking/components/shelf_scanning_modal_v2.dart';
-
+import 'package:data7_expedicao/ui/widgets/card_picking/picking_card_scan.dart';
+import 'package:data7_expedicao/ui/widgets/card_picking/widgets/barcode_scanner_card_optimized.dart';
 import 'package:data7_expedicao/ui/widgets/common/dialog_routes.dart';
+import 'package:data7_expedicao/ui/widgets/common/servidor_emergencia_host.dart';
+
+import '../../common/emergency_fakes.dart';
 
 void main() {
   late _FakeCardPickingViewModel viewModel;
@@ -32,6 +43,152 @@ void main() {
     await broadcastService.dispose();
     await locator.popScope();
   });
+
+  for (final broadcast in [false, true]) {
+    testWidgets('retoma o scanner após avisos, reconexão e releitura (broadcast=$broadcast)', (tester) async {
+      _setupLocator(
+        config: ApiConfig(
+          apiUrl: 'localhost',
+          apiPort: 3001,
+          scannerInputMode: broadcast ? ScannerInputMode.broadcast : ScannerInputMode.focus,
+          broadcastAction: 'scan',
+          broadcastExtraKey: 'data',
+        ),
+        broadcastService: broadcastService,
+        audioService: audioService,
+      );
+      final socket = TestSession();
+      final warnings = TestWarnings();
+      final model = ServidorEmergenciaViewModel(service: warnings, socket: socket)..initialize();
+      final key = GlobalKey<NavigatorState>();
+      addTearDown(() async {
+        model.dispose();
+        await warnings.events.close();
+      });
+      await tester.pumpWidget(
+        MultiProvider(
+          providers: [
+            ChangeNotifierProvider.value(value: model),
+            ChangeNotifierProvider<CardPickingViewModel>.value(value: viewModel),
+          ],
+          child: MaterialApp(
+            navigatorKey: key,
+            localizationsDelegates: AppLocalizations.localizationsDelegates,
+            supportedLocales: AppLocalizations.supportedLocales,
+            builder: (_, child) => ServidorEmergenciaHost(navigatorKey: key, child: child!),
+            home: Scaffold(
+              body: PickingCardScan(
+                cart: ExpeditionCartRouteInternshipConsultationModel.fromJson({
+                  'CodCarrinho': 3,
+                  'Origem': 'SE',
+                  'Situacao': 'SEPARANDO',
+                }),
+                viewModel: viewModel,
+              ),
+            ),
+          ),
+        ),
+      );
+      TextField field() => tester.widget<TextField>(
+        find.descendant(of: find.byType(BarcodeScannerCardOptimized), matching: find.byType(TextField)),
+      );
+      await tester.pump(const Duration(milliseconds: 200));
+      warnings.send('Primeiro');
+      warnings.send('Segundo');
+      await tester.pumpAndSettle();
+      for (final message in ['Primeiro', 'Segundo']) {
+        await tester.pump(const Duration(seconds: 1));
+        expect(find.text(message).hitTestable(), findsOneWidget);
+        expect(field().enabled, isFalse);
+        expect(field().focusNode!.hasFocus, isFalse);
+        await tester.tap(find.text('Entendi'));
+        await tester.pumpAndSettle();
+      }
+      await tester.pump(const Duration(milliseconds: 100));
+      socket.endSession();
+      viewModel.invalidate(true);
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Reconectar'));
+      await tester.pumpAndSettle();
+      expect(field().enabled, isFalse);
+      socket.reconnected.complete();
+      await tester.pumpAndSettle();
+      await tester.pump(const Duration(seconds: 1));
+      expect(field().enabled, isFalse);
+      if (broadcast) broadcastService.failures = 1;
+      viewModel.verify();
+      for (var i = 0; i < 14; i++) {
+        await tester.pump(const Duration(milliseconds: 250));
+      }
+      expect(field().enabled, isTrue);
+      if (broadcast) {
+        expect(broadcastService.starts, 2);
+        expect(broadcastService.active, isTrue);
+      } else {
+        expect(field().focusNode!.hasFocus, isTrue);
+      }
+      warnings.send('Terceiro');
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Entendi'));
+      await tester.pumpAndSettle();
+      await tester.pump(const Duration(milliseconds: 100));
+      warnings.send('Durante a retomada');
+      await tester.pumpAndSettle();
+      await tester.pump(const Duration(seconds: 1));
+      expect(field().enabled, isFalse);
+      expect(field().focusNode!.hasFocus, isFalse);
+      await tester.tap(find.text('Entendi'));
+      await tester.pumpAndSettle();
+      for (var i = 0; i < 8; i++) {
+        await tester.pump(const Duration(milliseconds: 250));
+      }
+      expect(
+        field().enabled,
+        isTrue,
+        reason: 'assinaturas ${broadcastService.starts} ativa ${broadcastService.active}',
+      );
+      expect(broadcast ? broadcastService.active : field().focusNode!.hasFocus, isTrue);
+      if (broadcast) {
+        expect(broadcastService.starts, 2);
+        broadcastService.emit('123456');
+        await tester.pump();
+        // StreamSubscription.cancel pode completar fora do relógio simulado do widget.
+        await tester.runAsync(() => Future<void>.delayed(Duration.zero));
+        await tester.pumpAndSettle();
+        expect(find.byType(ShelfScanningModalV2), findsOneWidget);
+        await tester.pump(const Duration(seconds: 1));
+      }
+      await tester.pumpWidget(const SizedBox.shrink());
+    });
+  }
+
+  for (final disconnect in [true, false]) {
+    testWidgets('descarta endereço obsoleto sem fechar aviso (desconexão=$disconnect)', (tester) async {
+      _setupLocator(
+        config: const ApiConfig(apiUrl: 'localhost', apiPort: 3001),
+        broadcastService: broadcastService,
+        audioService: audioService,
+      );
+      await _pumpDialog(tester, viewModel);
+      await tester.enterText(find.byType(TextField), '01-A-2');
+      final notice = DialogHandle();
+      unawaited(
+        notice.show(
+          tester.element(find.byType(TextField)),
+          (_) => const AlertDialog(title: Text('Aviso')),
+          notice: true,
+        ),
+      );
+      viewModel.invalidate(disconnect);
+      await tester.pumpAndSettle();
+      expect(find.byType(ShelfScanningModalV2), findsNothing);
+      expect(find.text('Aviso').hitTestable(), findsOneWidget);
+      expect(viewModel.lastScannedAddress, isNull);
+      notice.close();
+      await tester.pumpAndSettle();
+      await tester.pump(const Duration(seconds: 1));
+    });
+  }
 
   testWidgets('preserva hifen no scan por foco', (tester) async {
     _setupLocator(
@@ -142,6 +299,7 @@ Future<void> _pumpDialog(WidgetTester tester, CardPickingViewModel viewModel) as
                     context: context,
                     barrierDismissible: false,
                     builder: (_) => ShelfScanningModalV2(
+                      expectedItem: '00001',
                       expectedAddress: '01-A-2',
                       expectedAddressDescription: 'Prateleira 01-A-2',
                       viewModel: viewModel,
@@ -161,7 +319,58 @@ Future<void> _pumpDialog(WidgetTester tester, CardPickingViewModel viewModel) as
   await tester.pumpAndSettle();
 }
 
-class _FakeCardPickingViewModel extends Fake implements CardPickingViewModel {
+class _FakeCardPickingViewModel extends Fake with ChangeNotifier implements CardPickingViewModel {
+  @override
+  bool isCartInSeparationStatus = true;
+  void verify() {
+    isCartInSeparationStatus = true;
+    notifyListeners();
+  }
+
+  @override
+  Stream<OperationError> get operationErrors => const Stream.empty();
+  @override
+  bool get isShortageScreenOpen => false;
+  @override
+  bool get isLoading => false;
+  @override
+  List<SeparateItemConsultationModel> get items => [nextItem!];
+  @override
+  SeparateItemConsultationModel? shouldShowInitialShelfScan() => null;
+  @override
+  int get completedItems => 0;
+  @override
+  int get totalItems => 1;
+  @override
+  UserSystemModel? get userModel => null;
+  @override
+  PickingState get pickingState => const PickingState({});
+  @override
+  bool get hasItemsForUserSector => true;
+  @override
+  num get maxQuantityForNextItem => 1;
+  @override
+  num getPickedQuantity(String itemId) => 0;
+  @override
+  StockShortageQuantity picked(String itemId) => StockShortageQuantity.zero;
+  @override
+  SeparateItemConsultationModel? nextItem = SeparateItemConsultationModel.fromJson({
+    'Item': '00001',
+    'Endereco': '01-A-2',
+    'EnderecoDescricao': 'Prateleira 01-A-2',
+  });
+  @override
+  bool shouldScanShelf(SeparateItemConsultationModel nextItem) => true;
+
+  void invalidate(bool disconnect) {
+    if (disconnect) {
+      isCartInSeparationStatus = false;
+    } else {
+      nextItem = SeparateItemConsultationModel.fromJson({'Item': '00002', 'Endereco': '02-B'});
+    }
+    notifyListeners();
+  }
+
   @override
   String? lastScannedAddress;
 
@@ -192,10 +401,18 @@ class _FakeConfigViewModel extends Fake implements ConfigViewModel {
 }
 
 class _FakeBroadcastService implements BarcodeBroadcastService {
+  int failures = 0;
+  int starts = 0;
+  bool get active => _controller.hasListener;
   final StreamController<String> _controller = StreamController<String>.broadcast();
 
   @override
   Stream<String> listen({required String action, required String extraKey}) {
+    starts++;
+    if (failures > 0) {
+      failures--;
+      throw StateError('Falha ao iniciar o broadcast');
+    }
     return _controller.stream;
   }
 
