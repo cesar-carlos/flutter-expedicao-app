@@ -60,18 +60,22 @@ class ScannerActivationController {
     final preferences = await _preferencesController.loadModePreferences();
     if (!current()) return false;
 
-    if (preferences.isBroadcastConfigured) {
+    final useBroadcast = preferences.isBroadcastConfigured && !scanState.keyboardEnabled;
+    if (useBroadcast) {
       await Future<void>.delayed(UIConstants.scannerBroadcastRecreateDelay);
       if (!current()) return false;
       await _broadcastController.start(
         action: preferences.action,
         extraKey: preferences.extraKey,
         onBarcodeReceived: (code) {
-          if (!_isPaused && current()) onBarcodeScanned(code);
+          if (!_isPaused && !scanState.keyboardEnabled && current()) onBarcodeScanned(code);
         },
       );
       if (!current()) return false;
       if (!_broadcastController.isActive) throw StateError('Scanner sem assinatura de broadcast.');
+    } else if (preferences.isBroadcastConfigured) {
+      await _broadcastController.stop();
+      if (!current()) return false;
     } else {
       scanState.setKeyboardEnabled(false);
     }
@@ -80,14 +84,18 @@ class ScannerActivationController {
     scanState.setEnabled(true);
     await WidgetsBinding.instance.endOfFrame;
     if (!current()) return false;
-    if (preferences.isBroadcastConfigured) {
+    if (useBroadcast) {
       if (!_broadcastController.isActive) throw StateError('O scanner perdeu a assinatura de broadcast.');
     } else {
       if (!scanFocusNode.canRequestFocus) throw StateError('O campo do scanner não pode receber foco.');
-      keyboardController.enableScannerMode();
+      if (scanState.keyboardEnabled) {
+        keyboardController.enableKeyboardMode();
+      } else {
+        keyboardController.enableScannerMode();
+      }
       await WidgetsBinding.instance.endOfFrame;
       if (!current()) return false;
-      if (!scanFocusNode.hasFocus) throw StateError('O scanner não recebeu foco.');
+      if (!scanState.keyboardEnabled && !scanFocusNode.hasFocus) throw StateError('O scanner não recebeu foco.');
     }
     _isInitialized = true;
     _isPaused = false;

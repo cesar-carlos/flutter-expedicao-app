@@ -141,7 +141,6 @@ class PickingFlowController {
 
     bool savedSuccessfully = false;
     try {
-      viewModel.stopCartEventMonitoring();
       _showLoadingDialog(navigator);
       await WidgetsBinding.instance.endOfFrame;
       if (_disposed || !navigator.mounted) return;
@@ -162,6 +161,7 @@ class PickingFlowController {
       result.fold(
         (_) {
           savedSuccessfully = true;
+          viewModel.stopCartEventMonitoring();
           unawaited(
             Future<void>.sync(audioService.playSuccess).catchError((Object e, StackTrace s) {
               AppLogger.warning(

@@ -58,7 +58,9 @@ class _CardPickingScreenState extends State<CardPickingScreen> with WidgetsBindi
   void _checkOperator() {
     final auth = _auth;
     if (auth == null) return;
-    if (!auth.isAuthenticated || auth.currentUser?.codUsuario != widget.userModel?.codUsuario) {
+    if (!auth.isAuthenticated ||
+        auth.currentUser?.codUsuario != widget.userModel?.codUsuario ||
+        !CardPickingViewModel.samePickingAccess(auth.currentUser?.userSystemModel, widget.userModel)) {
       _vmRef?.invalidateOperator();
     }
   }

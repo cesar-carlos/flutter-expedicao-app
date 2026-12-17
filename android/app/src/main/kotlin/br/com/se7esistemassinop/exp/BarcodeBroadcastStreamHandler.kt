@@ -46,9 +46,9 @@ class BarcodeBroadcastStreamHandler(
       )
     }
 
-    receiver = object : BroadcastReceiver() {
+    val candidate = object : BroadcastReceiver() {
       override fun onReceive(ctx: Context?, intent: Intent?) {
-        if (intent == null) return
+        if (receiver !== this || intent == null) return
         if (intent.action != listenAction) return
         val code = intent.getStringExtra(listenExtraKey) ?: return
         eventSink?.success(code)
@@ -56,11 +56,17 @@ class BarcodeBroadcastStreamHandler(
     }
 
     val filter = IntentFilter(listenAction)
-    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
-      // Exportado para aceitar broadcasts de apps/serviços externos do coletor.
-      context.registerReceiver(receiver, filter, Context.RECEIVER_EXPORTED)
-    } else {
-      context.registerReceiver(receiver, filter)
+    try {
+      if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+        context.registerReceiver(candidate, filter, Context.RECEIVER_EXPORTED)
+      } else {
+        context.registerReceiver(candidate, filter)
+      }
+      receiver = candidate
+    } catch (error: RuntimeException) {
+      Log.e(TAG, "Scanner receiver registration failed", error)
+      eventSink = null
+      events?.error("SCANNER_REGISTRATION_FAILED", "Cannot start scanner receiver.", null)
     }
   }
 

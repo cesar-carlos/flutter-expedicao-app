@@ -156,7 +156,7 @@ class _PickingCardScanState extends State<PickingCardScan> with AutomaticKeepAli
     _scannerPreferencesController = ScannerPreferencesController();
     _scannerBroadcastController = ScannerBroadcastController(
       onRestartFailed: () {
-        if (!mounted || _shelfOpen || !_isBroadcastMode) return;
+        if (!mounted || _shelfOpen || _scanState.keyboardEnabled || !_isBroadcastMode) return;
         _suspendScanner();
         if (_canResume) _offerScannerRetry();
       },
@@ -354,7 +354,16 @@ class _PickingCardScanState extends State<PickingCardScan> with AutomaticKeepAli
   }
 
   void _toggleKeyboard() {
+    if (!_canResume || _scannerActivationController.isPaused || _scanState.isProcessingScan) return;
     _scanState.toggleKeyboard();
+    if (_isBroadcastMode) {
+      if (!_scanState.keyboardEnabled) {
+        _suspendScanner();
+        unawaited(_resumeScanner());
+        return;
+      }
+      unawaited(_scannerBroadcastController.stop());
+    }
 
     WidgetsBinding.instance.addPostFrameCallback((_) {
       if (_canResume && !_scannerActivationController.isPaused) {

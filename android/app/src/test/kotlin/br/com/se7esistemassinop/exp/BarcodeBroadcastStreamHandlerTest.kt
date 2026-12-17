@@ -1,5 +1,7 @@
 package br.com.se7esistemassinop.exp
 
+import android.content.ContextWrapper
+import android.content.IntentFilter
 import android.content.Context
 import android.content.Intent
 import android.content.BroadcastReceiver
@@ -47,6 +49,29 @@ class BarcodeBroadcastStreamHandlerTest {
     handler.onListen(mapOf("action" to "com.test.SCAN", "extraKey" to " "), sink)
 
     assertEquals("INVALID_SCANNER_BROADCAST_CONFIG", sink.errors.single().code)
+  }
+
+  @Test
+  fun registrationErrorReachesStreamAndAllowsRetry() {
+    var fail = true
+    handler = BarcodeBroadcastStreamHandler(object : ContextWrapper(context) {
+      override fun registerReceiver(receiver: BroadcastReceiver?, filter: IntentFilter, flags: Int): Intent? {
+        if (fail) throw SecurityException("Receiver unavailable")
+        return super.registerReceiver(receiver, filter, flags)
+      }
+    })
+    val args = mapOf("action" to "com.test.SCAN", "extraKey" to "data")
+    val failed = RecordingEventSink()
+    handler.onListen(args, failed)
+    assertEquals("SCANNER_REGISTRATION_FAILED", failed.errors.single().code)
+    assertTrue(currentReceiverOrNull() == null)
+    handler.onCancel(null)
+    fail = false
+    val retry = RecordingEventSink()
+    handler.onListen(args, retry)
+    currentReceiver().onReceive(context, Intent("com.test.SCAN").putExtra("data", "OK"))
+    assertEquals(listOf("OK"), retry.successes)
+    handler.onCancel(null)
   }
 
   @Test

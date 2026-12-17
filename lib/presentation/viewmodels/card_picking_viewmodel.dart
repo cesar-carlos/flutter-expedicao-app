@@ -149,6 +149,20 @@ class CardPickingViewModel extends ChangeNotifier {
   bool _operatorChanged = false;
   bool get operatorChanged => _operatorChanged;
 
+  static bool samePickingAccess(UserSystemModel? current, UserSystemModel? expected) =>
+      current != null &&
+      expected != null &&
+      current.codUsuario == expected.codUsuario &&
+      current.ativo == expected.ativo &&
+      current.codEmpresa == expected.codEmpresa &&
+      current.codSetorEstoque == expected.codSetorEstoque &&
+      current.permiteSepararForaSequencia == expected.permiteSepararForaSequencia &&
+      current.visualizaTodasSeparacoes == expected.visualizaTodasSeparacoes &&
+      current.expedicaoObrigaEscanearPrateleira == expected.expedicaoObrigaEscanearPrateleira &&
+      current.editaCarrinhoOutroUsuario == expected.editaCarrinhoOutroUsuario &&
+      current.salvaCarrinhoOutroUsuario == expected.salvaCarrinhoOutroUsuario &&
+      current.excluiCarrinhoOutroUsuario == expected.excluiCarrinhoOutroUsuario;
+
   void invalidateOperator() {
     if (_disposed || _operatorChanged) return;
     _operatorChanged = true;
@@ -160,7 +174,7 @@ class CardPickingViewModel extends ChangeNotifier {
 
   bool _matchesOperator(UserSystemModel? user) {
     if (_disposed || _operatorChanged) return false;
-    if (user == null || user.codUsuario != _userModel?.codUsuario) {
+    if (!samePickingAccess(user, _userModel)) {
       invalidateOperator();
       return false;
     }
@@ -179,9 +193,7 @@ class CardPickingViewModel extends ChangeNotifier {
   }
 
   bool get isCartInSeparationStatus {
-    if (_operatorChanged) return false;
-    if (editGuard != null && !_stageVerified) return false;
-    return _hasSeparationStatus;
+    return !_blocked && !_hasError && _hasSeparationStatus;
   }
 
   bool get _hasSeparationStatus =>
@@ -348,7 +360,10 @@ class CardPickingViewModel extends ChangeNotifier {
         },
       );
       final failure = result.exceptionOrNull();
-      if (failure is AppFailure && failure.code == 'SAVE_CANCELLED') return result;
+      if (failure is AppFailure && failure.code == 'SAVE_CANCELLED') {
+        await resyncVisibleDataSilently();
+        return result;
+      }
       if (!_disposed &&
           failure is AppFailure &&
           _cart?.codCarrinhoPercurso == saveParams.codCarrinhoPercurso &&

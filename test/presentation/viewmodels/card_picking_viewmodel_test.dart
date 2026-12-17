@@ -43,6 +43,8 @@ import 'package:data7_expedicao/domain/services/picking_state_manager.dart';
 import 'package:data7_expedicao/domain/usecases/add_item_separation/add_item_separation_params.dart';
 import 'package:data7_expedicao/domain/usecases/add_item_separation/add_item_separation_success.dart';
 import 'package:data7_expedicao/domain/usecases/add_item_separation/add_item_separation_usecase.dart';
+import 'package:data7_expedicao/domain/usecases/save_separation_cart/save_separation_cart_params.dart';
+import 'package:data7_expedicao/domain/usecases/save_separation_cart/save_separation_cart_success.dart';
 import 'package:data7_expedicao/domain/usecases/save_separation_cart/save_separation_cart_usecase.dart';
 import 'package:data7_expedicao/presentation/viewmodels/card_picking_viewmodel.dart';
 
@@ -334,6 +336,21 @@ class _Socket extends ChangeNotifier implements ISocketConnectionPort {
   dynamic noSuchMethod(Invocation invocation) => super.noSuchMethod(invocation);
 }
 
+class _FailedSave extends Fake implements SaveSeparationCartUseCase {
+  _FailedSave(this.code);
+  final String code;
+  int calls = 0;
+  @override
+  Future<Result<SaveSeparationCartSuccess>> call(
+    SaveSeparationCartParams params, {
+    required ConfirmCartSave confirm,
+  }) async {
+    calls++;
+    await confirm(1, 0);
+    return Failure(BusinessFailure(code: code, message: 'Confira o carrinho.'));
+  }
+}
+
 void main() {
   ExpeditionCartRouteInternshipConsultationModel buildCart({
     int codOrigem = 123,
@@ -397,7 +414,7 @@ void main() {
     );
   }
 
-  UserSystemModel buildUserModel({int? codSetorEstoque = 1, int codUsuario = 10}) {
+  UserSystemModel buildUserModel({int? codSetorEstoque = 1, int codUsuario = 10, Situation shelf = Situation.inativo}) {
     return UserSystemModel(
       codUsuario: codUsuario,
       nomeUsuario: 'Usuario',
@@ -407,7 +424,7 @@ void main() {
       nomeSetorEstoque: codSetorEstoque == null ? null : 'Setor $codSetorEstoque',
       permiteSepararForaSequencia: Situation.ativo,
       visualizaTodasSeparacoes: Situation.ativo,
-      expedicaoObrigaEscanearPrateleira: Situation.inativo,
+      expedicaoObrigaEscanearPrateleira: shelf,
       permiteConferirForaSequencia: Situation.inativo,
       visualizaTodasConferencias: Situation.inativo,
       permiteArmazenarForaSequencia: Situation.inativo,
@@ -428,6 +445,23 @@ void main() {
     late CardPickingViewModel viewModel;
     late _Socket socket;
 
+    CardPickingViewModel createViewModel(SaveSeparationCartUseCase save) {
+      return CardPickingViewModel.withDependencies(
+        socket: socket,
+        repository: repository,
+        sectorStockRepository: sectorStockRepository,
+        filtersStorage: filtersStorage,
+        addItemSeparationUseCase: buildAddItemUseCase(userSessionService),
+        saveSeparationCartUseCase: save,
+        userSessionService: userSessionService,
+        cartEventRepository: eventRepository,
+        shelfScanningService: ShelfScanningService(),
+        stateManager: PickingStateManager(),
+        cartValidationService: CartValidationService(repository: repository),
+        unitConversions: buildUnitConversions(),
+      );
+    }
+
     setUp(() {
       repository = FakeConsultationRepository<SeparateItemConsultationModel>(
         onSelect: (_) async => <SeparateItemConsultationModel>[],
@@ -445,20 +479,7 @@ void main() {
       eventRepository = FakeSeparateCartInternshipEventRepository();
 
       socket = _Socket();
-      viewModel = CardPickingViewModel.withDependencies(
-        socket: socket,
-        repository: repository,
-        sectorStockRepository: sectorStockRepository,
-        filtersStorage: filtersStorage,
-        addItemSeparationUseCase: buildAddItemUseCase(userSessionService),
-        saveSeparationCartUseCase: buildSaveCartUseCase(userSessionService),
-        userSessionService: userSessionService,
-        cartEventRepository: eventRepository,
-        shelfScanningService: ShelfScanningService(),
-        stateManager: PickingStateManager(),
-        cartValidationService: CartValidationService(repository: repository),
-        unitConversions: buildUnitConversions(),
-      );
+      viewModel = createViewModel(buildSaveCartUseCase(userSessionService));
     });
 
     tearDown(() {
@@ -466,6 +487,40 @@ void main() {
       socket.dispose();
       eventRepository.dispose();
     });
+
+    for (final code in ['SAVE_UNCONFIRMED', '50090', '50091', '50092', 'SAVE_CANCELLED']) {
+      test('revalida saldo e respeita bloqueio de leitura após $code', () async {
+        viewModel.dispose();
+        final save = _FailedSave(code);
+        viewModel = createViewModel(save);
+        repository.onSelect = (_) async => [buildPendingItem()];
+        await viewModel.initializeCart(buildCart(), userModel: buildUserModel());
+        repository.onSelect = (_) async => [buildPendingItem(codProduto: 8)];
+        final refreshed = Completer<void>();
+        viewModel.addListener(() {
+          if (!refreshed.isCompleted && viewModel.items.firstOrNull?.codProduto == 8) refreshed.complete();
+        });
+        await viewModel.saveCart(confirm: (_, _) async => code != 'SAVE_CANCELLED');
+        await refreshed.future.timeout(const Duration(seconds: 3));
+        expect(save.calls, 1);
+        expect(viewModel.items.first.codProduto, 8);
+        expect(viewModel.isCartInSeparationStatus, code == 'SAVE_CANCELLED');
+        await viewModel.retry();
+        expect(viewModel.isCartInSeparationStatus, isTrue);
+      });
+    }
+
+    for (final sector in [true, false]) {
+      test('invalida mesmo usuário com alteração de ${sector ? "setor" : "prateleira"}', () async {
+        await viewModel.initializeCart(buildCart(), userModel: buildUserModel());
+        final changed = sector ? buildUserModel(codSetorEstoque: 2) : buildUserModel(shelf: Situation.ativo);
+        userSessionService.session = userSessionService.session!.copyWith(userSystemModel: changed);
+        await viewModel.resyncVisibleDataSilently();
+        expect(viewModel.operatorChanged, isTrue);
+        expect(viewModel.isCartInSeparationStatus, isFalse);
+        expect(await viewModel.verifyOperator(), isFalse);
+      });
+    }
 
     test('bloqueia releitura, bipagem e salvamento se o operador mudar durante a consulta', () async {
       repository.onSelect = (_) async => [buildPendingItem()];
@@ -708,7 +763,10 @@ void main() {
         expect(query.params.any((p) => p.key == 'CodSetorEstoque'), isFalse);
         return [buildPendingItem(item: '1', codProduto: 1, codSetorEstoque: 9)];
       };
-      await viewModel.initializeCart(buildCart(), userModel: buildUserModel(codSetorEstoque: 0));
+      final user = buildUserModel(codSetorEstoque: 0);
+      userSessionService.session = userSessionService.session!.copyWith(userSystemModel: user);
+      await viewModel.initializeCart(buildCart(), userModel: user);
+      expect(viewModel.operatorChanged, isFalse);
       expect(viewModel.items.single.codSetorEstoque, 9);
     });
 

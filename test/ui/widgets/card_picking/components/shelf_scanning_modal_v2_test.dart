@@ -163,6 +163,26 @@ void main() {
         }
         expect(field().enabled, isTrue);
         expect(broadcastService.active, isTrue);
+        await tester.tap(find.byTooltip('Usar Teclado'));
+        await tester.pumpAndSettle();
+        expect(broadcastService.active, isFalse);
+        broadcastService.emit('654321');
+        await tester.pump(const Duration(seconds: 1));
+        expect(find.byType(ShelfScanningModalV2), findsNothing);
+        warnings.send('Durante a digitação');
+        await tester.pumpAndSettle();
+        await tester.tap(find.text('Entendi'));
+        await tester.pumpAndSettle();
+        for (var i = 0; i < 8; i++) {
+          await tester.pump(const Duration(milliseconds: 250));
+        }
+        expect(broadcastService.active, isFalse);
+        expect(field().enabled, isTrue);
+        await tester.tap(find.byTooltip('Usar Scanner'));
+        for (var i = 0; i < 8; i++) {
+          await tester.pump(const Duration(milliseconds: 250));
+        }
+        expect(broadcastService.active, isTrue);
         broadcastService.emit('123456');
         await tester.pump();
         // StreamSubscription.cancel pode completar fora do relógio simulado do widget.

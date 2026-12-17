@@ -177,6 +177,7 @@ void main() {
       );
       unawaited(flow.finishPicking());
       await _advanceDialogs(tester);
+      expect(vm.isMonitoring, isTrue);
       if (confirmed) {
         await tester.tap(find.text('Confirmar Finalização'));
         await _advanceDialogs(tester);
