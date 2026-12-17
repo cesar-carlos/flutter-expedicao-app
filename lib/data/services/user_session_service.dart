@@ -1,4 +1,5 @@
 import 'package:data7_expedicao/data/services/queue_operator.dart';
+import 'package:data7_expedicao/data/services/queue_revocations.dart';
 import 'dart:convert';
 import 'package:shared_preferences/shared_preferences.dart';
 
@@ -112,12 +113,14 @@ class UserSessionService implements IUserSessionService {
 
   @override
   Future<void> clearUserSession() async {
+    final restored = !QueueOperator.hasTicket;
     final revoked = QueueOperator.logout();
     try {
       final prefs = await SharedPreferences.getInstance();
       await Future.wait([prefs.remove(_appUserKey), prefs.remove(_isLoggedInKey)]);
       _onOperatorChanged?.call(null);
       await revoked;
+      if (restored) await QueueRevocations.onConnected();
     } catch (e) {
       rethrow;
     }

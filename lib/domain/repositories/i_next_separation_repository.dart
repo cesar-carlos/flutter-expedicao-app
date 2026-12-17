@@ -1,4 +1,6 @@
 abstract interface class INextSeparationRepository {
+  int get sessionGeneration;
+
   /// Retorna o documento atribuído ou null exclusivamente para fila vazia.
   Future<int?> assign({
     required int login,

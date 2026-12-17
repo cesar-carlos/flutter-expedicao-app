@@ -43,11 +43,13 @@ void main() {
       addTearDown(dio.close);
       addTearDown(QueueOperator.clear);
       const id = '00000000-0000-4000-8000-000000000001';
+      const obsoleteId = '00000000-0000-4000-8000-000000000002';
+      var issued = 0;
       dio.interceptors.add(
         InterceptorsWrapper(
           onRequest: (options, handler) {
             if (options.path.endsWith('/fila/revogar')) {
-              expect(options.data['Id'], id);
+              expect(options.data['Id'], anyOf(id, obsoleteId));
               expect(options.data['Mac'], hasLength(64));
               handler.resolve(Response(requestOptions: options, statusCode: 204));
               return;
@@ -58,7 +60,7 @@ void main() {
                 requestOptions: options,
                 statusCode: 200,
                 headers: Headers.fromMap({
-                  'x-fila': ['$id.${'01' * 32}'],
+                  'x-fila': ['${++issued == 1 ? obsoleteId : id}.${'01' * 32}'],
                 }),
                 data: {
                   'message': 'ok',
@@ -89,6 +91,27 @@ void main() {
       await QueueOperator.logout();
       expect(() => sign('socket', 'response'), throwsStateError);
     });
+    test('profile photo preserves the current login but a new password invalidates it', () async {
+      final dio = Dio(BaseOptions(baseUrl: 'http://stub.test'));
+      addTearDown(dio.close);
+      addTearDown(QueueOperator.clear);
+      QueueOperator.bind(7, '00000000-0000-4000-8000-000000000002.${'02' * 32}', user: 2);
+      final repo = UserRepositoryImpl(dio: dio);
+      final json = {'CodLoginApp': 7, 'CodUsuario': 2, 'Nome': 'user', 'Ativo': 'S'};
+      final user = AppUser.fromJson(json);
+      dio.interceptors.add(
+        InterceptorsWrapper(
+          onRequest: (options, handler) {
+            handler.resolve(Response(requestOptions: options, statusCode: 200, data: {'message': 'ok', 'user': json}));
+          },
+        ),
+      );
+      await repo.putAppUser(user);
+      expect(QueueOperator.available(7), isTrue);
+      await repo.putAppUser(user.copyWith(senha: 'nova'));
+      expect(QueueOperator.available(7), isFalse);
+    });
+
     test('password checks never replace the ticket and logout discards delayed authentication', () async {
       final dio = Dio(BaseOptions(baseUrl: 'http://stub.test'));
       addTearDown(dio.close);

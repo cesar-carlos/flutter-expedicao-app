@@ -418,12 +418,13 @@ class _SeparationScreenState extends State<SeparationScreen> with TickerProvider
         getSeparationConsultationUseCase: locator<GetSeparationConsultationUseCase>(),
       );
 
+      final generation = coordinator.sessionGeneration;
       final result = await coordinator.findNextSeparation(
         connectionId: () => SocketConfig.isConnected ? SocketConfig.sessionId : null,
         waitUntilReady: () => mounted ? DialogRoutes.ready(context) : Future.value(false),
         canPresent: () => mounted && DialogRoutes.canScan(context),
       );
-      if (!mounted || !DialogRoutes.canScan(context)) return;
+      if (!mounted || generation != coordinator.sessionGeneration || !DialogRoutes.canScan(context)) return;
 
       switch (result) {
         case NextSeparationSessionError():

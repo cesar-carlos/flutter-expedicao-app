@@ -73,15 +73,19 @@ class NextSeparationCoordinator {
        _nextSeparationUserUseCase = nextSeparationUserUseCase,
        _getSeparationConsultationUseCase = getSeparationConsultationUseCase;
 
+  int get sessionGeneration => _nextSeparationUserUseCase.sessionGeneration;
+
   Future<NextSeparationResult> findNextSeparation({
     Future<bool> Function()? waitUntilReady,
     bool Function()? canPresent,
     String? Function()? connectionId,
   }) async {
+    final generation = sessionGeneration;
     if (!await _userSessionService.hasActiveSession()) return const NextSeparationSessionError();
     final appUser = await _userSessionService.loadUserSession();
 
-    if (appUser == null ||
+    if (generation != sessionGeneration ||
+        appUser == null ||
         appUser.codUsuario != appUser.userSystemModel?.codUsuario ||
         appUser.ativo != Situation.ativo ||
         appUser.userSystemModel?.ativo != Situation.ativo) {
@@ -106,6 +110,7 @@ class NextSeparationCoordinator {
       final session = await _userSessionService.loadUserSession();
       final current = session?.userSystemModel;
       return await _userSessionService.hasActiveSession() &&
+          generation == sessionGeneration &&
           session?.codLoginApp == appUser.codLoginApp &&
           session?.ativo == Situation.ativo &&
           current != null &&
@@ -122,12 +127,12 @@ class NextSeparationCoordinator {
     var connectionChanges = 0;
     while (true) {
       if (waitUntilReady != null && !await waitUntilReady()) return const NextSeparationSessionError();
-      if (!await sameOperator()) return const NextSeparationSessionError();
+      if (!await sameOperator() || generation != sessionGeneration) return const NextSeparationSessionError();
       final connection = connectionId?.call();
       final needsRead = result.getOrNull()?.codSepararEstoque != null;
       if (needsRead && connectionId != null && connection == null) return _connectionChanged;
       final outcome = await _readResult(params, result);
-      if (!await sameOperator()) return const NextSeparationSessionError();
+      if (!await sameOperator() || generation != sessionGeneration) return const NextSeparationSessionError();
       if (needsRead && connectionId != null && connectionId() != connection) {
         if (++connectionChanges > 1) return _connectionChanged;
         continue;

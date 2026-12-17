@@ -10,6 +10,9 @@ class NextSeparationRepositoryImpl implements INextSeparationRepository {
   const NextSeparationRepositoryImpl({this.socket});
 
   @override
+  int get sessionGeneration => QueueOperator.generation;
+
+  @override
   Future<int?> assign({
     required int login,
     required int company,

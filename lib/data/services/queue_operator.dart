@@ -6,7 +6,52 @@ import 'package:crypto/crypto.dart';
 abstract final class QueueOperator {
   static int _generation = 0;
   static int get generation => _generation;
-  static int beginLogin() => ++_generation;
+  static int beginLogin() {
+    _discardCandidate();
+    return ++_generation;
+  }
+
+  static String? _candidateId;
+  static Future<void> Function()? _cancelCandidate;
+
+  static bool isLiveTicket(String id) => _candidateId == id || _ticket?.split('.').first == id;
+
+  static void _discardCandidate() {
+    if (_cancelCandidate != null) _pending.add(_cancelCandidate!);
+    _candidateId = null;
+    _cancelCandidate = null;
+  }
+
+  static final _format = RegExp(r'^[0-9a-f-]{36}\.[0-9a-f]{64}$');
+
+  static Future<void> prepare({
+    required int attempt,
+    required String? ticket,
+    required Future<void> Function(Map<String, String>) persist,
+    required Future<void> Function(Map<String, String>) revoke,
+  }) async {
+    if (ticket == null || !_format.hasMatch(ticket)) return;
+    final parts = ticket.split('.');
+    final proof = {'Id': parts.first, 'Mac': _mac(parts.last, 'logout:${parts.first}')};
+    Future<void> cancel() => revoke(proof);
+    if (!current(attempt)) {
+      _pending.add(cancel);
+      await flushRevocations();
+      throw StateError('Login substituído.');
+    }
+    _candidateId = parts.first;
+    _cancelCandidate = cancel;
+    try {
+      await persist(proof);
+      if (!current(attempt)) throw StateError('Login substituído.');
+    } catch (_) {
+      if (current(attempt)) _discardCandidate();
+      _pending.add(cancel);
+      await flushRevocations();
+      rethrow;
+    }
+  }
+
   static bool current(int generation) => generation == _generation;
   static Future<void> Function()? _revoke;
   static final _pending = <Future<void> Function()>{};
@@ -30,22 +75,33 @@ abstract final class QueueOperator {
   }
 
   static int? _login;
+  static int? _user;
+  static int? get user => _user;
   static String? _ticket;
+
+  static bool get hasTicket => _ticket != null || _candidateId != null;
 
   static bool available(int login) => _login == login && _ticket != null;
 
   static void clear() {
     _generation++;
+    _discardCandidate();
     if (_revoke != null) _pending.add(_revoke!);
     _revoke = null;
     _login = null;
+    _user = null;
     _ticket = null;
   }
 
-  static void bind(int login, String? ticket, {Future<void> Function(Map<String, String>)? revoke}) {
+  static void bind(int login, String? ticket, {int? user, Future<void> Function(Map<String, String>)? revoke}) {
+    if (_candidateId != null && ticket?.split('.').first == _candidateId) {
+      _candidateId = null;
+      _cancelCandidate = null;
+    }
     clear();
-    if (ticket == null || !RegExp(r'^[0-9a-f-]{36}\.[0-9a-f]{64}$').hasMatch(ticket)) return;
+    if (ticket == null || !_format.hasMatch(ticket)) return;
     _login = login;
+    _user = user;
     _ticket = ticket;
     if (revoke != null) {
       final parts = ticket.split('.');
@@ -61,8 +117,9 @@ abstract final class QueueOperator {
 
   static Map<String, String> Function(String, String) signer(int login, Map<String, dynamic> command) {
     final ticket = _ticket;
+    final generation = _generation;
     return (session, response) {
-      if (ticket == null || _ticket != ticket || login != _login) {
+      if (!current(generation) || ticket == null || _ticket != ticket || login != _login) {
         throw StateError('Entre novamente para consultar a fila.');
       }
       final parts = ticket.split('.');

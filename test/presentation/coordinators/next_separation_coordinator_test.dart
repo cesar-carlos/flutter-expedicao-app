@@ -82,6 +82,15 @@ void main() {
     });
   }
 
+  test('A → B → A invalidates the old receipt even with the same identity and connection', () async {
+    final queue = _Queue();
+    final result = await find(queue: queue, connectionId: () => 'same', onRead: () => queue.sessionGeneration += 2);
+    expect(result, isA<NextSeparationSessionError>());
+    expect(queue.calls, 1);
+    expect(await find(queue: queue), isA<NextSeparationReady>());
+    expect(queue.calls, 2);
+  });
+
   test('rejects stale documents and inconsistent coverage after assignment', () async {
     for (final status in ['SEPARADO', 'CANCELADA', 'EM PAUSA', '']) {
       expect(await find(latestStatus: status), isA<NextSeparationConsultError>());
@@ -169,6 +178,8 @@ class _Read<T> implements BasicConsultationRepository<T> {
 }
 
 class _Queue implements INextSeparationRepository {
+  @override
+  int sessionGeneration = 1;
   Completer<int?>? response;
   int calls = 0;
   @override

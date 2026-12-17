@@ -84,9 +84,15 @@ class UserRepositoryImpl implements UserRepository {
         final loginResponseDto = LoginResponseDto.fromJson(data);
         final result = loginResponseDto.toDomain();
         if (attempt == null) return result;
-        if (!QueueOperator.current(attempt)) throw StateError('Login substituído.');
         final ticket = response.headers.value('x-fila');
         final revocations = QueueRevocations(_dio, url);
+        await QueueOperator.prepare(
+          attempt: attempt,
+          ticket: ticket,
+          persist: revocations.persist,
+          revoke: revocations.send,
+        );
+        if (!QueueOperator.current(attempt)) throw StateError('Login substituído.');
         return LoginResponse(
           message: result.message,
           user: result.user,
@@ -94,7 +100,7 @@ class UserRepositoryImpl implements UserRepository {
           activate: () async {
             await revocations.recover();
             if (!QueueOperator.current(attempt)) throw StateError('Login substituído.');
-            QueueOperator.bind(result.user.codLoginApp, ticket, revoke: revocations.send);
+            QueueOperator.bind(result.user.codLoginApp, ticket, user: result.user.codUsuario, revoke: revocations.send);
             final active = QueueOperator.generation;
             await QueueOperator.flushRevocations();
             if (!QueueOperator.current(active)) throw StateError('Sessão encerrada.');
@@ -220,6 +226,7 @@ class UserRepositoryImpl implements UserRepository {
   @override
   Future<AppUserConsultation> putAppUser(AppUser appUser) async {
     try {
+      final generation = QueueOperator.generation;
       if (appUser.senha != null) _validatePasswordLength(appUser.senha!);
       final url = '$_baseUrl/expedicao/login-app';
       final response = await _dio.put(
@@ -228,6 +235,13 @@ class UserRepositoryImpl implements UserRepository {
         data: {...appUser.toJson(), if (appUser.senha != null) 'Senha': appUser.senha!.toLowerCase()},
       );
       if (response.statusCode == 200) {
+        if (QueueOperator.current(generation) &&
+            QueueOperator.available(appUser.codLoginApp) &&
+            (appUser.senha != null ||
+                !appUser.isActive ||
+                (appUser.codUsuario != null && appUser.codUsuario != QueueOperator.user))) {
+          await QueueOperator.logout();
+        }
         final responseData = response.data;
 
         if (responseData is Map<String, dynamic> &&
@@ -296,6 +310,7 @@ class UserRepositoryImpl implements UserRepository {
     required String newPassword,
   }) async {
     try {
+      final generation = QueueOperator.generation;
       _validatePasswordLength(newPassword);
       // Bug CC corrigido: antes fazia login DUAS VEZES — uma em
       // `validateCurrentPassword` e outra para obter o CodLoginApp
@@ -326,6 +341,9 @@ class UserRepositoryImpl implements UserRepository {
       );
 
       if (response.statusCode == 200) {
+        if (QueueOperator.current(generation) && QueueOperator.available(user.codLoginApp)) {
+          await QueueOperator.logout();
+        }
         return true;
       } else {
         throw UserApiException('Erro ao alterar senha: Status ${response.statusCode}', statusCode: response.statusCode);

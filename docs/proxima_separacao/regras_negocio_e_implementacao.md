@@ -23,23 +23,33 @@ Após queda de rede, toque novamente em **Próxima Separação**. A nova
 assinatura usa a conexão atual. Após reinício do aplicativo ou servidor,
 ou após 24 horas, saia e entre novamente para obter outra credencial.
 A atribuição pendente permanece no servidor. Atualize servidor e coletor
-juntos, incluindo a migração V40.
+juntos, incluindo a migração V41.
 
-O login só ativa a credencial depois de confirmar e salvar a sessão.
+O coletor registra a prova de revogação assim que recebe a credencial e
+só ativa a chave depois de confirmar e salvar a sessão. Se a gravação da
+prova falhar, o login não ativa a credencial e tenta revogá-la. A chave
+permanece só em memória. Uma reconexão preserva a credencial em uso ou
+em autenticação. Após reiniciar o aplicativo, a recuperação envia as
+provas antigas ao servidor correspondente.
 A validação de senha no perfil não substitui a credencial. Ao sair ou
 trocar de operador, o coletor remove a chave local e envia uma prova
 assinada para `POST /expedicao/login-app/fila/revogar`. Sem rede, guarda
 somente a prova de revogação para o mesmo servidor e tenta entregá-la
 ao reconectar ou autenticar. Até a entrega ou expiração, o servidor ainda
 pode aceitar a credencial anterior. A revogação não desfaz uma atribuição
-já aceita.
+já aceita. Depois de alterar a senha ou o vínculo do usuário, entre
+novamente para receber outra credencial. A cada consulta o coletor confere
+a geração da sessão antes de emitir e antes de navegar, inclusive quando
+o operador inicial volta ao coletor depois de outra pessoa.
 
 Se a conexão mudar durante a releitura do documento e do setor, o coletor
 descarta o resultado e repete as duas consultas uma vez. Sem conexão ou
 com nova queda, bloqueia a abertura e aguarda ação explícita. A atribuição
 não é reenviada. A V40 revalida o login sob a trava da fila e rejeita
 estágios abertos com encerramento parcial ou percurso incompatível,
-mesmo sem leituras.
+mesmo sem leituras. A V41 verifica também os carrinhos encerrados,
+inclusive com saldo pendente. Sem evidência válida de salvamento,
+o vínculo exige revisão.
 
 A releitura do setor exige `SetorConsistente = S` e documento em
 `AGUARDANDO` ou `SEPARANDO`. Um saldo inválido exige revisão. Um

@@ -9,6 +9,7 @@ import 'package:data7_expedicao/domain/usecases/next_separation_user/next_separa
 class NextSeparationUserUseCase {
   final INextSeparationRepository _repository;
   bool _pending = false;
+  int get sessionGeneration => _repository.sessionGeneration;
 
   NextSeparationUserUseCase(this._repository);
 
