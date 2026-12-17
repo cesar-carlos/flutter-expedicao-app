@@ -17,8 +17,8 @@ abstract final class QueueOperator {
   static int beginLogin() {
     SessionGeneration.check(SessionGeneration.current);
     SessionGeneration.advance();
-    _discardCandidate();
-    return ++_generation;
+    clear();
+    return _generation;
   }
 
   static String? _candidateId;
@@ -140,7 +140,8 @@ abstract final class QueueOperator {
         command['CodUsuario'],
         command['CodSetorEstoque'],
         command['EstacaoSeparacao'],
-        null,
+        command['CodSepararEstoque'],
+        if (command.containsKey('CodSepararEstoque')) 'revalidar',
       ]);
       return {'Id': parts.first, 'Mac': _mac(parts.last, body)};
     };

@@ -310,7 +310,7 @@ class UserSelectionViewModel extends ChangeNotifier {
         userSystemModel: _selectedUser!,
       );
 
-      final result = await _userRepository.putAppUser(updatedAppUser);
+      final result = await _userRepository.putAppUser(updatedAppUser, linkOperator: true);
       if (_disposed || generation != SessionGeneration.current) return false;
       if (result.codLoginApp != updatedAppUser.codLoginApp ||
           result.codUsuario != updatedAppUser.codUsuario ||

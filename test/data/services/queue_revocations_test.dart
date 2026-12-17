@@ -1,5 +1,6 @@
 import 'package:data7_expedicao/data/services/queue_operator.dart';
 import 'package:data7_expedicao/data/services/queue_revocations.dart';
+import 'dart:io';
 import 'package:dio/dio.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:shared_preferences/shared_preferences.dart';
@@ -125,6 +126,25 @@ void main() {
     await QueueOperator.cancelLogin(previous);
     expect(QueueOperator.isLiveTicket(id), isTrue);
     expect(sent, isEmpty);
+  });
+
+  test('failed preferences and network survive a restart in the scoped backup', () async {
+    final dir = await Directory.systemTemp.createTemp('queue-proof-');
+    addTearDown(() => dir.delete(recursive: true));
+    Future<Directory> support() async => dir;
+    revocations = QueueRevocations(dio, url, support: support, write: (_, _) async => false);
+    offline = true;
+    await expectLater(prepare(), throwsStateError);
+    final proof = sent.single;
+    final file = (await dir.list(recursive: true).where((entry) => entry is File).single) as File;
+    expect(await file.readAsString(), proof['Mac']);
+    SharedPreferences.setMockInitialValues({});
+    offline = false;
+    await QueueRevocations(dio, 'http://other.test', support: support).recover();
+    expect(sent, hasLength(1));
+    await QueueRevocations(dio, url, support: support).recover();
+    expect(sent.last, proof);
+    expect(await file.exists(), isFalse);
   });
 
   test('lost logout response leaves the proof for an idempotent confirmation', () async {

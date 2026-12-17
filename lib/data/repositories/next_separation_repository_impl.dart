@@ -13,6 +13,20 @@ class NextSeparationRepositoryImpl implements INextSeparationRepository {
   int get sessionGeneration => QueueOperator.generation;
 
   @override
+  Future<void> revalidate({
+    required int login,
+    required int company,
+    required int user,
+    required int sector,
+    required String station,
+    required Future<bool> Function() validateAccess,
+    required int document,
+  }) async {
+    if (!_validCode(document)) throw ArgumentError.value(document);
+    await _request(login, company, user, sector, station, validateAccess, document);
+  }
+
+  @override
   Future<int?> assign({
     required int login,
     required int company,
@@ -20,7 +34,17 @@ class NextSeparationRepositoryImpl implements INextSeparationRepository {
     required int sector,
     required String station,
     required Future<bool> Function() validateAccess,
-  }) async {
+  }) => _request(login, company, user, sector, station, validateAccess, null);
+
+  Future<int?> _request(
+    int login,
+    int company,
+    int user,
+    int sector,
+    String station,
+    Future<bool> Function() validateAccess,
+    int? expected,
+  ) async {
     if (!_validCode(company) ||
         !_validCode(user) ||
         !_validCode(sector) ||
@@ -32,9 +56,15 @@ class NextSeparationRepositoryImpl implements INextSeparationRepository {
     if (!QueueOperator.available(login)) {
       throw DataError(message: 'Saia e entre novamente no coletor para consultar a fila.');
     }
-    final command = {'CodEmpresa': company, 'CodUsuario': user, 'CodSetorEstoque': sector, 'EstacaoSeparacao': station};
+    final command = {
+      'CodEmpresa': company,
+      'CodUsuario': user,
+      'CodSetorEstoque': sector,
+      'EstacaoSeparacao': station,
+      'CodSepararEstoque': ?expected,
+    };
     final rows = await SocketRequestHelper.mutation<Map<String, dynamic>>(
-      baseEvent: 'separar.usuario.setor.proxima',
+      baseEvent: expected == null ? 'separar.usuario.setor.proxima' : 'separar.usuario.setor.proxima.revalidar',
       socket: socket,
       validateAccess: validateAccess,
       singleElementList: true,
@@ -56,6 +86,9 @@ class NextSeparationRepositoryImpl implements INextSeparationRepository {
     }
     final document = row['CodSepararEstoque'];
     final result = row['Resultado'];
+    if (expected != null && (result != 'RETOMADA' || document != expected)) {
+      throw const FormatException('Pendencia da fila alterada.');
+    }
     if (result == 'VAZIA' && document == null) return null;
     if ((result == 'NOVA' || result == 'RETOMADA') && document is int && _validCode(document)) return document;
     throw const FormatException('Resultado da fila incompatível com a separação.');

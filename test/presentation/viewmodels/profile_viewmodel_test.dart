@@ -26,7 +26,7 @@ class _Repository extends Fake implements UserRepository {
   Completer<void>? waiting;
 
   @override
-  Future<AppUserConsultation> putAppUser(AppUser user) async {
+  Future<AppUserConsultation> putAppUser(AppUser user, {bool linkOperator = false}) async {
     sentUser = user;
     await waiting?.future;
     if (fail) throw UserApiException('Servidor indisponível', statusCode: 503);

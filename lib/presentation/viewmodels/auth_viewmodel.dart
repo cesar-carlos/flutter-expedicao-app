@@ -1,5 +1,6 @@
 import 'package:data7_expedicao/domain/services/session_generation.dart';
 import 'package:flutter/foundation.dart';
+import 'package:data7_expedicao/domain/models/user_system_models.dart';
 
 import 'package:data7_expedicao/core/utils/app_logger.dart';
 import 'package:data7_expedicao/di/locator.dart';
@@ -73,19 +74,20 @@ class AuthViewModel extends ChangeNotifier {
       _currentUser = savedUser;
       _username = savedUser.nome;
 
+      if (savedUser.ativo != Situation.ativo) {
+        await logout();
+        return;
+      }
       if (_requiresUserSelection(savedUser)) {
         _status = AuthStatus.needsUserSelection;
-      } else if (_hasCompleteSession(savedUser)) {
-        _status = AuthStatus.authenticated;
-        await _loadAndAttachUserSystemModel();
       } else {
-        final loaded = await _loadAndAttachUserSystemModel();
+        final loaded = await _loadAndAttachUserSystemModel(allowOffline: _hasCompleteSession(savedUser));
         if (generation != SessionGeneration.current) return;
         if (loaded) {
           _status = AuthStatus.authenticated;
         } else {
-          await _clearPersistedIncompleteSession();
-          _status = AuthStatus.unauthenticated;
+          await logout();
+          return;
         }
       }
     } catch (e, s) {
@@ -218,16 +220,19 @@ class AuthViewModel extends ChangeNotifier {
     }
     SessionGeneration.check(generation);
     _currentUser = updatedUser;
-    _status = AuthStatus.authenticated;
-    await _loadAndAttachUserSystemModel();
+    final valid = updatedUser.ativo == Situation.ativo && await _loadAndAttachUserSystemModel();
     SessionGeneration.check(generation);
-
+    if (!valid) {
+      await logout();
+      throw StateError('Nao foi possivel confirmar o operador atualizado.');
+    }
+    _status = AuthStatus.authenticated;
     notifyListeners();
   }
 
   Future<void> cancelUserSelection() => logout();
 
-  Future<bool> _loadAndAttachUserSystemModel({bool Function()? isCurrent}) async {
+  Future<bool> _loadAndAttachUserSystemModel({bool Function()? isCurrent, bool allowOffline = false}) async {
     if (_currentUser?.codUsuario == null) {
       return false;
     }
@@ -235,7 +240,20 @@ class AuthViewModel extends ChangeNotifier {
     try {
       final generation = SessionGeneration.current;
       final original = _currentUser!;
-      final userSystemModel = await _userSystemRepository.getUserById(original.codUsuario!);
+      final UserSystemModel? userSystemModel;
+      try {
+        userSystemModel = await _userSystemRepository.getUserById(original.codUsuario!);
+      } on UserApiException catch (error) {
+        if (!allowOffline ||
+            error.code == 'INVALID_RESPONSE' ||
+            (error.statusCode != null && !const {408, 502, 503, 504}.contains(error.statusCode))) {
+          rethrow;
+        }
+        return generation == SessionGeneration.current &&
+            identical(original, _currentUser) &&
+            original.userSystemModel?.ativo == Situation.ativo &&
+            original.userSystemModel?.codUsuario == original.codUsuario;
+      }
       if (generation != SessionGeneration.current || !identical(_currentUser, original)) return false;
 
       if (isCurrent != null && !isCurrent()) return false;
@@ -271,19 +289,5 @@ class AuthViewModel extends ChangeNotifier {
   void _clearInMemorySession() {
     _username = '';
     _currentUser = null;
-  }
-
-  Future<void> _clearPersistedIncompleteSession() async {
-    _clearInMemorySession();
-    try {
-      await _userSessionService.clearUserSession();
-    } catch (e, s) {
-      AppLogger.error(
-        'Falha ao limpar sessao incompleta durante checkAuthStatus',
-        tag: 'AuthViewModel',
-        error: e,
-        stackTrace: s,
-      );
-    }
   }
 }

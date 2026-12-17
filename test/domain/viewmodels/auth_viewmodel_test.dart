@@ -58,6 +58,51 @@ void main() {
   });
 
   group('AuthViewModel.checkAuthStatus', () {
+    for (final mode in ['missing', 'denied', 'write', 'invalid']) {
+      test('complete session rejected after $mode', () async {
+        final user = _userSystemModel(codUsuario: 1, nomeUsuario: 'Maria');
+        final service = _FakeUserSessionService(
+          session: AppUser(
+            codLoginApp: 10,
+            ativo: Situation.ativo,
+            nome: 'Maria',
+            codUsuario: 1,
+            userSystemModel: user,
+          ),
+        )..failWrite = mode == 'write';
+        final vm = AuthViewModel(
+          loginUserUseCase: LoginUserUseCase(_FakeUserRepository()),
+          userSessionService: service,
+          userSystemRepository: _FakeUserSystemRepository(
+            user: mode == 'missing' ? null : user,
+            error: switch (mode) {
+              'invalid' => UserApiException('invalid', code: 'INVALID_RESPONSE'),
+              'denied' => UserApiException('denied', statusCode: 403),
+              _ => null,
+            },
+          ),
+        );
+        await vm.checkAuthStatus();
+        expect(vm.status, AuthStatus.unauthenticated);
+        expect(service.session, isNull);
+        expect(vm.currentUser, isNull);
+      });
+    }
+
+    test('a failed refresh after operator selection cannot leave an authenticated session', () async {
+      final initial = AppUser(codLoginApp: 10, ativo: Situation.ativo, nome: 'Maria');
+      final service = _FakeUserSessionService(session: initial);
+      final vm = AuthViewModel(
+        loginUserUseCase: LoginUserUseCase(_FakeUserRepository()),
+        userSessionService: service,
+        userSystemRepository: _FakeUserSystemRepository(),
+      );
+      await vm.checkAuthStatus();
+      await expectLater(vm.updateUserAfterSelection(initial.copyWith(codUsuario: 1)), throwsStateError);
+      expect(vm.status, AuthStatus.unauthenticated);
+      expect(service.session, isNull);
+    });
+
     test('mantem autenticado quando sessao completa falha no refresh', () async {
       final existingSystemUser = _userSystemModel(codUsuario: 1, nomeUsuario: 'Maria');
       final sessionService = _FakeUserSessionService(
@@ -152,6 +197,7 @@ class _FakeUserSessionService implements IUserSessionService {
   AppUser? session;
   final List<AppUser> savedSessions = <AppUser>[];
   int clearCount = 0;
+  bool failWrite = false;
 
   @override
   Future<void> clearUserSession() async {
@@ -170,6 +216,7 @@ class _FakeUserSessionService implements IUserSessionService {
 
   @override
   Future<void> saveUserSession(AppUser appUser) async {
+    if (failWrite) throw StateError('storage');
     savedSessions.add(appUser);
     session = appUser;
   }
@@ -252,7 +299,7 @@ class _FakeUserRepository implements UserRepository {
   }
 
   @override
-  Future<AppUserConsultation> putAppUser(AppUser appUser) {
+  Future<AppUserConsultation> putAppUser(AppUser appUser, {bool linkOperator = false}) {
     throw UnimplementedError();
   }
 

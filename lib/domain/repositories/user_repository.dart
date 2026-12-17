@@ -14,7 +14,7 @@ abstract class UserRepository {
 
   Future<AppUserConsultation> getAppUser(int codLoginApp);
 
-  Future<AppUserConsultation> putAppUser(AppUser appUser);
+  Future<AppUserConsultation> putAppUser(AppUser appUser, {bool linkOperator = false});
 
   Future<bool> validateCurrentPassword({required String nome, required String currentPassword});
 

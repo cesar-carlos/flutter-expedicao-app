@@ -131,7 +131,14 @@ class NextSeparationCoordinator {
       final connection = connectionId?.call();
       final needsRead = result.getOrNull()?.codSepararEstoque != null;
       if (needsRead && connectionId != null && connection == null) return _connectionChanged;
-      final outcome = await _readResult(params, result);
+      var outcome = await _readResult(params, result);
+      if (outcome is NextSeparationReady && (connectionId == null || connectionId() == connection)) {
+        try {
+          await _nextSeparationUserUseCase.revalidate(params, outcome.separation.codSepararEstoque, sameOperator);
+        } catch (error) {
+          outcome = NextSeparationConsultError(AppFailure.forUser(error, fallback: 'Falha ao revalidar a pendencia.'));
+        }
+      }
       if (!await sameOperator() || generation != sessionGeneration) return const NextSeparationSessionError();
       if (needsRead && connectionId != null && connectionId() != connection) {
         if (++connectionChanges > 1) return _connectionChanged;

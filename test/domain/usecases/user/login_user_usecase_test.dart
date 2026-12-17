@@ -88,7 +88,7 @@ class _StubRepo implements UserRepository {
   Future<LoginResponse> login(String nome, String senha) async => loginResult;
 
   @override
-  Future<AppUserConsultation> putAppUser(AppUser appUser) => throw UnimplementedError();
+  Future<AppUserConsultation> putAppUser(AppUser appUser, {bool linkOperator = false}) => throw UnimplementedError();
 
   @override
   Future<bool> validateCurrentPassword({required String nome, required String currentPassword}) =>

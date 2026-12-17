@@ -21,6 +21,20 @@ void main() {
 
   tearDown(QueueOperator.clear);
 
+  test('only a signed read of the exact pending document can confirm access', () async {
+    socket.receipt['Resultado'] = 'RETOMADA';
+    Future<void> confirm() => useCase.revalidate(_createValidParams(), 123, () async => true);
+    await confirm();
+    expect(socket.payload['Operador'], isNotNull);
+    expect(socket.payload['Mutation'].single['CodSepararEstoque'], 123);
+    socket.receipt['Resultado'] = 'NOVA';
+    await expectLater(confirm(), throwsFormatException);
+    socket.receipt['Resultado'] = 'RETOMADA';
+    socket.receipt['CodSepararEstoque'] = 124;
+    await expectLater(confirm(), throwsFormatException);
+    expect(socket.events, List.filled(3, 'session separar.usuario.setor.proxima.revalidar'));
+  });
+
   test('rejects a login change even when the same operator reconnects', () async {
     final result = await useCase(
       _createValidParams(),
@@ -34,7 +48,7 @@ void main() {
   });
 
   test('should expose only assignment and consultation when using sector socket events', () {
-    final sectorEvent = RegExp(r'separar\.usuario\.setor\.\w+');
+    final sectorEvent = RegExp(r'separar\.usuario\.setor\.[\w.]+');
     final events = <String>{};
     for (final file in Directory('lib').listSync(recursive: true, followLinks: false).whereType<File>()) {
       if (!file.path.endsWith('.dart')) continue;
@@ -42,7 +56,11 @@ void main() {
         events.add(match[0]!);
       }
     }
-    expect(events, {'separar.usuario.setor.consulta', 'separar.usuario.setor.proxima'});
+    expect(events, {
+      'separar.usuario.setor.consulta',
+      'separar.usuario.setor.proxima',
+      'separar.usuario.setor.proxima.revalidar',
+    });
   });
 
   test('should stop after proxima when the server rejects the assignment', () async {

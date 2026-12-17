@@ -59,6 +59,14 @@ void main() {
     );
   }
 
+  test('revoked access after assignment stops navigation without a new mutation', () async {
+    final queue = _Queue()..denied = true;
+    expect(await find(queue: queue), isA<NextSeparationConsultError>());
+    expect(queue.calls, 1);
+    expect(queue.validations, 1);
+    expect(queue.lastDocument, 100);
+  });
+
   for (final mode in ['reconnected', 'unstable', 'offline']) {
     test('revalidates both reads without a second assignment when $mode', () async {
       final queue = _Queue();
@@ -182,6 +190,24 @@ class _Queue implements INextSeparationRepository {
   int sessionGeneration = 1;
   Completer<int?>? response;
   int calls = 0;
+  bool denied = false;
+  int validations = 0;
+  int? lastDocument;
+  @override
+  Future<void> revalidate({
+    required int login,
+    required int company,
+    required int user,
+    required int sector,
+    required String station,
+    required Future<bool> Function() validateAccess,
+    required int document,
+  }) async {
+    lastDocument = document;
+    validations++;
+    if (denied || !await validateAccess()) throw StateError('revoked');
+  }
+
   @override
   Future<int?> assign({
     required int login,

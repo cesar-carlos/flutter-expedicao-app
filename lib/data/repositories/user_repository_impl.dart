@@ -59,6 +59,10 @@ class UserRepositoryImpl implements UserRepository {
   Future<LoginResponse> _authenticate(String nome, String senha, {required bool session}) async {
     final attempt = session ? QueueOperator.beginLogin() : null;
     try {
+      if (attempt != null) {
+        await QueueOperator.flushRevocations();
+        if (!QueueOperator.current(attempt)) throw StateError('Login substituido.');
+      }
       _validatePasswordLength(senha);
       final loginDto = LoginDto(nome: nome, senha: senha);
 
@@ -233,7 +237,7 @@ class UserRepositoryImpl implements UserRepository {
   }
 
   @override
-  Future<AppUserConsultation> putAppUser(AppUser appUser) async {
+  Future<AppUserConsultation> putAppUser(AppUser appUser, {bool linkOperator = false}) async {
     try {
       final generation = QueueOperator.generation;
       if (appUser.senha != null) _validatePasswordLength(appUser.senha!);
@@ -241,7 +245,11 @@ class UserRepositoryImpl implements UserRepository {
       final response = await _dio.put(
         url,
         queryParameters: {'CodLoginApp': appUser.codLoginApp},
-        data: {...appUser.toJson(), if (appUser.senha != null) 'Senha': appUser.senha!.toLowerCase()},
+        data: {
+          if (linkOperator) 'CodUsuario': appUser.codUsuario,
+          if (!linkOperator) 'FotoUsuario': appUser.fotoUsuario,
+          if (!linkOperator && appUser.senha != null) 'Senha': appUser.senha!.toLowerCase(),
+        },
       );
       if (response.statusCode == 200) {
         if (QueueOperator.current(generation) &&
@@ -335,16 +343,13 @@ class UserRepositoryImpl implements UserRepository {
         rethrow;
       }
       final user = loginResponse.user;
+      if (!QueueOperator.current(generation)) throw StateError('Sessao alterada.');
 
       final url = '$_baseUrl/expedicao/login-app';
       final response = await _dio.put(
         url,
         queryParameters: {'CodLoginApp': user.codLoginApp},
         data: {
-          'CodLoginApp': user.codLoginApp,
-          'Ativo': user.ativo.code,
-          'Nome': user.nome,
-          'CodUsuario': user.codUsuario,
           'Senha': newPassword.toLowerCase(), // Nova senha em lowercase
         },
       );

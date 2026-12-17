@@ -163,18 +163,18 @@ class MockUserRepository extends _i1.Mock implements _i4.UserRepository {
       ) as _i5.Future<_i2.AppUserConsultation>);
 
   @override
-  _i5.Future<_i2.AppUserConsultation> putAppUser(_i2.AppUser? appUser) =>
+  _i5.Future<_i2.AppUserConsultation> putAppUser(_i2.AppUser? appUser, {bool linkOperator = false}) =>
       (super.noSuchMethod(
         Invocation.method(
           #putAppUser,
-          [appUser],
+          [appUser], {#linkOperator: linkOperator},
         ),
         returnValue: _i5.Future<_i2.AppUserConsultation>.value(
             _FakeAppUserConsultation_2(
           this,
           Invocation.method(
             #putAppUser,
-            [appUser],
+            [appUser], {#linkOperator: linkOperator},
           ),
         )),
       ) as _i5.Future<_i2.AppUserConsultation>);

@@ -23,7 +23,21 @@ Após queda de rede, toque novamente em **Próxima Separação**. A nova
 assinatura usa a conexão atual. Após reinício do aplicativo ou servidor,
 ou após 24 horas, saia e entre novamente para obter outra credencial.
 A atribuição pendente permanece no servidor. Atualize servidor e coletor
-juntos, incluindo a migração V42.
+juntos, incluindo a migração V43.
+
+Antes de abrir a separação, o coletor exige uma leitura assinada em
+`separar.usuario.setor.proxima.revalidar`. Somente a retomada do mesmo
+documento pelo operador e setor atuais autoriza a abertura. Essa consulta
+não reserva trabalho. A V43 rejeita início ou encerramento futuro segundo
+o relógio do servidor. Após mudança de conexão, repetem-se apenas leituras.
+
+Ao iniciar outro login, o coletor descarta imediatamente a credencial
+anterior, mesmo se a nova senha for rejeitada. A atualização de perfil
+envia apenas foto e eventual senha. A seleção de operador envia somente
+o vínculo. Uma alteração concorrente do cadastro exige releitura.
+Uma sessão completa e ativa permite acesso local em indisponibilidade
+temporária. Cadastro recusado ou divergente e falha ao gravar a sessão
+exigem nova autenticação.
 
 Ao mudar endereço, porta ou protocolo, ou restaurar a configuração do servidor,
 o coletor encerra a sessão e invalida os dados de usuário em cache. Faça novo
@@ -47,7 +61,10 @@ A validação de senha no perfil não substitui a credencial. Ao sair ou
 trocar de operador, o coletor remove a chave local e envia uma prova
 assinada para `POST /expedicao/login-app/fila/revogar`. Sem rede, guarda
 somente a prova de revogação para o mesmo servidor e tenta entregá-la
-ao reconectar ou autenticar. Até a entrega ou expiração, o servidor ainda
+ao reconectar ou autenticar. Se as preferências falharem, a prova fica
+em arquivo privado por servidor e credencial. Se também falharem o arquivo
+e a rede, só a memória permite tentar novamente durante a execução.
+Até a entrega ou expiração, o servidor ainda
 pode aceitar a credencial anterior. A revogação não desfaz uma atribuição
 já aceita. Depois de alterar a senha ou o vínculo do usuário, entre
 novamente para receber outra credencial. A cada consulta o coletor confere

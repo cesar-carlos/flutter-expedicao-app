@@ -102,6 +102,8 @@ void main() {
       dio.interceptors.add(
         InterceptorsWrapper(
           onRequest: (options, handler) {
+            expect(options.data, isNot(contains('Ativo')));
+            expect(options.data, isNot(contains('CodUsuario')));
             handler.resolve(Response(requestOptions: options, statusCode: 200, data: {'message': 'ok', 'user': json}));
           },
         ),
@@ -139,6 +141,35 @@ void main() {
         ),
       );
       await expectLater(UserRepositoryImpl(dio: dio).login('user', '1234'), throwsA(isA<UserApiException>()));
+      expect(revoked, 1);
+      expect(QueueOperator.hasTicket, isFalse);
+    });
+
+    test('rejected replacement login cannot reuse the former operator', () async {
+      final dio = Dio(BaseOptions(baseUrl: 'http://stub.test'));
+      addTearDown(dio.close);
+      var revoked = 0;
+      QueueOperator.bind(
+        7,
+        '00000000-0000-4000-8000-000000000001.${'02' * 32}',
+        revoke: (_) async {
+          revoked++;
+        },
+      );
+      dio.interceptors.add(
+        InterceptorsWrapper(
+          onRequest: (options, handler) {
+            expect(QueueOperator.available(7), isFalse);
+            handler.reject(
+              DioException(
+                requestOptions: options,
+                response: Response(requestOptions: options, statusCode: 401),
+              ),
+            );
+          },
+        ),
+      );
+      await expectLater(UserRepositoryImpl(dio: dio).login('other', '1234'), throwsA(isA<UserApiException>()));
       expect(revoked, 1);
       expect(QueueOperator.hasTicket, isFalse);
     });

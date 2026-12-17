@@ -270,7 +270,7 @@ class _FakeUserRepository implements UserRepository {
   }
 
   @override
-  Future<AppUserConsultation> putAppUser(AppUser appUser) {
+  Future<AppUserConsultation> putAppUser(AppUser appUser, {bool linkOperator = false}) {
     throw UnimplementedError();
   }
 

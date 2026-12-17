@@ -13,6 +13,19 @@ class NextSeparationUserUseCase {
 
   NextSeparationUserUseCase(this._repository);
 
+  Future<void> revalidate(NextSeparationUserParams params, int document, Future<bool> Function() validateAccess) {
+    final station = DeviceHelper.getDeviceIdentifier().trim();
+    return _repository.revalidate(
+      login: params.codLoginApp,
+      company: params.codEmpresa,
+      user: params.codUsuario,
+      sector: params.codSetorEstoque!,
+      document: document,
+      station: station.length > 30 ? station.substring(0, 30) : station,
+      validateAccess: validateAccess,
+    );
+  }
+
   Future<Result<NextSeparationUserSuccess>> call(
     NextSeparationUserParams params, {
     required Future<bool> Function() validateAccess,
