@@ -1,3 +1,4 @@
+import 'package:data7_expedicao/domain/repositories/i_start_separation_repository.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 import 'package:data7_expedicao/core/results/index.dart';
@@ -26,6 +27,7 @@ void main() {
     late InMemorySeparateModelRepository separateRepo;
     late _MemoryStartCartRouteRepository cartRouteRepo;
     late StartSeparationUseCase useCase;
+    late _Start command;
 
     AppUser loggedIn() {
       final u = createDefaultTestUserSystem();
@@ -59,7 +61,25 @@ void main() {
       session = _SessionFake(loggedIn());
       separateRepo = InMemorySeparateModelRepository(separations ?? [baseSeparation()]);
       cartRouteRepo = _MemoryStartCartRouteRepository(routes ?? []);
+      command = _Start(() async {
+        if (cartRouteRepo.items.isEmpty) {
+          cartRouteRepo.items.add(
+            ExpeditionCartRouteModel(
+              codEmpresa: 1,
+              codCarrinhoPercurso: 77,
+              origem: ExpeditionOrigem.separacaoEstoque,
+              codOrigem: 100,
+              situacao: ExpeditionCartSituation.emSeparacao,
+              dataInicio: DateTime(2026),
+              horaInicio: '09:00:00',
+            ),
+          );
+        }
+        await separateRepo.update(baseSeparation(situacao: ExpeditionSituation.separando));
+        return cartRouteRepo.items.single.codCarrinhoPercurso;
+      });
       useCase = StartSeparationUseCase(
+        command: command,
         separateRepository: separateRepo,
         cartRouteRepository: cartRouteRepo,
         userSessionService: session,
@@ -101,7 +121,7 @@ void main() {
       expect(f.type, StartSeparationFailureType.separationNotInAwaitingStatus);
     });
 
-    test('retorna separationAlreadyStarted quando ja existe percurso ativo', () async {
+    test('recupera início parcial sem criar segundo percurso', () async {
       final existing = ExpeditionCartRouteModel(
         codEmpresa: 1,
         codCarrinhoPercurso: 55,
@@ -117,10 +137,22 @@ void main() {
         const StartSeparationParams(codEmpresa: 1, origem: ExpeditionOrigem.separacaoEstoque, codOrigem: 100),
       );
 
-      expect(result.isError(), isTrue);
-      final f = result.exceptionOrNull() as StartSeparationFailure;
-      expect(f.type, StartSeparationFailureType.separationAlreadyStarted);
-      expect(f.details, contains('55'));
+      expect(result.getOrNull()?.codCarrinhoPercurso, 55);
+      expect(cartRouteRepo.items, hasLength(1));
+      expect(command.calls, 1);
+    });
+
+    test('should reconcile a lost reply without resending start or opening a cart', () async {
+      configure();
+      command.lose = true;
+      const params = StartSeparationParams(codEmpresa: 1, origem: ExpeditionOrigem.separacaoEstoque, codOrigem: 100);
+      final result = await useCase(params);
+      expect(
+        (result.exceptionOrNull() as StartSeparationFailure).type,
+        StartSeparationFailureType.separationAlreadyStarted,
+      );
+      expect((await useCase(params)).getOrNull()?.codCarrinhoPercurso, 77);
+      expect(command.calls, 1);
     });
 
     test('documento duplicado impede criação de percurso', () async {
@@ -248,4 +280,25 @@ bool _matchesStartRoute(ExpeditionCartRouteModel r, QueryBuilder qb) {
     }
   }
   return include;
+}
+
+class _Start implements IStartSeparationRepository {
+  final Future<int> Function() apply;
+  _Start(this.apply);
+  bool lose = false;
+  int calls = 0;
+  @override
+  Future<int> start({
+    required int company,
+    required int document,
+    required int user,
+    required int sector,
+    required Future<bool> Function() validateAccess,
+  }) async {
+    expect(await validateAccess(), true);
+    calls++;
+    final id = await apply();
+    if (lose) throw Exception('Resposta perdida');
+    return id;
+  }
 }

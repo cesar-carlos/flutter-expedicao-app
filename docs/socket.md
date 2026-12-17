@@ -360,7 +360,15 @@ de sessão encerrada. O coletor não chama o endpoint interno de emergência.
 
 ## Abertura transacional
 
-O servidor precisa oferecer os dois canais antes da atualização do mobile.
+Atualize o servidor antes do mobile. Para iniciar um documento em
+`AGUARDANDO`, envie `separacao.iniciar` com a sessão atual, `ResponseIn`
+exclusivo e uma linha em `Mutation` com `CodEmpresa`, `CodSepararEstoque`,
+`CodUsuario` e `CodSetorEstoque`. Setor zero é exclusivo da abertura manual
+sem setor. A fila automática sempre exige setor positivo. A resposta repete
+as quatro chaves e inclui `CodCarrinhoPercurso` positivo e `Situacao` igual a
+`SEPARANDO`. Confira o documento e o percurso por leitura antes de prosseguir.
+Em perda da resposta, não reenvie o comando automaticamente.
+
 O fluxo se aplica ao percurso de separação (`SE`), inclusive quando o
 documento vem de orçamento (`OB`) ou compra (`CP`). A conferência (`CO`)
 mantém seu fluxo. O início do percurso continua separado da abertura.

@@ -5,9 +5,7 @@ import 'package:flutter/foundation.dart';
 
 import 'package:data7_expedicao/core/results/index.dart';
 import 'package:data7_expedicao/core/services/audio_service.dart';
-import 'package:data7_expedicao/domain/repositories/basic_repository.dart';
 import 'package:data7_expedicao/domain/usecases/add_cart/add_cart_params.dart';
-import 'package:data7_expedicao/domain/models/expedition_cart_route_model.dart';
 import 'package:data7_expedicao/domain/repositories/basic_consultation_repository.dart';
 import 'package:data7_expedicao/domain/models/expedition_cart_consultation_model.dart';
 import 'package:data7_expedicao/domain/models/situation/expedition_cart_situation_model.dart';
@@ -16,7 +14,6 @@ import 'package:data7_expedicao/domain/usecases/start_separation/start_separatio
 import 'package:data7_expedicao/domain/usecases/start_separation/start_separation_usecase.dart';
 import 'package:data7_expedicao/domain/usecases/add_cart/add_cart_usecase.dart';
 import 'package:data7_expedicao/domain/usecases/add_cart/add_cart_success.dart';
-import 'package:data7_expedicao/domain/models/expedition_cart_route_query.dart';
 import 'package:data7_expedicao/domain/models/pagination/query_builder.dart';
 import 'package:data7_expedicao/domain/models/expedition_origem_model.dart';
 import 'package:data7_expedicao/di/locator.dart';
@@ -28,7 +25,6 @@ class AddCartViewModel extends ChangeNotifier {
 
   final AddCartUseCase _addCartUseCase;
   final BasicConsultationRepository<ExpeditionCartConsultationModel> _cartConsultationRepository;
-  final BasicRepository<ExpeditionCartRouteModel> _cartRouteRepository;
   final StartSeparationUseCase _startSeparationUseCase;
   final AudioService _audioService;
 
@@ -48,13 +44,11 @@ class AddCartViewModel extends ChangeNotifier {
     required this.codSepararEstoque,
     AddCartUseCase? addCartUseCase,
     BasicConsultationRepository<ExpeditionCartConsultationModel>? cartConsultationRepository,
-    BasicRepository<ExpeditionCartRouteModel>? cartRouteRepository,
     StartSeparationUseCase? startSeparationUseCase,
     AudioService? audioService,
   }) : _addCartUseCase = addCartUseCase ?? locator<AddCartUseCase>(),
        _cartConsultationRepository =
            cartConsultationRepository ?? locator<BasicConsultationRepository<ExpeditionCartConsultationModel>>(),
-       _cartRouteRepository = cartRouteRepository ?? locator<BasicRepository<ExpeditionCartRouteModel>>(),
        _startSeparationUseCase = startSeparationUseCase ?? locator<StartSeparationUseCase>(),
        _audioService = audioService ?? locator<AudioService>();
 
@@ -149,28 +143,8 @@ class AddCartViewModel extends ChangeNotifier {
     _safeNotifyListeners();
 
     try {
-      int? routeCode;
-      final existingCartRouteResult = await _checkExistingCartRoute();
-
-      if (existingCartRouteResult.isSuccess()) {
-        routeCode = existingCartRouteResult.getOrNull()?.codCarrinhoPercurso;
-      } else {
-        final failure = existingCartRouteResult.exceptionOrNull();
-        if (failure == null) {
-          _setError('Erro ao verificar percurso. Tente novamente.');
-          _audioService.playError();
-          return false;
-        }
-        if (failure is DataFailure && failure.code == 'NOT_FOUND') {
-          routeCode = await _startSeparation();
-          if (routeCode == null) return false;
-        } else {
-          _setError(AppFailure.forUser(failure, fallback: 'Erro ao verificar percurso. Tente novamente.'));
-          _audioService.playError();
-          return false;
-        }
-      }
-
+      final routeCode = await _startSeparation();
+      if (routeCode == null) return false;
       if (_disposed || scanned == null || !identical(scanned, _scannedCart)) return false;
       final params = AddCartParams(
         codEmpresa: codEmpresa,
@@ -214,35 +188,6 @@ class AddCartViewModel extends ChangeNotifier {
     }
   }
 
-  Future<Result<ExpeditionCartRouteModel>> _checkExistingCartRoute() async {
-    try {
-      final cartRoutes = await _cartRouteRepository.select(
-        ExpeditionCartRouteQuery.activeByOrigin(
-          codEmpresa: codEmpresa,
-          origem: ExpeditionOrigem.separacaoEstoque,
-          codOrigem: codSepararEstoque,
-        ),
-      );
-
-      if (cartRoutes.isNotEmpty) {
-        if (cartRoutes.length != 1) {
-          return Failure(DataFailure(message: 'Mais de um percurso aberto. Confira a separação.'));
-        }
-        return Success(cartRoutes.single);
-      }
-
-      return Failure(DataFailure.notFound('Percurso de carrinho'));
-    } catch (e, stackTrace) {
-      AppLogger.error(
-        'Erro ao verificar carrinho percurso existente',
-        tag: 'AddCartViewModel',
-        error: e,
-        stackTrace: stackTrace,
-      );
-      return Failure(DataFailure.repository(e));
-    }
-  }
-
   Future<int?> _startSeparation() async {
     try {
       final params = StartSeparationParams(
@@ -255,7 +200,7 @@ class AddCartViewModel extends ChangeNotifier {
       return await result.fold((success) => success.codCarrinhoPercurso, (failure) {
         final message =
             failure is StartSeparationFailure && failure.type == StartSeparationFailureType.separationAlreadyStarted
-            ? 'Outro setor já iniciou esta separação. Toque em Adicionar novamente para incluir seu carrinho.'
+            ? 'A separação já está iniciada. Toque em Adicionar novamente para incluir seu carrinho.'
             : AppFailure.forUser(failure, fallback: 'Erro ao iniciar separação. Tente novamente.');
         _setError(message);
         return null;

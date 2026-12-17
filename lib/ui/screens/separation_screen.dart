@@ -1,3 +1,4 @@
+import 'package:data7_expedicao/domain/usecases/check_separation_user_sector_completion/check_separation_user_sector_completion_usecase.dart';
 import 'dart:async';
 
 import 'package:go_router/go_router.dart';
@@ -410,7 +411,7 @@ class _SeparationScreenState extends State<SeparationScreen> with TickerProvider
 
     try {
       final coordinator = NextSeparationCoordinator(
-        resolveLink: locator<ResolveSeparationUserLinkUseCase>(),
+        checkCompletion: locator<CheckSeparationUserSectorCompletionUseCase>(),
         userSessionService: locator<IUserSessionService>(),
         nextSeparationUserUseCase: locator<NextSeparationUserUseCase>(),
         getSeparationConsultationUseCase: locator<GetSeparationConsultationUseCase>(),
@@ -431,11 +432,10 @@ class _SeparationScreenState extends State<SeparationScreen> with TickerProvider
           _showInfoModal('Nenhuma Separação', message);
         case NextSeparationSearchError(:final message):
           _showErrorModal('Erro na Busca', '$message Use Próxima Separação novamente para consultar a fila.');
-        case NextSeparationAssignmentError(:final codSepararEstoque):
-          _showErrorModal(
-            'Erro de Atribuição',
-            'A separação $codSepararEstoque não está atribuída ao usuário atual. '
-                'Por favor, tente novamente.',
+        case NextSeparationCompleted():
+          _showInfoModal(
+            'Setor concluído',
+            'O trabalho neste setor já terminou. Toque em Próxima Separação para consultar a fila.',
           );
         case NextSeparationConsultError(:final message):
           _showErrorModal('Erro na Consulta', '$message Consulte novamente pelo botão Próxima Separação.');

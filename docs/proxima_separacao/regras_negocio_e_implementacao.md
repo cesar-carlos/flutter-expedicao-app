@@ -6,6 +6,11 @@ carrega a sessão e exige usuário do sistema, empresa, operador e setor
 com códigos positivos. Sem setor válido, a busca termina antes de atribuir
 um documento. A abertura manual pela lista tem regras próprias de vínculo.
 
+A fila automática exige `CodSetorEstoque` inteiro maior que zero. O botão
+permanece visível e informa a falta de configuração ao toque. Se a conexão
+estiver sendo restabelecida, o coletor confere novamente o operador, a empresa
+e o setor antes de emitir. Um pedido antigo não acompanha a troca de sessão.
+
 ## Escolha do documento
 
 O [repositório](../../lib/data/repositories/next_separation_repository_impl.dart)
@@ -29,7 +34,8 @@ O coletor não repete a mutação automaticamente nem tenta inserir o vínculo.
 
 Se chegar um aviso de emergência, a tela aguarda o término dos avisos e
 revalida a sessão, o documento e o vínculo antes de abrir a separação.
-Uma troca de operador impede a navegação. A retomada da tela repete somente
+Uma troca de operador impede a navegação. Se `UsuarioConcluiuSetor` já
+estiver em `S`, o coletor informa a conclusão e aguarda novo toque. A retomada da tela repete somente
 as consultas necessárias e mantém a solicitação original.
 
 O servidor considera as leituras ativas do operador também nos carrinhos
@@ -54,6 +60,16 @@ Um carrinho aberto do operador ainda conta como trabalho pendente.
 `QuantidadeItensFaltaEstoqueSetor` e `QuantidadeItensFaltaEstoque` informam
 as faltas do setor e do documento. O coletor não decide pela soma dos totais.
 Vínculo ausente, duplicado ou divergente e indicadores inválidos bloqueiam a inclusão até nova consulta.
+
+O servidor verifica a venda OB na escolha e na retomada. A compra CP
+dispensa essa condição. Uma falta ativa exige produto, unidade, quantidade
+e marca QE compatíveis com a ocorrência. Uma ocorrência legada sem número
+de marca exige correspondência única.
+
+Em `AGUARDANDO`, [separacao.iniciar](../socket.md#abertura-transacional) cria
+ou recupera o percurso e inicia o documento em uma transação. Se a resposta
+se perder, o coletor relê documento e percurso e aguarda nova ação antes de
+abrir um carrinho. Não há reenvio automático nem atualização direta do cabeçalho.
 
 Para a [abertura transacional](../socket.md#abertura-transacional), o
 coletor relê o cadastro e exige carrinho ativo e livre, documento em

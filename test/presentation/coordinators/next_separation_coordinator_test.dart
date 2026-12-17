@@ -1,3 +1,4 @@
+import 'package:data7_expedicao/domain/usecases/check_separation_user_sector_completion/check_separation_user_sector_completion_usecase.dart';
 import 'dart:async';
 import 'package:material_ui/material_ui.dart';
 import 'package:data7_expedicao/ui/widgets/common/dialog_routes.dart';
@@ -10,16 +11,15 @@ import 'package:data7_expedicao/domain/models/user/app_user.dart';
 import 'package:data7_expedicao/domain/repositories/basic_consultation_repository.dart';
 import 'package:data7_expedicao/domain/repositories/i_next_separation_repository.dart';
 import 'package:data7_expedicao/domain/services/i_user_session_service.dart';
-import 'package:data7_expedicao/domain/usecases/check_separation_user_sector_link/check_separation_user_sector_link_usecase.dart';
 import 'package:data7_expedicao/domain/usecases/get_separation_consultation/get_separation_consultation_usecase.dart';
 import 'package:data7_expedicao/domain/usecases/next_separation_user/next_separation_user_usecase.dart';
-import 'package:data7_expedicao/domain/usecases/resolve_separation_user_link/resolve_separation_user_link_usecase.dart';
 import 'package:data7_expedicao/presentation/coordinators/next_separation_coordinator.dart';
 
 void main() {
   Future<NextSeparationResult> find({
     String status = 'SEPARANDO',
     int owner = 2,
+    bool completed = false,
     bool changed = false,
     BuildContext? context,
     _Queue? queue,
@@ -32,21 +32,25 @@ void main() {
       'CodUsuariosSeparacao': '2,3',
       'CodSetoresEstoque': '7',
     });
-    final link = SeparationUserSectorConsultationModel.fromJson({...keys, 'CodUsuario': owner, 'CodSetorEstoque': 7});
+    final link = SeparationUserSectorConsultationModel.fromJson({
+      ...keys,
+      'CodUsuario': owner,
+      'UsuarioConcluiuSetor': completed ? 'S' : 'N',
+      'SetorCoberto': completed ? 'S' : 'N',
+      'CodSetorEstoque': 7,
+    });
     return NextSeparationCoordinator(
       userSessionService: _Session(changed),
       nextSeparationUserUseCase: NextSeparationUserUseCase(queue ?? _Queue()),
       getSeparationConsultationUseCase: GetSeparationConsultationUseCase(repository: _Read(document)),
-      resolveLink: ResolveSeparationUserLinkUseCase(
-        checkLinkUseCase: CheckSeparationUserSectorLinkUseCase(repository: _Read(link)),
-      ),
+      checkCompletion: CheckSeparationUserSectorCompletionUseCase(repository: _Read(link)),
     ).findNextSeparation(
       waitUntilReady: context == null ? null : () => DialogRoutes.ready(context),
       canPresent: context == null ? null : () => DialogRoutes.canScan(context),
     );
   }
 
-  for (final mode in ['ready', 'changed', 'lost']) {
+  for (final mode in ['ready', 'changed', 'lost', 'completed']) {
     testWidgets('should wait for consecutive notices without a new assignment when result is $mode', (tester) async {
       late BuildContext context;
       await tester.pumpWidget(
@@ -64,6 +68,7 @@ void main() {
       final pending = find(
         context: context,
         queue: queue,
+        completed: mode == 'completed',
         changed: mode == 'changed',
       ).then((result) => outcome = result);
       await tester.pump();
@@ -88,6 +93,7 @@ void main() {
       await pending;
       expect(outcome, switch (mode) {
         'changed' => isA<NextSeparationSessionError>(),
+        'completed' => isA<NextSeparationCompleted>(),
         'lost' => isA<NextSeparationSearchError>(),
         _ => isA<NextSeparationReady>(),
       });
@@ -101,7 +107,7 @@ void main() {
   });
   test('should block navigation when the assignment changes during reload', () async {
     expect(await find(status: 'SEPARADO'), isA<NextSeparationConsultError>());
-    expect(await find(owner: 3), isA<NextSeparationAssignmentError>());
+    expect(await find(owner: 3), isA<NextSeparationConsultError>());
     expect(await find(changed: true), isA<NextSeparationSessionError>());
   });
 }
@@ -117,7 +123,13 @@ class _Queue implements INextSeparationRepository {
   Completer<int?>? response;
   int calls = 0;
   @override
-  Future<int?> assign({required int company, required int user, required int sector, required String station}) async {
+  Future<int?> assign({
+    required int company,
+    required int user,
+    required int sector,
+    required String station,
+    required Future<bool> Function() validateAccess,
+  }) async {
     calls++;
     return response == null ? 100 : await response!.future;
   }

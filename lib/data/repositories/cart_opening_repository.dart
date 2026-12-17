@@ -38,12 +38,10 @@ class CartOpeningRepository implements ICartOpeningRepository {
     if (version is! String || !RegExp(r'^[0-9A-F]{64}$').hasMatch(version) || !_matches(context.single, identity, 1)) {
       throw DataFailure(message: 'Contexto do carrinho inválido. Recarregue a separação.');
     }
-    if (!await validateAccess()) {
-      throw DataFailure(code: '50090', message: 'O operador ou o vínculo do setor mudou.');
-    }
     final rows = await SocketRequestHelper.mutation<Map<String, dynamic>>(
       baseEvent: 'separacao.carrinho.abrir',
       expectedSession: session,
+      validateAccess: validateAccess,
       singleElementList: true,
       entityJson: {...key, 'CodUsuario': user, 'VersaoCarrinho': version},
       fromJson: (row) => row,

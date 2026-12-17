@@ -12,7 +12,10 @@ class NextSeparationUserUseCase {
 
   NextSeparationUserUseCase(this._repository);
 
-  Future<Result<NextSeparationUserSuccess>> call(NextSeparationUserParams params) async {
+  Future<Result<NextSeparationUserSuccess>> call(
+    NextSeparationUserParams params, {
+    required Future<bool> Function() validateAccess,
+  }) async {
     if (!params.hasValidSector) return Failure(NextSeparationUserFailure.userWithoutSector());
     final user = params.userSystemModel;
     if (!params.isValid ||
@@ -27,6 +30,7 @@ class NextSeparationUserUseCase {
     try {
       final station = DeviceHelper.getDeviceIdentifier().trim();
       final document = await _repository.assign(
+        validateAccess: validateAccess,
         company: params.codEmpresa,
         user: params.codUsuario,
         sector: user.codSetorEstoque!,

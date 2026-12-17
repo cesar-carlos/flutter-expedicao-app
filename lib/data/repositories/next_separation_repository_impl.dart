@@ -8,7 +8,13 @@ class NextSeparationRepositoryImpl implements INextSeparationRepository {
   const NextSeparationRepositoryImpl({this.socket});
 
   @override
-  Future<int?> assign({required int company, required int user, required int sector, required String station}) async {
+  Future<int?> assign({
+    required int company,
+    required int user,
+    required int sector,
+    required String station,
+    required Future<bool> Function() validateAccess,
+  }) async {
     if (!_validCode(company) ||
         !_validCode(user) ||
         !_validCode(sector) ||
@@ -20,6 +26,7 @@ class NextSeparationRepositoryImpl implements INextSeparationRepository {
     final rows = await SocketRequestHelper.mutation<Map<String, dynamic>>(
       baseEvent: 'separar.usuario.setor.proxima',
       socket: socket,
+      validateAccess: validateAccess,
       singleElementList: true,
       entityJson: {'CodEmpresa': company, 'CodUsuario': user, 'CodSetorEstoque': sector, 'EstacaoSeparacao': station},
       fromJson: (row) => row,

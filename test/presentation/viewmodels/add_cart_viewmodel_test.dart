@@ -10,7 +10,6 @@ import 'package:data7_expedicao/domain/models/pagination/query_builder.dart';
 import 'package:data7_expedicao/domain/models/situation/expedition_cart_situation_model.dart';
 import 'package:data7_expedicao/domain/models/situation/situation_model.dart';
 import 'package:data7_expedicao/domain/repositories/basic_consultation_repository.dart';
-import 'package:data7_expedicao/domain/repositories/basic_repository.dart';
 import 'package:data7_expedicao/domain/models/entity_type_model.dart';
 import 'package:data7_expedicao/domain/models/separate_model.dart';
 import 'package:data7_expedicao/domain/models/situation/expedition_situation_model.dart';
@@ -88,24 +87,6 @@ class _SequencedCartConsultation implements BasicConsultationRepository<Expediti
   }
 }
 
-class _FakeCartRouteRepo implements BasicRepository<ExpeditionCartRouteModel> {
-  _FakeCartRouteRepo({this.routes = const <ExpeditionCartRouteModel>[]});
-
-  final List<ExpeditionCartRouteModel> routes;
-
-  @override
-  Future<List<ExpeditionCartRouteModel>> delete(ExpeditionCartRouteModel entity) async => [entity];
-
-  @override
-  Future<List<ExpeditionCartRouteModel>> insert(ExpeditionCartRouteModel entity) async => [entity];
-
-  @override
-  Future<List<ExpeditionCartRouteModel>> select(QueryBuilder queryBuilder) async => routes;
-
-  @override
-  Future<List<ExpeditionCartRouteModel>> update(ExpeditionCartRouteModel entity) async => [entity];
-}
-
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
 
@@ -131,7 +112,6 @@ void main() {
         codSepararEstoque: 2,
         addCartUseCase: _FakeAddCartUseCase(Failure(Exception('not used'))),
         cartConsultationRepository: _EmptyCartConsultation(),
-        cartRouteRepository: _FakeCartRouteRepo(),
         startSeparationUseCase: _FakeStartSeparationUseCase(),
         audioService: _SilentAudioService(),
       );
@@ -182,7 +162,6 @@ void main() {
         codSepararEstoque: 2,
         addCartUseCase: addCartUseCase,
         cartConsultationRepository: _SingleCartConsultation(scannedCart),
-        cartRouteRepository: _FakeCartRouteRepo(),
         startSeparationUseCase: startSeparationUseCase,
         audioService: _SilentAudioService(),
       );
@@ -199,7 +178,6 @@ void main() {
       final addCartUseCase = _FakeAddCartUseCase(
         Success(AddCartSuccess(addedCart: scannedCart, message: 'ok', codCarrinhoPercurso: 20)),
       );
-      final startSeparationUseCase = _FakeStartSeparationUseCase();
       final existingRoute = ExpeditionCartRouteModel(
         codEmpresa: 1,
         codCarrinhoPercurso: 20,
@@ -210,12 +188,31 @@ void main() {
         horaInicio: '10:00:00',
       );
 
+      final startSeparationUseCase = _FakeStartSeparationUseCase(
+        success: StartSeparationSuccess(
+          createdCartRoute: existingRoute,
+          updatedSeparation: SeparateModel(
+            codEmpresa: 1,
+            codSepararEstoque: 2,
+            origem: ExpeditionOrigem.separacaoEstoque,
+            codOrigem: 2,
+            codTipoOperacaoExpedicao: 1,
+            tipoEntidade: EntityType.cliente,
+            codEntidade: 1,
+            nomeEntidade: 'Cliente',
+            situacao: ExpeditionSituation.separando,
+            data: DateTime(2026, 1, 1),
+            hora: '10:00:00',
+            codPrioridade: 1,
+          ),
+        ),
+      );
+
       final vm = AddCartViewModel(
         codEmpresa: 1,
         codSepararEstoque: 2,
         addCartUseCase: addCartUseCase,
         cartConsultationRepository: _SingleCartConsultation(scannedCart),
-        cartRouteRepository: _FakeCartRouteRepo(routes: [existingRoute]),
         startSeparationUseCase: startSeparationUseCase,
         audioService: _SilentAudioService(),
       );
@@ -243,7 +240,6 @@ void main() {
           Future<List<ExpeditionCartConsultationModel>>.value([firstCart]),
           secondScanCompleter.future,
         ]),
-        cartRouteRepository: _FakeCartRouteRepo(),
         startSeparationUseCase: _FakeStartSeparationUseCase(),
         audioService: _SilentAudioService(),
       );
@@ -275,7 +271,6 @@ void main() {
         codSepararEstoque: 2,
         addCartUseCase: _FakeAddCartUseCase(Failure(Exception('not used'))),
         cartConsultationRepository: _SequencedCartConsultation([scanCompleter.future]),
-        cartRouteRepository: _FakeCartRouteRepo(),
         startSeparationUseCase: _FakeStartSeparationUseCase(),
         audioService: _SilentAudioService(),
       );

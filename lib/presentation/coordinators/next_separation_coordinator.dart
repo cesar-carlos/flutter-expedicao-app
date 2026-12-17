@@ -1,7 +1,7 @@
 import 'package:data7_expedicao/domain/models/situation/situation_model.dart';
 import 'package:data7_expedicao/domain/models/situation/expedition_situation_model.dart';
-import 'package:data7_expedicao/domain/usecases/resolve_separation_user_link/resolve_separation_user_link_params.dart';
-import 'package:data7_expedicao/domain/usecases/resolve_separation_user_link/resolve_separation_user_link_usecase.dart';
+import 'package:data7_expedicao/domain/usecases/check_separation_user_sector_completion/check_separation_user_sector_completion_params.dart';
+import 'package:data7_expedicao/domain/usecases/check_separation_user_sector_completion/check_separation_user_sector_completion_usecase.dart';
 import 'package:data7_expedicao/core/results/index.dart';
 import 'package:data7_expedicao/domain/models/separate_consultation_model.dart';
 import 'package:data7_expedicao/domain/services/i_user_session_service.dart';
@@ -35,10 +35,8 @@ class NextSeparationSearchError extends NextSeparationResult {
   const NextSeparationSearchError(this.message);
 }
 
-class NextSeparationAssignmentError extends NextSeparationResult {
-  final int codSepararEstoque;
-
-  const NextSeparationAssignmentError(this.codSepararEstoque);
+class NextSeparationCompleted extends NextSeparationResult {
+  const NextSeparationCompleted();
 }
 
 class NextSeparationConsultError extends NextSeparationResult {
@@ -60,17 +58,17 @@ class NextSeparationReady extends NextSeparationResult {
 }
 
 class NextSeparationCoordinator {
-  final ResolveSeparationUserLinkUseCase _resolveLink;
+  final CheckSeparationUserSectorCompletionUseCase _checkCompletion;
   final IUserSessionService _userSessionService;
   final NextSeparationUserUseCase _nextSeparationUserUseCase;
   final GetSeparationConsultationUseCase _getSeparationConsultationUseCase;
 
   const NextSeparationCoordinator({
-    required ResolveSeparationUserLinkUseCase resolveLink,
+    required CheckSeparationUserSectorCompletionUseCase checkCompletion,
     required IUserSessionService userSessionService,
     required NextSeparationUserUseCase nextSeparationUserUseCase,
     required GetSeparationConsultationUseCase getSeparationConsultationUseCase,
-  }) : _resolveLink = resolveLink,
+  }) : _checkCompletion = checkCompletion,
        _userSessionService = userSessionService,
        _nextSeparationUserUseCase = nextSeparationUserUseCase,
        _getSeparationConsultationUseCase = getSeparationConsultationUseCase;
@@ -100,16 +98,16 @@ class NextSeparationCoordinator {
     Future<bool> sameOperator() async {
       final session = await _userSessionService.loadUserSession();
       final current = session?.userSystemModel;
-      return !(session?.codLoginApp != appUser.codLoginApp ||
-          session?.ativo != Situation.ativo ||
-          current == null ||
-          current.codEmpresa != params.codEmpresa ||
-          current.codUsuario != params.codUsuario ||
-          current.codSetorEstoque != params.codSetorEstoque ||
-          current.ativo != userSystemModel.ativo);
+      return session?.codLoginApp == appUser.codLoginApp &&
+          session?.ativo == Situation.ativo &&
+          current != null &&
+          current.codEmpresa == params.codEmpresa &&
+          current.codUsuario == params.codUsuario &&
+          current.codSetorEstoque == params.codSetorEstoque &&
+          current.ativo == userSystemModel.ativo;
     }
 
-    final result = await _nextSeparationUserUseCase(params);
+    final result = await _nextSeparationUserUseCase(params, validateAccess: sameOperator);
 
     // A atribuição ocorre uma única vez. Após avisos, repetir apenas as leituras.
     do {
@@ -152,15 +150,16 @@ class NextSeparationCoordinator {
               separateConsultation.situacao != ExpeditionSituation.separando)) {
         return const NextSeparationConsultError('Documento divergente ou indisponível para separação.');
       }
-      final link = await _resolveLink(
-        ResolveSeparationUserLinkParams(
-          separation: separateConsultation,
+      final link = await _checkCompletion(
+        CheckSeparationUserSectorCompletionParams(
+          codEmpresa: params.codEmpresa,
+          codSepararEstoque: document,
           codUsuario: params.codUsuario,
           codSetorEstoque: params.codSetorEstoque!,
         ),
       );
-      if (link.isError()) return const NextSeparationConsultError('Não foi possível confirmar o vínculo do setor.');
-      if (link.getOrNull() != true) return NextSeparationAssignmentError(document);
+      if (link.isError()) return const NextSeparationConsultError('Confira o vínculo e a conclusão do setor.');
+      if (link.getOrNull() == true) return const NextSeparationCompleted();
       return NextSeparationReady(separateConsultation);
     }
 

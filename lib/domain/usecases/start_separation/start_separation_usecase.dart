@@ -1,4 +1,6 @@
-import 'package:data7_expedicao/core/utils/app_helper.dart';
+import 'package:data7_expedicao/domain/repositories/i_start_separation_repository.dart';
+import 'package:data7_expedicao/domain/models/situation/situation_model.dart';
+import 'package:data7_expedicao/domain/models/expedition_origem_model.dart';
 import 'package:data7_expedicao/domain/models/separate_model.dart';
 import 'package:data7_expedicao/domain/models/expedition_cart_route_model.dart';
 import 'package:data7_expedicao/domain/models/situation/expedition_situation_model.dart';
@@ -19,7 +21,9 @@ class StartSeparationUseCase {
   final BasicRepository<ExpeditionCartRouteModel> _cartRouteRepository;
   final IUserSessionService _userSessionService;
 
+  final IStartSeparationRepository command;
   StartSeparationUseCase({
+    required this.command,
     required BasicRepository<SeparateModel> separateRepository,
     required BasicRepository<ExpeditionCartRouteModel> cartRouteRepository,
     required IUserSessionService userSessionService,
@@ -34,7 +38,28 @@ class StartSeparationUseCase {
         return failure(StartSeparationFailure.invalidParams('Parâmetros inválidos: ${errors.join(', ')}'));
       }
 
-      await _verifyUserSession();
+      final session = await _userSessionService.loadUserSession();
+      final user = session?.userSystemModel;
+      if (session == null ||
+          user == null ||
+          user.codEmpresa != params.codEmpresa ||
+          user.codUsuario <= 0 ||
+          session.ativo != Situation.ativo ||
+          user.ativo != Situation.ativo ||
+          (user.codSetorEstoque ?? 0) < 0 ||
+          params.origem != ExpeditionOrigem.separacaoEstoque) {
+        throw Exception('Sessão inválida para iniciar separação.');
+      }
+      Future<bool> current() async {
+        final now = await _userSessionService.loadUserSession();
+        final operator = now?.userSystemModel;
+        return now?.codLoginApp == session.codLoginApp &&
+            now?.ativo == Situation.ativo &&
+            operator?.codEmpresa == params.codEmpresa &&
+            operator?.ativo == Situation.ativo &&
+            operator?.codUsuario == user.codUsuario &&
+            operator?.codSetorEstoque == user.codSetorEstoque;
+      }
 
       final separation = await _findSeparation(params);
       if (separation == null) {
@@ -43,16 +68,41 @@ class StartSeparationUseCase {
         );
       }
 
+      final existing = await _findExistingCartRoute(params);
+      if (separation.situacao == ExpeditionSituation.separando && existing != null && await current()) {
+        return success(StartSeparationSuccess.create(createdCartRoute: existing, updatedSeparation: separation));
+      }
       if (separation.situacao != ExpeditionSituation.aguardando) {
         return failure(StartSeparationFailure.separationNotInAwaitingStatus(separation.situacaoDescription));
       }
-
-      final existingCartRoute = await _findExistingCartRoute(params);
-      if (existingCartRoute != null) {
-        return failure(StartSeparationFailure.separationAlreadyStarted(existingCartRoute.codCarrinhoPercurso));
+      int routeId;
+      try {
+        routeId = await command.start(
+          company: params.codEmpresa,
+          document: params.codOrigem,
+          user: user.codUsuario,
+          sector: user.codSetorEstoque ?? 0,
+          validateAccess: current,
+        );
+      } catch (error, stack) {
+        AppLogger.warning('Início sem recibo', tag: 'StartSeparationUseCase', error: error, stackTrace: stack);
+        if (!await current()) return failure(DataFailure(message: 'Sessão alterada. Consulte a fila novamente.'));
+        final (doc, route) = await (_findSeparation(params), _findExistingCartRoute(params)).wait;
+        if (doc?.situacao == ExpeditionSituation.separando && route != null) {
+          return failure(StartSeparationFailure.separationAlreadyStarted(route.codCarrinhoPercurso));
+        }
+        rethrow;
       }
-
-      return await _executeTransactionalOperation(params, separation);
+      final (doc, route) = await (_findSeparation(params), _findExistingCartRoute(params)).wait;
+      if (doc == null ||
+          doc.situacao != ExpeditionSituation.separando ||
+          route == null ||
+          route.codCarrinhoPercurso != routeId ||
+          (existing != null && existing.codCarrinhoPercurso != routeId) ||
+          !await current()) {
+        return failure(DataFailure(message: 'Início divergente. Confira a sessão e o percurso antes de continuar.'));
+      }
+      return success(StartSeparationSuccess.create(createdCartRoute: route, updatedSeparation: doc));
     } on AppFailure catch (e) {
       return Failure(e);
     } on DataError catch (e) {
@@ -62,13 +112,6 @@ class StartSeparationUseCase {
     } catch (e) {
       // Bug J: catch generico para `Error`s (NullCheckOperator, etc.).
       return failure(StartSeparationFailure.unknown('Erro inesperado: $e', Exception(e.toString())));
-    }
-  }
-
-  Future<void> _verifyUserSession() async {
-    final appUser = await _userSessionService.loadUserSession();
-    if (appUser?.userSystemModel == null) {
-      throw Exception('Usuário não autenticado');
     }
   }
 
@@ -115,6 +158,8 @@ class StartSeparationUseCase {
           route.codOrigem != params.codOrigem ||
           route.origem != params.origem ||
           route.codCarrinhoPercurso <= 0 ||
+          route.dataFinalizacao != null ||
+          (route.horaFinalizacao ?? "").trim().isNotEmpty ||
           route.situacao != ExpeditionCartSituation.emSeparacao) {
         throw DataFailure(message: 'Percurso divergente. Recarregue o documento.');
       }
@@ -128,68 +173,5 @@ class StartSeparationUseCase {
       );
       rethrow;
     }
-  }
-
-  Future<Result<StartSeparationSuccess>> _executeTransactionalOperation(
-    StartSeparationParams params,
-    SeparateModel separation,
-  ) async {
-    ExpeditionCartRouteModel? created;
-    try {
-      final routes = await _cartRouteRepository.insert(_createCartRoute(params));
-      if (routes.length != 1 ||
-          routes.single.codCarrinhoPercurso <= 0 ||
-          routes.single.codEmpresa != params.codEmpresa ||
-          routes.single.origem != params.origem ||
-          routes.single.codOrigem != params.codOrigem ||
-          routes.single.situacao != ExpeditionCartSituation.emSeparacao) {
-        throw DataFailure(message: 'Percurso não confirmado.');
-      }
-      created = routes.single;
-      final updated = await _separateRepository.update(separation.copyWith(situacao: ExpeditionSituation.separando));
-      if (updated.length != 1 ||
-          updated.single.codEmpresa != params.codEmpresa ||
-          updated.single.codSepararEstoque != params.codOrigem ||
-          updated.single.situacao != ExpeditionSituation.separando) {
-        throw DataFailure(message: 'Início de separação não confirmado.');
-      }
-      return success(StartSeparationSuccess.create(createdCartRoute: created, updatedSeparation: updated.single));
-    } catch (error, stack) {
-      AppLogger.warning(
-        'Reconsultando início da separação',
-        tag: 'StartSeparationUseCase',
-        error: error,
-        stackTrace: stack,
-      );
-      final (current, route) = await (_findSeparation(params), _findExistingCartRoute(params)).wait;
-      if (route != null && current != null && current.situacao == ExpeditionSituation.separando) {
-        if (created?.codCarrinhoPercurso == route.codCarrinhoPercurso) {
-          return success(StartSeparationSuccess.create(createdCartRoute: route, updatedSeparation: current));
-        }
-        return failure(StartSeparationFailure.separationAlreadyStarted(route.codCarrinhoPercurso));
-      }
-      return failure(
-        DataFailure(
-          message:
-              'Início não confirmado. Confira o percurso e a separação antes de continuar. ${AppFailure.forUser(error)}',
-        ),
-      );
-    }
-  }
-
-  ExpeditionCartRouteModel _createCartRoute(StartSeparationParams params) {
-    final now = DateTime.now();
-
-    return ExpeditionCartRouteModel(
-      codEmpresa: params.codEmpresa,
-      codCarrinhoPercurso: 0,
-      origem: params.origem,
-      codOrigem: params.codOrigem,
-      situacao: ExpeditionCartSituation.emSeparacao,
-      dataInicio: now,
-      horaInicio: AppHelper.formatTime(now),
-      dataFinalizacao: null,
-      horaFinalizacao: null,
-    );
   }
 }

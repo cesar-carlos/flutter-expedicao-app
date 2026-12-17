@@ -1,3 +1,4 @@
+import 'package:data7_expedicao/data/repositories/start_separation_repository.dart';
 import 'package:data7_expedicao/domain/services/cart_edit_guard.dart';
 import 'package:data7_expedicao/data/datasources/pending_cart_store.dart';
 import 'package:data7_expedicao/data/services/document_finalization_events.dart';
@@ -216,6 +217,7 @@ void registerSeparationModule(GetIt locator) {
 
   locator.registerLazySingleton<StartSeparationUseCase>(
     () => StartSeparationUseCase(
+      command: const StartSeparationRepository(),
       separateRepository: locator<BasicRepository<SeparateModel>>(),
       cartRouteRepository: locator<BasicRepository<ExpeditionCartRouteModel>>(),
       userSessionService: locator<IUserSessionService>(),

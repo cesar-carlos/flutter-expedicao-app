@@ -14,11 +14,29 @@ void main() {
     useCase = NextSeparationUserUseCase(NextSeparationRepositoryImpl(socket: socket));
   });
 
+  test('should never emit when operator changes while waiting for the socket', () async {
+    final result = await useCase(_createValidParams(), validateAccess: () async => false);
+    expect(result.isError(), true);
+    expect(socket.events, isEmpty);
+  });
+
+  test('should abandon a request when the socket changes during access validation', () async {
+    final result = await useCase(
+      _createValidParams(),
+      validateAccess: () async {
+        socket.id = 'other-session';
+        return true;
+      },
+    );
+    expect(result.isError(), true);
+    expect(socket.events, isEmpty);
+  });
+
   for (final status in ['NOVA', 'RETOMADA', 'VAZIA']) {
     test('should validate one atomic request when the result is $status', () async {
       socket.receipt['Resultado'] = status;
       if (status == 'VAZIA') socket.receipt['CodSepararEstoque'] = null;
-      final result = await useCase(_createValidParams());
+      final result = await useCase(_createValidParams(), validateAccess: () async => true);
       expect(result.isSuccess(), true);
       expect(result.getOrNull()?.codSepararEstoque, status == 'VAZIA' ? null : 123);
       expect(socket.events, ['session separar.usuario.setor.proxima']);
@@ -38,6 +56,21 @@ void main() {
     });
   }
 
+  test('should block the queue for missing, zero and negative stock sectors', () async {
+    for (final sector in <int?>[null, 0, -1]) {
+      final user = UserSystemModel.fromJson({..._createTestUserSystemModel().toMap(), 'CodSetorEstoque': sector});
+      final params = NextSeparationUserParams(
+        codEmpresa: 1,
+        codUsuario: 1,
+        codSetorEstoque: sector,
+        userSystemModel: user,
+      );
+      expect(params.hasValidSector, false);
+      expect((await useCase(params, validateAccess: () async => true)).isError(), true);
+    }
+    expect(socket.events, isEmpty);
+  });
+
   test('should reject invalid identities before sending', () async {
     for (final params in [
       _createInvalidParams(),
@@ -49,27 +82,27 @@ void main() {
         userSystemModel: _createTestUserSystemModel(),
       ),
     ]) {
-      expect((await useCase(params)).isError(), true);
+      expect((await useCase(params, validateAccess: () async => true)).isError(), true);
     }
     expect(socket.events, isEmpty);
   });
 
   test('should reject double tap and only resume after explicit request when response is lost', () async {
     socket.fail = true;
-    final first = useCase(_createValidParams());
-    final second = useCase(_createValidParams());
+    final first = useCase(_createValidParams(), validateAccess: () async => true);
+    final second = useCase(_createValidParams(), validateAccess: () async => true);
     expect((await second).isError(), true);
     expect((await first).isError(), true);
     expect(socket.events, hasLength(1));
     socket.fail = false;
     socket.receipt['Resultado'] = 'RETOMADA';
-    expect((await useCase(_createValidParams())).getOrNull()?.codSepararEstoque, 123);
+    expect((await useCase(_createValidParams(), validateAccess: () async => true)).getOrNull()?.codSepararEstoque, 123);
     expect(socket.events, hasLength(2));
   });
 
   testWidgets('should release the listener without retry when the server never replies', (tester) async {
     socket.count = -1;
-    final pending = useCase(_createValidParams());
+    final pending = useCase(_createValidParams(), validateAccess: () async => true);
     await tester.pump();
     await tester.pump(const Duration(seconds: 31));
     expect((await pending).isError(), true);
@@ -93,19 +126,23 @@ void main() {
     ]) {
       final original = {...socket.receipt};
       socket.receipt.addAll(change);
-      expect((await useCase(_createValidParams())).isError(), true, reason: change.toString());
+      expect(
+        (await useCase(_createValidParams(), validateAccess: () async => true)).isError(),
+        true,
+        reason: change.toString(),
+      );
       socket.receipt = original;
     }
     for (final count in [0, 2]) {
       socket.count = count;
-      expect((await useCase(_createValidParams())).isError(), true);
+      expect((await useCase(_createValidParams(), validateAccess: () async => true)).isError(), true);
     }
     expect(socket.events, hasLength(13));
   });
 }
 
 class _Socket {
-  final id = 'session';
+  String id = 'session';
   final events = <String>[];
   late Map<String, dynamic> payload;
   late void Function(dynamic) respond;

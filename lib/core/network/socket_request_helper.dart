@@ -130,6 +130,7 @@ class SocketRequestHelper {
     required Map<String, dynamic> entityJson,
     bool singleElementList = false,
     String? expectedSession,
+    Future<bool> Function()? validateAccess,
     void Function()? beforeEmit,
     required T Function(Map<String, dynamic>) fromJson,
     Duration? timeout,
@@ -144,6 +145,7 @@ class SocketRequestHelper {
         return jsonEncode(envelope);
       },
       expectedSession: expectedSession,
+      validateAccess: validateAccess,
       beforeEmit: beforeEmit,
       extractList: extractMutationList,
       fromJson: fromJson,
@@ -155,6 +157,7 @@ class SocketRequestHelper {
   static Future<List<T>> _execute<T>({
     required String baseEvent,
     String? expectedSession,
+    Future<bool> Function()? validateAccess,
     void Function()? beforeEmit,
     required String Function(String sessionId, String responseId) buildPayload,
     required List<dynamic> Function(Map<String, dynamic> response) extractList,
@@ -163,11 +166,22 @@ class SocketRequestHelper {
     dynamic socket,
   }) async {
     ensureTrafficAllowed();
+    final initialSession = validateAccess == null ? null : (socket == null ? SocketConfig.sessionId : socket.id);
     final resolved = await _resolveSocket(socket);
     final activeSocket = resolved.socket;
     final sessionId = resolved.sessionId;
     final watchDisconnect = resolved.watchDisconnect;
 
+    if (validateAccess != null) {
+      final valid = await validateAccess();
+      ensureTrafficAllowed();
+      if (!valid ||
+          (initialSession != null && initialSession != sessionId) ||
+          activeSocket.id != sessionId ||
+          (watchDisconnect && (!SocketConfig.isConnected || !identical(activeSocket, SocketConfig.instance)))) {
+        throw DataError(message: 'Sessão ou operador alterado. Consulte novamente.');
+      }
+    }
     final responseId = _uuid.v4();
     final event = '$sessionId $baseEvent';
     final completer = Completer<List<T>>();
