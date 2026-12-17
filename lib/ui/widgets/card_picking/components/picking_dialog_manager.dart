@@ -95,13 +95,21 @@ class PickingDialogManager {
     );
   }
 
-  void showSaveCartAfterSectorCompletedDialog(int userSectorCode, VoidCallback onSaveCart, VoidCallback onContinue) {
+  void showSaveCartAfterSectorCompletedDialog(
+    int userSectorCode,
+    VoidCallback onSaveCart,
+    VoidCallback onContinue, {
+    Listenable? changes,
+    bool Function()? valid,
+  }) {
     if (!context.mounted) return;
 
     unawaited(
       DialogRoutes.show<void>(
         context: context,
         barrierDismissible: false,
+        changes: changes,
+        valid: valid,
         builder: (dialogContext) => AlertDialog(
           title: Row(
             children: [
@@ -146,13 +154,17 @@ class PickingDialogManager {
           actions: [
             TextButton(
               onPressed: () {
-                if (DialogRoutes.close(dialogContext) && DialogRoutes.current(context)) onContinue();
+                if (DialogRoutes.close(dialogContext) && DialogRoutes.current(context) && (valid?.call() ?? true)) {
+                  onContinue();
+                }
               },
               child: Text('Continuar Separando'),
             ),
             ElevatedButton(
               onPressed: () {
-                if (DialogRoutes.close(dialogContext) && DialogRoutes.current(context)) onSaveCart();
+                if (DialogRoutes.close(dialogContext) && DialogRoutes.current(context) && (valid?.call() ?? true)) {
+                  onSaveCart();
+                }
               },
               style: ElevatedButton.styleFrom(backgroundColor: AppColors.success),
               child: Text(

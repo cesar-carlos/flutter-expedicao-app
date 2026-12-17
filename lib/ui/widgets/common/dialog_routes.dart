@@ -80,13 +80,37 @@ abstract final class DialogRoutes {
     required BuildContext context,
     required WidgetBuilder builder,
     bool barrierDismissible = true,
+    Listenable? changes,
+    bool Function()? valid,
   }) async {
     if (!context.mounted) return null;
     final navigator = Navigator.of(context, rootNavigator: true);
     if (_notices[navigator]?.isNotEmpty == true) {
       await ready(context);
     }
-    if (!context.mounted || !current(context)) return null;
-    return showDialog<T>(context: context, builder: builder, barrierDismissible: barrierDismissible);
+    if (!context.mounted || !navigator.mounted || !current(context)) return null;
+    if (valid == null) {
+      return showDialog<T>(context: context, builder: builder, barrierDismissible: barrierDismissible);
+    }
+    if (!valid()) return null;
+    final route = DialogRoute<T>(
+      context: context,
+      themes: InheritedTheme.capture(from: context, to: navigator.context),
+      barrierDismissible: barrierDismissible,
+      builder: builder,
+    );
+    void check() {
+      if (context.mounted && valid()) return;
+      scheduleMicrotask(() {
+        if (route.isActive) navigator.removeRoute(route);
+      });
+    }
+
+    changes?.addListener(check);
+    try {
+      return await navigator.push(route);
+    } finally {
+      changes?.removeListener(check);
+    }
   }
 }

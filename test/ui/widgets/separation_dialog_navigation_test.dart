@@ -116,6 +116,73 @@ void main() {
     await tester.pumpAndSettle();
   });
 
+  for (final confirmed in [true, false]) {
+    testWidgets('preserva a rota após erro de recarga (confirmado=$confirmed)', (tester) async {
+      _simulateConnectedSession();
+      final socket = TestSession();
+      final warnings = TestWarnings();
+      final error = ValueNotifier(false);
+      final router = await _createRouter(tester, socket, warnings, error: error);
+      String? returned;
+      unawaited(
+        router.push<String>('/picking').then((value) {
+          returned = value;
+        }),
+      );
+      await tester.pumpAndSettle();
+      final context = tester.element(find.text('Edição'));
+      final vm = _Picking(_Outcome.success);
+      final flow = PickingFlowController(
+        viewModel: vm,
+        dialogManager: _createManager(context),
+        audioService: _Audio(),
+        keyboardController: _Keyboard(),
+      );
+      unawaited(flow.finishPicking());
+      await _advanceDialogs(tester);
+      if (confirmed) {
+        await tester.tap(find.text('Confirmar Finalização'));
+        await _advanceDialogs(tester);
+      }
+      warnings.send('Aviso');
+      await _advanceDialogs(tester);
+      error.value = true;
+      vm.reloadFailed();
+      flow.dispose();
+      await _advanceDialogs(tester);
+      expect(context.mounted, isFalse);
+      expect(find.text('Confirmar Finalização'), findsNothing);
+      if (confirmed) vm.reply.complete();
+      await _advanceDialogs(tester);
+      await tester.tap(find.text('Entendi'));
+      await _advanceDialogs(tester);
+      expect(returned, confirmed ? 'save_cart' : isNull);
+      expect(find.text(confirmed ? 'Lista' : 'Erro').hitTestable(), findsOneWidget);
+    });
+  }
+
+  testWidgets('invalida conclusão de setor sob aviso sem fechar o aviso', (tester) async {
+    final context = await _showHome(tester);
+    final valid = ValueNotifier(true);
+    _createManager(context).showSaveCartAfterSectorCompletedDialog(
+      7,
+      () => fail('Não salvar'),
+      () {},
+      changes: valid,
+      valid: () => valid.value,
+    );
+    await tester.pumpAndSettle();
+    final overlay = DialogHandle();
+    unawaited(overlay.show(context, (_) => const AlertDialog(title: Text('Aviso')), notice: true));
+    await tester.pumpAndSettle();
+    valid.value = false;
+    await tester.pumpAndSettle();
+    expect(find.text('Aviso').hitTestable(), findsOneWidget);
+    overlay.close();
+    await tester.pumpAndSettle();
+    expect(find.text('Salvar Carrinho'), findsNothing);
+  });
+
   for (final result in _Outcome.values) {
     for (final (overlap, withWarning, endSession) in [
       ('without an overlay', false, false),
@@ -252,7 +319,12 @@ Future<BuildContext> _showHome(WidgetTester tester) async {
   return tester.element(find.text('Lista'));
 }
 
-Future<GoRouter> _createRouter(WidgetTester tester, TestSession socket, TestWarnings warnings) async {
+Future<GoRouter> _createRouter(
+  WidgetTester tester,
+  TestSession socket,
+  TestWarnings warnings, {
+  ValueNotifier<bool>? error,
+}) async {
   final model = ServidorEmergenciaViewModel(service: warnings, socket: socket)..initialize();
   addTearDown(() async {
     model.dispose();
@@ -268,7 +340,14 @@ Future<GoRouter> _createRouter(WidgetTester tester, TestSession socket, TestWarn
       ),
       GoRoute(
         path: '/picking',
-        builder: (_, _) => const Scaffold(body: Text('Edição')),
+        builder: (_, _) => Scaffold(
+          body: error == null
+              ? const Text('Edição')
+              : ValueListenableBuilder<bool>(
+                  valueListenable: error,
+                  builder: (_, failed, _) => failed ? const Center(child: Text('Erro')) : const Text('Edição'),
+                ),
+        ),
       ),
     ],
   );
@@ -313,7 +392,18 @@ void _simulateConnectedSession() {
 
 enum _Outcome { success, failure, timeout, exceptionBeforeConfirmation }
 
-class _Picking extends Fake implements CardPickingViewModel {
+class _Picking extends Fake with ChangeNotifier implements CardPickingViewModel {
+  @override
+  bool hasError = false;
+  @override
+  bool get isCartInSeparationStatus => !hasError;
+  @override
+  bool get isLoading => false;
+  void reloadFailed() {
+    hasError = true;
+    notifyListeners();
+  }
+
   _Picking(this.result);
   final _Outcome result;
   final reply = Completer<void>();

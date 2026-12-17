@@ -64,6 +64,15 @@ class _ShelfScanningModalV2State extends State<ShelfScanningModalV2> {
   bool _hasFocus = false;
   bool _invalidated = false;
   bool _covered = false;
+  bool _operatorVerified = false;
+  int _resumeRevision = 0;
+
+  Future<bool> _verifyOperator() async {
+    final revision = ++_resumeRevision;
+    if (!await widget.viewModel.verifyOperator() || !mounted || revision != _resumeRevision || _covered) return false;
+    _operatorVerified = true;
+    return _canRead;
+  }
 
   bool get _matchesCart {
     final vm = widget.viewModel;
@@ -89,7 +98,7 @@ class _ShelfScanningModalV2State extends State<ShelfScanningModalV2> {
     });
   }
 
-  bool get _canRead => mounted && !_invalidated && DialogRoutes.canScan(context) && _matchesCart;
+  bool get _canRead => mounted && _operatorVerified && !_invalidated && DialogRoutes.canScan(context) && _matchesCart;
 
   Timer? _inputTimer;
   Timer? _validationTimer;
@@ -97,7 +106,9 @@ class _ShelfScanningModalV2State extends State<ShelfScanningModalV2> {
   bool get _isBroadcastConfigured =>
       _scannerMode == ScannerInputMode.broadcast && _broadcastAction.isNotEmpty && _broadcastExtraKey.isNotEmpty;
 
-  bool get _isBroadcastActive => _isBroadcastConfigured && !_manualOverrideBroadcast;
+  bool _startingBroadcast = false;
+  bool get _wantsBroadcast => _isBroadcastConfigured && !_manualOverrideBroadcast;
+  bool get _isBroadcastActive => _wantsBroadcast && _coordinator.isBroadcastActive;
 
   @override
   void initState() {
@@ -111,6 +122,7 @@ class _ShelfScanningModalV2State extends State<ShelfScanningModalV2> {
     _coordinator = ScannerModeCoordinator(
       broadcastService: widget.broadcastService ?? locator<BarcodeBroadcastService>(),
       onBarcode: _onBroadcastCode,
+      onRestartFailed: () => unawaited(_startBroadcastListener()),
     );
     _configViewModel = widget.configViewModel ?? locator<ConfigViewModel>();
 
@@ -121,9 +133,9 @@ class _ShelfScanningModalV2State extends State<ShelfScanningModalV2> {
       if (mounted) {
         _loadScannerPreferences();
         unawaited(
-          Future<void>.delayed(UIConstants.shortLoadingDelay, () {
-            if (!mounted) return;
-            if (_isBroadcastActive) {
+          Future<void>.delayed(UIConstants.shortLoadingDelay, () async {
+            if (!mounted || _covered || !await _verifyOperator()) return;
+            if (_wantsBroadcast) {
               unawaited(_startBroadcastListener());
               _hideKeyboard();
               _focusNode.unfocus();
@@ -162,13 +174,23 @@ class _ShelfScanningModalV2State extends State<ShelfScanningModalV2> {
     super.didChangeDependencies();
     if (ModalRoute.isCurrentOf(context) != true) {
       _covered = true;
+      _operatorVerified = false;
+      _resumeRevision++;
       _inputTimer?.cancel();
       _validationTimer?.cancel();
     } else if (_covered) {
       _covered = false;
       WidgetsBinding.instance.addPostFrameCallback((_) async {
-        if (!mounted || !await DialogRoutes.ready(context) || !_canRead || _isBroadcastActive) return;
-        if (_isManualMode) {
+        if (!mounted ||
+            !await DialogRoutes.ready(context) ||
+            !mounted ||
+            !await _verifyOperator() ||
+            _isBroadcastActive) {
+          return;
+        }
+        if (_wantsBroadcast) {
+          await _startBroadcastListener();
+        } else if (_isManualMode) {
           _enableKeyboardMode();
         } else {
           _scanController.clear();
@@ -236,21 +258,43 @@ class _ShelfScanningModalV2State extends State<ShelfScanningModalV2> {
       ScannerModePreferences(mode: _scannerMode, action: _broadcastAction, extraKey: _broadcastExtraKey);
 
   void _onBroadcastCode(String code) {
-    if (!_canRead) return;
+    if (!_canRead || !_isBroadcastActive) return;
     final trimmed = _shelfScanningService.cleanScannedAddress(code);
     if (trimmed.isEmpty) return;
     _handleCompleteBarcode(trimmed);
   }
 
   Future<void> _startBroadcastListener() async {
-    if (!_isBroadcastConfigured) return;
-    if (_manualOverrideBroadcast) return;
-    AppLogger.debug(
-      'Starting broadcast listener: action=$_broadcastAction extra=$_broadcastExtraKey',
-      tag: 'ShelfScanningModalV2',
-    );
-    await _coordinator.setManualOverride(false);
-    await _coordinator.start(_scannerPreferences);
+    if (_startingBroadcast || !_wantsBroadcast || !_canRead || _isBroadcastActive) return;
+    _startingBroadcast = true;
+    try {
+      await _coordinator.setManualOverride(false);
+      for (var attempt = 0; attempt < 2 && !_isBroadcastActive; attempt++) {
+        if (attempt > 0) await Future<void>.delayed(UIConstants.scannerReactivationDelay);
+        if (!_canRead || !_wantsBroadcast) return;
+        await _coordinator.start(_scannerPreferences);
+      }
+      if (!mounted || !_wantsBroadcast) return;
+      if (_isBroadcastActive) {
+        _focusNode.unfocus();
+        setState(() {});
+      } else if (_canRead) {
+        setState(() {
+          _manualOverrideBroadcast = true;
+          _isManualMode = true;
+        });
+        await _stopBroadcastListener();
+        if (!mounted || !_canRead || !_isManualMode) return;
+        _enableKeyboardMode();
+        ScaffoldMessenger.of(context).showSnackBar(
+          const SnackBar(
+            content: Text('Scanner indisponível. Digite o endereço ou toque no teclado para tentar novamente.'),
+          ),
+        );
+      }
+    } finally {
+      _startingBroadcast = false;
+    }
   }
 
   Future<void> _stopBroadcastListener() async {
@@ -268,7 +312,7 @@ class _ShelfScanningModalV2State extends State<ShelfScanningModalV2> {
   }
 
   void _onScannerInput() {
-    if (_isBroadcastActive || !_canRead) return;
+    if (_wantsBroadcast || !_canRead) return;
     if (_isManualMode || _scanController.text.isEmpty) return;
 
     _processScannerInput();
@@ -413,7 +457,7 @@ class _ShelfScanningModalV2State extends State<ShelfScanningModalV2> {
     AppLogger.debug('Enabling scanner mode', tag: 'ShelfScanningModalV2');
     _hideKeyboard();
 
-    if (!_isBroadcastActive) {
+    if (!_wantsBroadcast) {
       unawaited(
         Future<void>.delayed(UIConstants.shortDelay, () {
           if (_canRead) {

@@ -74,48 +74,47 @@ class PickingFlowController {
         });
   }
 
+  int? _completedSector() {
+    final sector = PickingUtils.assignedSector(viewModel.userModel?.codSetorEstoque);
+    if (sector == null || !viewModel.isCartInSeparationStatus || viewModel.isLoading || viewModel.hasError) return null;
+    final items = viewModel.items.where((item) => PickingUtils.allowsSector(sector, item.codSetorEstoque));
+    return items.isNotEmpty && items.every((item) => viewModel.isItemCompleted(item.item)) ? sector : null;
+  }
+
   Future<void> checkAndShowSaveCartModal() async {
-    final userSectorCode = PickingUtils.assignedSector(viewModel.userModel?.codSetorEstoque);
-    if (userSectorCode == null) {
+    final sector = _completedSector();
+    if (sector == null) {
       _hasShownSaveCartAfterSectorCompletion = false;
       return;
     }
-
-    final sectorItems = viewModel.items
-        .where((item) => PickingUtils.allowsSector(userSectorCode, item.codSetorEstoque))
-        .toList();
-
-    if (sectorItems.isEmpty) {
-      _hasShownSaveCartAfterSectorCompletion = false;
-      return;
-    }
-
-    final allSectorItemsCompleted = sectorItems.every((item) => viewModel.isItemCompleted(item.item));
-
-    if (!allSectorItemsCompleted) {
-      _hasShownSaveCartAfterSectorCompletion = false;
-      return;
-    }
-
-    if (_hasShownSaveCartAfterSectorCompletion) {
-      return;
-    }
-
+    if (_hasShownSaveCartAfterSectorCompletion || _disposed || _isFinishing) return;
     _hasShownSaveCartAfterSectorCompletion = true;
-    await audioService.playAlertComplete();
-    if (_disposed || _isFinishing) return;
+    final operator = viewModel.userModel?.codUsuario;
+    bool valid() {
+      final current =
+          !_disposed && !_isFinishing && viewModel.userModel?.codUsuario == operator && _completedSector() == sector;
+      if (!current) _hasShownSaveCartAfterSectorCompletion = false;
+      return current;
+    }
 
+    await audioService.playAlertComplete();
+    if (!valid()) return;
     dialogManager.showSaveCartAfterSectorCompletedDialog(
-      userSectorCode,
+      sector,
       onFinishPicking ?? finishPicking,
       keyboardController.forceFocusAndCloseKeyboard,
+      changes: viewModel,
+      valid: valid,
     );
   }
 
   Future<void> finishPicking() async {
     if (_isFinishing || _disposed) return;
 
-    final navigator = dialogManager.context;
+    final source = dialogManager.context;
+    if (!source.mounted) return;
+    // A recarga pode substituir o corpo enquanto o servidor confirma a gravação.
+    final navigator = Scaffold.maybeOf(source)?.context ?? source;
     if (!DialogRoutes.current(navigator)) return;
 
     AppLogger.info('Iniciando finalização do picking', tag: 'PickingFlowController');
@@ -157,7 +156,7 @@ class PickingFlowController {
         },
       );
       _loading.close();
-      if (_disposed || !navigator.mounted) return;
+      if (!navigator.mounted) return;
       Future<void>? feedback;
       result.fold(
         (_) {
@@ -188,13 +187,13 @@ class PickingFlowController {
       }
       // O host apresenta avisos e encerramento da sessão ao final do quadro.
       await WidgetsBinding.instance.endOfFrame;
-      if (_disposed || !navigator.mounted) return;
-      if (await DialogRoutes.ready(navigator) && navigator.mounted && !_disposed && DialogRoutes.current(navigator)) {
+      if (!navigator.mounted) return;
+      if (await DialogRoutes.ready(navigator) && navigator.mounted && DialogRoutes.current(navigator)) {
         GoRouter.of(navigator).pop('save_cart');
       }
     } on TimeoutException catch (e) {
       AppLogger.error('TimeoutException ao salvar carrinho', tag: 'PickingFlowController', error: e);
-      if (!_disposed && navigator.mounted) await _handleTimeoutError(navigator);
+      if (navigator.mounted) await _handleTimeoutError(navigator);
     } catch (e, stackTrace) {
       AppLogger.error(
         'Erro inesperado ao salvar carrinho',
@@ -203,14 +202,14 @@ class PickingFlowController {
         stackTrace: stackTrace,
       );
       _loading.close();
-      if (!_disposed && navigator.mounted && !savedSuccessfully) {
+      if (navigator.mounted && !savedSuccessfully) {
         await _showErrorDialog(navigator, AppFailure.forUser(e, fallback: 'Erro ao salvar carrinho. Tente novamente.'));
       }
     } finally {
       _loading.close();
       if (!savedSuccessfully) {
         _isFinishing = false;
-        if (!_disposed && navigator.mounted) viewModel.startCartEventMonitoring();
+        if (navigator.mounted) viewModel.startCartEventMonitoring();
       }
     }
   }
@@ -306,6 +305,8 @@ class PickingFlowController {
     final result =
         await DialogRoutes.show<bool>(
           context: context,
+          changes: viewModel,
+          valid: () => !_disposed && !viewModel.hasError && !viewModel.isLoading && viewModel.isCartInSeparationStatus,
           builder: (dialogContext) => AlertDialog(
             title: Row(
               children: [

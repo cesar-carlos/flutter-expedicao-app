@@ -157,6 +157,14 @@ void main() {
         await tester.pumpAndSettle();
         expect(find.byType(ShelfScanningModalV2), findsOneWidget);
         await tester.pump(const Duration(seconds: 1));
+      } else {
+        warnings.send('Troca de operador');
+        await tester.pumpAndSettle();
+        viewModel.sameOperator = false;
+        await tester.tap(find.text('Entendi'));
+        await tester.pumpAndSettle();
+        await tester.pump(const Duration(seconds: 1));
+        expect(field().enabled, isFalse);
       }
       await tester.pumpWidget(const SizedBox.shrink());
     });
@@ -245,6 +253,72 @@ void main() {
     await tester.pump(const Duration(seconds: 1));
   });
 
+  testWidgets('descarta prateleira ao mudar operador entre avisos consecutivos', (tester) async {
+    _setupLocator(
+      config: const ApiConfig(
+        apiUrl: 'localhost',
+        apiPort: 3001,
+        scannerInputMode: ScannerInputMode.broadcast,
+        broadcastAction: 'scan',
+        broadcastExtraKey: 'data',
+      ),
+      broadcastService: broadcastService,
+      audioService: audioService,
+    );
+    await _pumpDialog(tester, viewModel);
+    await tester.pump(const Duration(milliseconds: 400));
+    expect(broadcastService.active, isTrue);
+    final context = tester.element(find.byType(TextField));
+    final first = DialogHandle();
+    final second = DialogHandle();
+    unawaited(first.show(context, (_) => const AlertDialog(title: Text('Primeiro')), notice: true));
+    await tester.pumpAndSettle();
+    viewModel.sameOperator = false;
+    first.close();
+    unawaited(second.show(context, (_) => const AlertDialog(title: Text('Segundo')), notice: true));
+    await tester.pumpAndSettle();
+    expect(find.text('Segundo').hitTestable(), findsOneWidget);
+    second.close();
+    await tester.pumpAndSettle();
+    broadcastService.emit('01-A-2');
+    await tester.pump(const Duration(seconds: 1));
+    expect(viewModel.lastScannedAddress, isNull);
+    expect(find.byType(ShelfScanningModalV2), findsNothing);
+  });
+
+  for (final failures in [1, 2]) {
+    testWidgets('recupera a prateleira após $failures falhas de broadcast', (tester) async {
+      _setupLocator(
+        config: const ApiConfig(
+          apiUrl: 'localhost',
+          apiPort: 3001,
+          scannerInputMode: ScannerInputMode.broadcast,
+          broadcastAction: 'scan',
+          broadcastExtraKey: 'data',
+        ),
+        broadcastService: broadcastService,
+        audioService: audioService,
+      );
+      broadcastService.failures = failures;
+      await _pumpDialog(tester, viewModel);
+      for (var i = 0; i < 6; i++) {
+        await tester.pump(const Duration(milliseconds: 300));
+      }
+      expect(broadcastService.starts, 2);
+      if (failures == 2) {
+        expect(tester.widget<TextField>(find.byType(TextField)).readOnly, isFalse);
+        expect(find.textContaining('Scanner indisponível'), findsOneWidget);
+        await tester.tap(find.byIcon(Icons.keyboard));
+        await tester.pumpAndSettle();
+      }
+      expect(broadcastService.active, isTrue);
+      broadcastService.emit('01-A-2');
+      await tester.pump(const Duration(milliseconds: 500));
+      expect(viewModel.lastScannedAddress, '01-A-2');
+      await tester.pumpAndSettle();
+    });
+  }
+
   testWidgets('preserva hifen no scan por broadcast', (tester) async {
     _setupLocator(
       config: const ApiConfig(
@@ -322,6 +396,13 @@ Future<void> _pumpDialog(WidgetTester tester, CardPickingViewModel viewModel) as
 class _FakeCardPickingViewModel extends Fake with ChangeNotifier implements CardPickingViewModel {
   @override
   bool isCartInSeparationStatus = true;
+  bool sameOperator = true;
+  @override
+  Future<bool> verifyOperator() async {
+    if (!sameOperator) invalidate(true);
+    return sameOperator;
+  }
+
   void verify() {
     isCartInSeparationStatus = true;
     notifyListeners();
@@ -333,6 +414,8 @@ class _FakeCardPickingViewModel extends Fake with ChangeNotifier implements Card
   bool get isShortageScreenOpen => false;
   @override
   bool get isLoading => false;
+  @override
+  bool get isSavingCart => false;
   @override
   List<SeparateItemConsultationModel> get items => [nextItem!];
   @override

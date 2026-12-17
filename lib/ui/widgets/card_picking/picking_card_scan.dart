@@ -183,7 +183,7 @@ class _PickingCardScanState extends State<PickingCardScan> with AutomaticKeepAli
   }
 
   bool _shouldActivateScanner() {
-    if (_isSavingCart || widget.viewModel.isLoading) return false;
+    if (_isSavingCart || widget.viewModel.isSavingCart || widget.viewModel.isLoading) return false;
     if (widget.viewModel.isShortageScreenOpen) return false;
     return shouldActivatePickingScanner(
       isCartInSeparation: _isCartInSeparationStatus(),
@@ -238,6 +238,7 @@ class _PickingCardScanState extends State<PickingCardScan> with AutomaticKeepAli
     var failed = false;
     try {
       if (!await DialogRoutes.ready(context) || !_canResume) return;
+      if (!await widget.viewModel.verifyOperator() || !_canResume) return;
       await _scannerActivationController.reactivate(
         scanState: _scanState,
         keyboardController: _keyboardController,

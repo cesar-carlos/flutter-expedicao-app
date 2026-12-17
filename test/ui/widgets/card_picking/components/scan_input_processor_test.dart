@@ -141,7 +141,13 @@ class _FakeUserSessionService implements IUserSessionService {
   Future<bool> isUserLoggedIn() async => true;
 
   @override
-  Future<AppUser?> loadUserSession() async => null;
+  Future<AppUser?> loadUserSession() async => AppUser(
+    codLoginApp: 1,
+    ativo: Situation.ativo,
+    nome: 'Usuario',
+    codUsuario: 10,
+    userSystemModel: _buildUserModel(),
+  );
 
   @override
   Future<void> saveUserSession(AppUser appUser) async {}

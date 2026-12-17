@@ -202,6 +202,22 @@ void main() {
   });
 
   group('stream recovery', () {
+    test('notifica indisponibilidade quando a nova assinatura falha', () async {
+      final failure = Completer<void>();
+      final scanner = ScannerModeCoordinator(
+        broadcastService: fakeService,
+        onBarcode: received.add,
+        listenerRestartDelay: Duration.zero,
+        onRestartFailed: () => failure.complete(),
+      );
+      addTearDown(scanner.dispose);
+      await scanner.start(const ScannerModePreferences(mode: ScannerInputMode.broadcast, action: 'a', extraKey: 'd'));
+      fakeService.fail = true;
+      await fakeService.closeCurrentStream();
+      await failure.future.timeout(const Duration(seconds: 2));
+      expect(scanner.isBroadcastActive, isFalse);
+      expect(fakeService.listenCalls, 2);
+    });
     test('reinicia o listener quando o stream broadcast eh encerrado', () async {
       await coordinator.start(
         const ScannerModePreferences(mode: ScannerInputMode.broadcast, action: 'a', extraKey: 'd'),
@@ -222,6 +238,7 @@ void main() {
 }
 
 class _FakeBroadcastService implements BarcodeBroadcastService {
+  bool fail = false;
   int listenCalls = 0;
   int cancelCalls = 0;
   String? lastAction;
@@ -232,6 +249,7 @@ class _FakeBroadcastService implements BarcodeBroadcastService {
   @override
   Stream<String> listen({required String action, required String extraKey}) {
     listenCalls++;
+    if (fail) throw StateError('falha');
     lastAction = action;
     lastExtraKey = extraKey;
     _controller = StreamController<String>.broadcast(onCancel: () => cancelCalls++);

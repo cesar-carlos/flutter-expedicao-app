@@ -9,6 +9,7 @@ import 'package:data7_expedicao/core/theme/app_fonts.dart';
 import 'package:data7_expedicao/core/utils/app_logger.dart';
 import 'package:data7_expedicao/domain/models/expedition_cart_route_internship_consultation_model.dart';
 import 'package:data7_expedicao/domain/models/user_system_models.dart';
+import 'package:data7_expedicao/presentation/viewmodels/auth_viewmodel.dart';
 import 'package:data7_expedicao/presentation/viewmodels/card_picking_viewmodel.dart';
 import 'package:data7_expedicao/ui/widgets/card_picking/cart_status_warning.dart';
 import 'package:data7_expedicao/ui/widgets/card_picking/picking_actions_bottom_bar.dart';
@@ -52,6 +53,15 @@ class _CardPickingScreenState extends State<CardPickingScreen> with WidgetsBindi
   /// o tree estar pronto) e usamos a referencia direta no dispose,
   /// garantindo que stopCartEventMonitoring sempre execute.
   CardPickingViewModel? _vmRef;
+  AuthViewModel? _auth;
+
+  void _checkOperator() {
+    final auth = _auth;
+    if (auth == null) return;
+    if (!auth.isAuthenticated || auth.currentUser?.codUsuario != widget.userModel?.codUsuario) {
+      _vmRef?.invalidateOperator();
+    }
+  }
 
   @override
   void initState() {
@@ -61,6 +71,7 @@ class _CardPickingScreenState extends State<CardPickingScreen> with WidgetsBindi
     WidgetsBinding.instance.addPostFrameCallback((_) {
       if (!mounted) return;
       final viewModel = context.read<CardPickingViewModel>();
+      _checkOperator();
       unawaited(viewModel.initializeCart(widget.cart, userModel: widget.userModel));
     });
   }
@@ -69,6 +80,9 @@ class _CardPickingScreenState extends State<CardPickingScreen> with WidgetsBindi
   void didChangeDependencies() {
     super.didChangeDependencies();
     _vmRef = context.read<CardPickingViewModel>();
+    _auth?.removeListener(_checkOperator);
+    _auth = context.read<AuthViewModel?>();
+    _auth?.addListener(_checkOperator);
   }
 
   @override
@@ -98,6 +112,7 @@ class _CardPickingScreenState extends State<CardPickingScreen> with WidgetsBindi
 
   @override
   void dispose() {
+    _auth?.removeListener(_checkOperator);
     WidgetsBinding.instance.removeObserver(this);
     try {
       _vmRef?.stopCartEventMonitoring();
@@ -110,61 +125,64 @@ class _CardPickingScreenState extends State<CardPickingScreen> with WidgetsBindi
 
   @override
   Widget build(BuildContext context) {
+    final operatorChanged = context.select<CardPickingViewModel, bool>((vm) => vm.operatorChanged);
     return Scaffold(
       resizeToAvoidBottomInset: true,
       appBar: CustomAppBar(
         title: CartTitleWithConnectionStatus(cartName: widget.cart.nomeCarrinho),
         showSocketStatus: false,
         leading: IconButton(onPressed: () => context.pop(), icon: const Icon(Icons.arrow_back), tooltip: 'Voltar'),
-        actions: [
-          Consumer<CardPickingViewModel>(
-            builder: (context, viewModel, child) {
-              return IconButton(
-                onPressed: viewModel.isLoading
-                    ? null
-                    : () {
-                        unawaited(
-                          viewModel.refresh().catchError((Object e, StackTrace s) {
-                            AppLogger.warning(
-                              'Falha ao atualizar picking',
-                              tag: 'CardPickingScreen',
-                              error: e,
-                              stackTrace: s,
-                            );
-                          }),
-                        );
-                      },
-                icon: viewModel.isLoading ? child! : const Icon(Icons.refresh),
-                tooltip: 'Atualizar dados',
-              );
-            },
-            child: SizedBox(
-              width: 20,
-              height: 20,
-              child: CircularProgressIndicator(
-                strokeWidth: 2,
-                valueColor: AlwaysStoppedAnimation<Color>(Theme.of(context).colorScheme.onPrimary),
-              ),
-            ),
-          ),
+        actions: operatorChanged
+            ? null
+            : [
+                Consumer<CardPickingViewModel>(
+                  builder: (context, viewModel, child) {
+                    return IconButton(
+                      onPressed: viewModel.isLoading
+                          ? null
+                          : () {
+                              unawaited(
+                                viewModel.refresh().catchError((Object e, StackTrace s) {
+                                  AppLogger.warning(
+                                    'Falha ao atualizar picking',
+                                    tag: 'CardPickingScreen',
+                                    error: e,
+                                    stackTrace: s,
+                                  );
+                                }),
+                              );
+                            },
+                      icon: viewModel.isLoading ? child! : const Icon(Icons.refresh),
+                      tooltip: 'Atualizar dados',
+                    );
+                  },
+                  child: SizedBox(
+                    width: 20,
+                    height: 20,
+                    child: CircularProgressIndicator(
+                      strokeWidth: 2,
+                      valueColor: AlwaysStoppedAnimation<Color>(Theme.of(context).colorScheme.onPrimary),
+                    ),
+                  ),
+                ),
 
-          Consumer<CardPickingViewModel>(
-            builder: (context, viewModel, _) {
-              final action = StockShortageAction(item: viewModel.nextItem, viewModel: viewModel);
-              return PickingOptionsMenu(
-                shortageLabel: action.label,
-                shortageEnabled: action.enabled,
-                onSelected: (value) {
-                  if (value == 'stock_shortage') {
-                    unawaited(action.open(context));
-                  } else {
-                    _onMenuItemSelected(context, value);
-                  }
-                },
-              );
-            },
-          ),
-        ],
+                Consumer<CardPickingViewModel>(
+                  builder: (context, viewModel, _) {
+                    final action = StockShortageAction(item: viewModel.nextItem, viewModel: viewModel);
+                    return PickingOptionsMenu(
+                      shortageLabel: action.label,
+                      shortageEnabled: action.enabled,
+                      onSelected: (value) {
+                        if (value == 'stock_shortage') {
+                          unawaited(action.open(context));
+                        } else {
+                          _onMenuItemSelected(context, value);
+                        }
+                      },
+                    );
+                  },
+                ),
+              ],
       ),
       body: Column(
         children: [
@@ -186,19 +204,20 @@ class _CardPickingScreenState extends State<CardPickingScreen> with WidgetsBindi
           ),
         ],
       ),
-      bottomNavigationBar:
-          Selector<CardPickingViewModel, ({double progress, int completed, int total, bool isComplete})>(
-            selector: (_, vm) => (
-              progress: vm.progress,
-              completed: vm.completedItems,
-              total: vm.totalItems,
-              isComplete: vm.isPickingComplete,
+      bottomNavigationBar: operatorChanged
+          ? null
+          : Selector<CardPickingViewModel, ({double progress, int completed, int total, bool isComplete})>(
+              selector: (_, vm) => (
+                progress: vm.progress,
+                completed: vm.completedItems,
+                total: vm.totalItems,
+                isComplete: vm.isPickingComplete,
+              ),
+              builder: (context, data, _) {
+                final viewModel = context.read<CardPickingViewModel>();
+                return PickingActionsBottomBar(viewModel: viewModel, cart: widget.cart);
+              },
             ),
-            builder: (context, data, _) {
-              final viewModel = context.read<CardPickingViewModel>();
-              return PickingActionsBottomBar(viewModel: viewModel, cart: widget.cart);
-            },
-          ),
     );
   }
 
@@ -223,21 +242,24 @@ class _CardPickingScreenState extends State<CardPickingScreen> with WidgetsBindi
                 textAlign: TextAlign.center,
               ),
               const SizedBox(height: 24),
-              ElevatedButton(
-                onPressed: () {
-                  unawaited(
-                    viewModel.retry().catchError((Object e, StackTrace s) {
-                      AppLogger.warning(
-                        'Falha ao repetir carregamento do picking',
-                        tag: 'CardPickingScreen',
-                        error: e,
-                        stackTrace: s,
-                      );
-                    }),
-                  );
-                },
-                child: const Text('Tentar Novamente'),
-              ),
+              if (viewModel.operatorChanged)
+                ElevatedButton(onPressed: () => context.pop(), child: const Text('Voltar à lista'))
+              else
+                ElevatedButton(
+                  onPressed: () {
+                    unawaited(
+                      viewModel.retry().catchError((Object e, StackTrace s) {
+                        AppLogger.warning(
+                          'Falha ao repetir carregamento do picking',
+                          tag: 'CardPickingScreen',
+                          error: e,
+                          stackTrace: s,
+                        );
+                      }),
+                    );
+                  },
+                  child: const Text('Tentar Novamente'),
+                ),
             ],
           ),
         ),

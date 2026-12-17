@@ -397,9 +397,9 @@ void main() {
     );
   }
 
-  UserSystemModel buildUserModel({int? codSetorEstoque = 1}) {
+  UserSystemModel buildUserModel({int? codSetorEstoque = 1, int codUsuario = 10}) {
     return UserSystemModel(
-      codUsuario: 10,
+      codUsuario: codUsuario,
       nomeUsuario: 'Usuario',
       ativo: Situation.ativo,
       codEmpresa: 1,
@@ -434,7 +434,14 @@ void main() {
       );
       sectorStockRepository = FakeBasicRepository<ExpeditionSectorStockModel>();
       filtersStorage = FakeFiltersStorageService();
-      userSessionService = FakeUserSessionService();
+      userSessionService = FakeUserSessionService()
+        ..session = AppUser(
+          codLoginApp: 1,
+          ativo: Situation.ativo,
+          nome: 'Usuario',
+          codUsuario: 10,
+          userSystemModel: buildUserModel(),
+        );
       eventRepository = FakeSeparateCartInternshipEventRepository();
 
       socket = _Socket();
@@ -458,6 +465,32 @@ void main() {
       viewModel.dispose();
       socket.dispose();
       eventRepository.dispose();
+    });
+
+    test('bloqueia releitura, bipagem e salvamento se o operador mudar durante a consulta', () async {
+      repository.onSelect = (_) async => [buildPendingItem()];
+      await viewModel.initializeCart(buildCart(), userModel: buildUserModel());
+      expect(viewModel.isCartInSeparationStatus, isTrue);
+      repository.onSelect = (_) async {
+        userSessionService.session = AppUser(
+          codLoginApp: 2,
+          ativo: Situation.ativo,
+          nome: 'Outro',
+          codUsuario: 11,
+          userSystemModel: buildUserModel(codUsuario: 11),
+        );
+        return [buildPendingItem()];
+      };
+      await viewModel.resyncVisibleDataSilently();
+      expect(viewModel.operatorChanged, isTrue);
+      expect(viewModel.isCartInSeparationStatus, isFalse);
+      expect((await viewModel.addScannedItem(itemId: '1', quantity: 1)).isSuccess, isFalse);
+      expect(
+        (await viewModel.saveCart(confirm: (_, _) async => fail('Não deve confirmar'))).exceptionOrNull(),
+        isNotNull,
+      );
+      await viewModel.retry();
+      expect(viewModel.hasError, isTrue);
     });
 
     test('F6 perdido durante queda requer releitura antes de editar e bloqueia nova queda', () async {

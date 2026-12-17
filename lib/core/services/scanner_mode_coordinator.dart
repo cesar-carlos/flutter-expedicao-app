@@ -49,6 +49,7 @@ class ScannerModeCoordinator {
   final BarcodeBroadcastService _broadcastService;
   final void Function(String code) _onBarcode;
   final Duration _listenerRestartDelay;
+  final void Function()? onRestartFailed;
 
   ScannerModePreferences _prefs = ScannerModePreferences.empty;
   StreamSubscription<String>? _subscription;
@@ -59,6 +60,7 @@ class ScannerModeCoordinator {
   ScannerModeCoordinator({
     required BarcodeBroadcastService broadcastService,
     required void Function(String code) onBarcode,
+    this.onRestartFailed,
     Duration listenerRestartDelay = const Duration(milliseconds: 300),
   }) : _broadcastService = broadcastService,
        _onBarcode = onBarcode,
@@ -172,6 +174,7 @@ class ScannerModeCoordinator {
       if (_disposed) return;
       if (!(_prefs.isBroadcastConfigured && !_manualOverride)) return;
       await _startListener();
+      if (!_disposed && !_manualOverride && !isBroadcastActive) onRestartFailed?.call();
     });
   }
 }

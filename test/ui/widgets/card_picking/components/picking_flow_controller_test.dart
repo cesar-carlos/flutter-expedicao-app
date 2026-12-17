@@ -1,3 +1,4 @@
+import 'package:flutter/foundation.dart' show Listenable;
 import 'package:flutter_test/flutter_test.dart';
 
 import 'package:data7_expedicao/core/services/audio_service.dart';
@@ -26,8 +27,10 @@ class _RecordingDialogManager extends Fake implements PickingDialogManager {
   void showSaveCartAfterSectorCompletedDialog(
     int userSectorCode,
     void Function() onSaveCart,
-    void Function() onContinue,
-  ) {
+    void Function() onContinue, {
+    Listenable? changes,
+    bool Function()? valid,
+  }) {
     saveCartDialogCount += 1;
   }
 }
@@ -46,6 +49,12 @@ class _FakeCardPickingViewModel extends Fake implements CardPickingViewModel {
 
   @override
   UserSystemModel? get userModel => user;
+  @override
+  bool get isCartInSeparationStatus => true;
+  @override
+  bool get isLoading => false;
+  @override
+  bool get hasError => false;
 
   @override
   List<SeparateItemConsultationModel> get items => currentItems;
@@ -55,6 +64,27 @@ class _FakeCardPickingViewModel extends Fake implements CardPickingViewModel {
 }
 
 void main() {
+  test('reavalia o saldo depois do áudio e permite nova conclusão', () async {
+    final completed = {'1'};
+    final dialog = _RecordingDialogManager();
+    final controller = PickingFlowController(
+      viewModel: _FakeCardPickingViewModel(
+        user: _buildUserModel(),
+        currentItems: [_buildItem(item: '1', codSetorEstoque: 1)],
+        completedItemIds: completed,
+      ),
+      dialogManager: dialog,
+      audioService: _RecordingAudioService(),
+      keyboardController: _NoOpKeyboardToggleController(),
+    );
+    final waiting = controller.checkAndShowSaveCartModal();
+    completed.clear();
+    await waiting;
+    expect(dialog.saveCartDialogCount, 0);
+    completed.add('1');
+    await controller.checkAndShowSaveCartModal();
+    expect(dialog.saveCartDialogCount, 1);
+  });
   for (final user in [0, 1]) {
     test('should consider unassigned products before prompting operator sector $user to save', () async {
       final dialog = _RecordingDialogManager();

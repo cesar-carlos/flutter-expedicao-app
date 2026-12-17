@@ -146,7 +146,40 @@ class CardPickingViewModel extends ChangeNotifier {
   double get progress => totalItems == 0 ? 0 : completedItems / totalItems;
   bool get isPickingComplete => totalItems > 0 && completedItems == totalItems;
 
+  bool _operatorChanged = false;
+  bool get operatorChanged => _operatorChanged;
+
+  void invalidateOperator() {
+    if (_disposed || _operatorChanged) return;
+    _operatorChanged = true;
+    _stageRevision++;
+    _stageVerified = false;
+    _shelfScanningService.resetScannedAddress();
+    _setError('Operador alterado. Volte à lista e reabra o carrinho.');
+  }
+
+  bool _matchesOperator(UserSystemModel? user) {
+    if (_disposed || _operatorChanged) return false;
+    if (user == null || user.codUsuario != _userModel?.codUsuario) {
+      invalidateOperator();
+      return false;
+    }
+    return true;
+  }
+
+  Future<bool> verifyOperator() async {
+    if (_disposed || _operatorChanged) return false;
+    try {
+      return _matchesOperator((await _userSessionService.loadUserSession())?.userSystemModel);
+    } catch (error, stack) {
+      AppLogger.warning('Falha ao verificar operador', tag: 'CardPickingViewModel', error: error, stackTrace: stack);
+      invalidateOperator();
+      return false;
+    }
+  }
+
   bool get isCartInSeparationStatus {
+    if (_operatorChanged) return false;
     if (editGuard != null && !_stageVerified) return false;
     return _hasSeparationStatus;
   }
@@ -182,7 +215,9 @@ class CardPickingViewModel extends ChangeNotifier {
   bool _stageVerified = false;
   int _stageRevision = 0;
   bool get _blocked =>
-      _requiresCartReload || (editGuard != null && (!_stageVerified || _cart?.situacao.code != 'SEPARANDO'));
+      _operatorChanged ||
+      _requiresCartReload ||
+      (editGuard != null && (!_stageVerified || _cart?.situacao.code != 'SEPARANDO'));
   bool _requiresCartReload = false;
 
   Future<void> _refreshStage() async {
@@ -266,6 +301,7 @@ class CardPickingViewModel extends ChangeNotifier {
       if (_isShortageScreenOpen || await _hasShortagePending()) {
         return Failure(BusinessFailure(message: 'Resolva a operação de falta pendente antes de salvar o carrinho.'));
       }
+      if (!await verifyOperator() || _blocked) return Failure(AuthFailure.unauthenticated());
       final validationResult = _cartValidationService.validateCartAccess(
         currentUserCode: _userModel!.codUsuario,
         cart: _cart!,
@@ -297,7 +333,7 @@ class CardPickingViewModel extends ChangeNotifier {
         saveParams,
         confirm: (physical, shortages) async {
           if (_disposed || !await confirm(physical, shortages)) return false;
-          return !_disposed && !_blocked && !hasPendingOperations && !_isShortageScreenOpen;
+          return await verifyOperator() && !_blocked && !hasPendingOperations && !_isShortageScreenOpen;
         },
       );
       final failure = result.exceptionOrNull();
@@ -473,7 +509,7 @@ class CardPickingViewModel extends ChangeNotifier {
   }
 
   Future<void> initializeCart(ExpeditionCartRouteInternshipConsultationModel cart, {UserSystemModel? userModel}) async {
-    if (_disposed) return;
+    if (_disposed || _operatorChanged) return;
 
     try {
       _isLoading = true;
@@ -499,7 +535,7 @@ class CardPickingViewModel extends ChangeNotifier {
       await _refreshStage();
       if (_disposed || revision != _stageRevision) return;
       await _loadCartItems();
-      if (_disposed || revision != _stageRevision) return;
+      if (!await verifyOperator() || revision != _stageRevision) return;
       _stageVerified = true;
     } catch (e, stackTrace) {
       AppLogger.error(
@@ -593,7 +629,7 @@ class CardPickingViewModel extends ChangeNotifier {
       }
 
       final userSystem = appUser.userSystemModel;
-      if (_blocked || _isSavingCart || _disposed) {
+      if (!_matchesOperator(userSystem) || _blocked || _isSavingCart || _disposed) {
         return AddItemSeparationResult.error('Operação interrompida. Confira a situação do carrinho.');
       }
       final sessionId = socketValidation.sessionId!;
@@ -693,7 +729,7 @@ class CardPickingViewModel extends ChangeNotifier {
       }
 
       final userSystem = appUser.userSystemModel;
-      if (_blocked || _isSavingCart || _disposed) {
+      if (!_matchesOperator(userSystem) || _blocked || _isSavingCart || _disposed) {
         return AddItemSeparationResult.error('Operação interrompida. Confira a situação do carrinho.');
       }
       final sessionId = socketValidation.sessionId!;
@@ -847,7 +883,7 @@ class CardPickingViewModel extends ChangeNotifier {
   }
 
   Future<void> retry() async {
-    if (_disposed || _cart == null) return;
+    if (_disposed || _operatorChanged || _cart == null) return;
 
     _hasError = false;
     _errorMessage = null;
@@ -855,7 +891,7 @@ class CardPickingViewModel extends ChangeNotifier {
   }
 
   Future<void> resyncVisibleDataSilently() async {
-    if (_disposed || _cart == null || _socket?.isTrafficPaused == true) return;
+    if (_disposed || _operatorChanged || _cart == null || _socket?.isTrafficPaused == true) return;
 
     if (_silentResyncInFlight) {
       _silentResyncQueued = true;
@@ -877,7 +913,7 @@ class CardPickingViewModel extends ChangeNotifier {
         userSectorCode: _userModel?.codSetorEstoque,
         includeUnitConversions: _hasSeparationStatus,
       );
-      if (_disposed || revision != _stageRevision) return;
+      if (!await verifyOperator() || revision != _stageRevision) return;
 
       _hasError = false;
       _errorMessage = null;
