@@ -15,6 +15,7 @@ class CartOpeningRepository implements ICartOpeningRepository {
     required int cart,
     required int route,
     required int user,
+    required Future<bool> Function() validateAccess,
   }) async {
     final identity = {'CodEmpresa': company, 'CodCarrinho': cart};
     final key = {...identity, 'CodSepararEstoque': document, 'CodCarrinhoPercurso': route};
@@ -36,6 +37,9 @@ class CartOpeningRepository implements ICartOpeningRepository {
     final version = context.length == 1 ? context.single['VersaoCarrinho'] : null;
     if (version is! String || !RegExp(r'^[0-9A-F]{64}$').hasMatch(version) || !_matches(context.single, identity, 1)) {
       throw DataFailure(message: 'Contexto do carrinho inválido. Recarregue a separação.');
+    }
+    if (!await validateAccess()) {
+      throw DataFailure(code: '50090', message: 'O operador ou o vínculo do setor mudou.');
     }
     final rows = await SocketRequestHelper.mutation<Map<String, dynamic>>(
       baseEvent: 'separacao.carrinho.abrir',

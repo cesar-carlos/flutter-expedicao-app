@@ -1,3 +1,5 @@
+import 'package:data7_expedicao/domain/usecases/check_separation_user_sector_link/check_separation_user_sector_link_usecase.dart';
+import 'package:data7_expedicao/domain/models/separation_user_sector_consultation_model.dart';
 import 'package:data7_expedicao/domain/repositories/i_cart_opening_repository.dart';
 import 'package:data7_expedicao/core/results/index.dart';
 import 'package:data7_expedicao/domain/models/separate_progress_consultation_model.dart';
@@ -39,6 +41,7 @@ void main() {
     late _MemoryInternshipRepository internshipRepo;
     late AddCartUseCase useCase;
     late _Opening opening;
+    late _Links links;
 
     UserSystemModel userModel() => createDefaultTestUserSystem();
 
@@ -120,7 +123,9 @@ void main() {
       consultationRepo = _MemoryCartConsultationRepository(carts: scanned != null ? [scanned] : []);
       internshipRepo = _MemoryInternshipRepository(items: internships ?? [internshipSeparacao()]);
       opening = _Opening(consultationRepo, cartRouteInternshipRepo);
+      links = _Links();
       useCase = AddCartUseCase(
+        checkLink: CheckSeparationUserSectorLinkUseCase(repository: links),
         opening: opening,
         progress: _Progress(),
         cartRepository: cartRepo,
@@ -168,7 +173,9 @@ void main() {
       consultationRepo = _MemoryCartConsultationRepository(carts: []);
       internshipRepo = _MemoryInternshipRepository(items: [internshipSeparacao()]);
       opening = _Opening(consultationRepo, cartRouteInternshipRepo);
+      links = _Links();
       useCase = AddCartUseCase(
+        checkLink: CheckSeparationUserSectorLinkUseCase(repository: links),
         opening: opening,
         progress: _Progress(),
         cartRepository: cartRepo,
@@ -349,6 +356,25 @@ void main() {
       codOrigem: 100,
       codCarrinho: 10,
     );
+    test('should block changed sector owner or session before opening a cart', () async {
+      for (final mode in ['owner', 'session', 'company', 'valid']) {
+        resetDeps(scanned: liberadoCart());
+        session._user = appUserWith(
+          UserSystemModel.fromJson({
+            'CodUsuario': 1,
+            'Ativo': 'S',
+            'CodSetorEstoque': 7,
+            'CodEmpresa': mode == 'company' ? 2 : 1,
+          }),
+        );
+        if (mode == 'owner') links.owner = 2;
+        if (mode == 'session') links.afterRead = () => session._user = null;
+        final result = await useCase(request);
+        expect(opening.calls, mode == 'valid' ? 1 : 0, reason: mode);
+        expect(result.isSuccess(), mode == 'valid', reason: mode);
+      }
+    });
+
     test('SE usa apenas o comando e relê o estágio exato, inclusive com toque duplo', () async {
       resetDeps(scanned: liberadoCart(), internships: []);
       final first = useCase(request);
@@ -392,7 +418,9 @@ class _Opening implements ICartOpeningRepository {
     required int cart,
     required int route,
     required int user,
+    required Future<bool> Function() validateAccess,
   }) async {
+    if (!await validateAccess()) throw DataFailure(code: '50090', message: 'Acesso alterado');
     calls++;
     if (mode.startsWith('5')) throw DataFailure(code: mode, message: 'recusado');
     carts.carts[0] = ExpeditionCartConsultationModel.fromJson({
@@ -668,4 +696,21 @@ class _Progress implements BasicConsultationRepository<SeparateProgressConsultat
       processoSeparacao: true,
     ),
   ];
+}
+
+class _Links implements BasicConsultationRepository<SeparationUserSectorConsultationModel> {
+  int owner = 1;
+  void Function()? afterRead;
+  @override
+  Future<List<SeparationUserSectorConsultationModel>> selectConsultation(QueryBuilder query) async {
+    afterRead?.call();
+    return [
+      SeparationUserSectorConsultationModel.fromJson({
+        'CodEmpresa': 1,
+        'CodSepararEstoque': 100,
+        'CodSetorEstoque': 7,
+        'CodUsuario': owner,
+      }),
+    ];
+  }
 }

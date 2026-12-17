@@ -5,5 +5,6 @@ abstract interface class ICartOpeningRepository {
     required int cart,
     required int route,
     required int user,
+    required Future<bool> Function() validateAccess,
   });
 }

@@ -416,12 +416,15 @@ class _SeparationScreenState extends State<SeparationScreen> with TickerProvider
         getSeparationConsultationUseCase: locator<GetSeparationConsultationUseCase>(),
       );
 
-      final result = await coordinator.findNextSeparation();
-      if (!mounted || ModalRoute.of(context)?.isCurrent != true) return;
+      final result = await coordinator.findNextSeparation(
+        waitUntilReady: () => mounted ? DialogRoutes.ready(context) : Future.value(false),
+        canPresent: () => mounted && DialogRoutes.canScan(context),
+      );
+      if (!mounted || !DialogRoutes.canScan(context)) return;
 
       switch (result) {
         case NextSeparationSessionError():
-          _showErrorModal('Erro de Sessão', 'Usuário não encontrado na sessão');
+          _showErrorModal('Erro de Sessão', 'A sessão mudou. Confira o operador e consulte a fila novamente.');
         case NextSeparationInvalidSector():
           _showErrorModal('Configuração Inválida', 'Usuário não possui setor estoque configurado');
         case NextSeparationEmpty(:final message):

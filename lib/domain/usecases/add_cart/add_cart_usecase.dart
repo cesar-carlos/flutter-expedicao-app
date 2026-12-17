@@ -1,3 +1,5 @@
+import 'package:data7_expedicao/domain/usecases/check_separation_user_sector_link/check_separation_user_sector_link_usecase.dart';
+import 'package:data7_expedicao/domain/usecases/check_separation_user_sector_link/check_separation_user_sector_link_params.dart';
 import 'package:data7_expedicao/domain/models/situation/situation_model.dart';
 import 'package:data7_expedicao/domain/repositories/i_cart_opening_repository.dart';
 import 'package:data7_expedicao/domain/services/cart_stage_history.dart';
@@ -36,10 +38,12 @@ class AddCartUseCase extends UseCase<AddCartSuccess, AddCartParams> {
   final BasicConsultationRepository<SeparateProgressConsultationModel> progress;
   final IUserSessionService _userSessionService;
 
+  final CheckSeparationUserSectorLinkUseCase checkLink;
   final ICartOpeningRepository opening;
   final _pending = <(int, int)>{};
 
   AddCartUseCase({
+    required this.checkLink,
     required this.opening,
     required this.progress,
     required BasicRepository<ExpeditionCartModel> cartRepository,
@@ -122,7 +126,13 @@ class AddCartUseCase extends UseCase<AddCartSuccess, AddCartParams> {
         if (operatorId <= 0 || resolvedCodCarrinhoPercurso <= 0) {
           return failure(AddCartFailure.invalidParameters('Confira o operador e o percurso.'));
         }
-        return await _openSeparation(params, resolvedCodCarrinhoPercurso, operatorId);
+        if (user.ativo != Situation.ativo ||
+            user.userSystemModel?.ativo != Situation.ativo ||
+            user.userSystemModel?.codEmpresa != params.codEmpresa ||
+            (user.userSystemModel?.codSetorEstoque ?? 0) < 0) {
+          return failure(AddCartFailure.userNotAuthenticated());
+        }
+        return await _openSeparation(params, resolvedCodCarrinhoPercurso, user);
       }
       final internshipResult = await _findInternship(params.origem);
       final internshipFailure = _failureFrom(internshipResult);
@@ -167,7 +177,36 @@ class AddCartUseCase extends UseCase<AddCartSuccess, AddCartParams> {
     }
   }
 
-  Future<Result<AddCartSuccess>> _openSeparation(AddCartParams p, int route, int operatorId) async {
+  Future<Result<AddCartSuccess>> _openSeparation(AddCartParams p, int route, AppUser user) async {
+    final operatorId = user.userSystemModel!.codUsuario;
+    final sector = user.userSystemModel?.codSetorEstoque;
+    Future<bool> sameOperator() async {
+      final session = await _userSessionService.loadUserSession();
+      final current = session?.userSystemModel;
+      return session?.codLoginApp == user.codLoginApp &&
+          session?.ativo == Situation.ativo &&
+          current?.ativo == Situation.ativo &&
+          current?.codEmpresa == p.codEmpresa &&
+          current?.codUsuario == operatorId &&
+          current?.codSetorEstoque == sector;
+    }
+
+    Future<bool> validateAccess() async {
+      if (sector != null && sector > 0) {
+        final result = await checkLink(
+          CheckSeparationUserSectorLinkParams(
+            codEmpresa: p.codEmpresa,
+            codSepararEstoque: p.codOrigem,
+            codSetorEstoque: sector,
+            codUsuario: operatorId,
+          ),
+        );
+        if (result.isError()) throw result.exceptionOrNull()!;
+        if (result.getOrNull() != true) return false;
+      }
+      return sameOperator();
+    }
+
     try {
       final item = await opening.open(
         company: p.codEmpresa,
@@ -175,6 +214,7 @@ class AddCartUseCase extends UseCase<AddCartSuccess, AddCartParams> {
         cart: p.codCarrinho,
         route: route,
         user: operatorId,
+        validateAccess: validateAccess,
       );
       final (cartResult, current, rows) = await (
         _findCartByCode(p.codEmpresa, p.codCarrinho),
@@ -222,6 +262,7 @@ class AddCartUseCase extends UseCase<AddCartSuccess, AddCartParams> {
             stage.dataInicio == rows.single.dataInicio &&
             stage.horaInicio == rows.single.horaInicio,
       );
+      if (!await sameOperator()) return failure(AddCartFailure.userNotAuthenticated());
       if (confirmed == null) throw DataFailure(code: '50092', message: 'Uso do carrinho divergente.');
       return success(
         AddCartSuccess(

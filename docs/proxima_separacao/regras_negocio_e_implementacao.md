@@ -27,6 +27,17 @@ vínculo e confere a sessão. Se a resposta se perder, o operador deve tocar
 novamente em **Próxima Separação** para consultar a fila e retomar a atribuição.
 O coletor não repete a mutação automaticamente nem tenta inserir o vínculo.
 
+Se chegar um aviso de emergência, a tela aguarda o término dos avisos e
+revalida a sessão, o documento e o vínculo antes de abrir a separação.
+Uma troca de operador impede a navegação. A retomada da tela repete somente
+as consultas necessárias e mantém a solicitação original.
+
+O servidor considera as leituras ativas do operador também nos carrinhos
+abertos por colegas. Uma pendência própria sem vínculo elegível exige revisão.
+Entre documentos livres, falta divergente ou saldo inválido impede a atribuição
+daquela candidata. Se não restar outra elegível, o erro 50091 indica a
+separação e o setor a revisar.
+
 ## Abertura manual e inclusão de carrinho
 
 Para operadores com setor, o coletor consulta `separar.usuario.setor.consulta`
@@ -49,6 +60,11 @@ coletor relê o cadastro e exige carrinho ativo e livre, documento em
 `SEPARANDO` e um único percurso `SE` em `EM SEPARACAO` na empresa e no
 documento selecionados. O percurso deve corresponder ao consultado ou
 iniciado. Em início concorrente, atualize a separação antes de prosseguir.
+
+Após consultar a versão do carrinho, o coletor confere novamente a sessão
+e o vínculo do setor. Dentro da transação, o servidor exige cadastro único
+do operador na empresa e vínculo único do próprio operador para setor
+positivo. Cadastro com setor nulo ou zero preserva a abertura administrativa.
 
 O servidor reserva o carrinho e cria o estágio em uma operação versionada.
 Se a resposta se perder, confira o uso atual antes de qualquer nova inclusão.

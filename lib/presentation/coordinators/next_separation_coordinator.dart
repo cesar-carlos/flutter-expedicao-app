@@ -8,6 +8,7 @@ import 'package:data7_expedicao/domain/services/i_user_session_service.dart';
 import 'package:data7_expedicao/domain/usecases/get_separation_consultation/get_separation_consultation_params.dart';
 import 'package:data7_expedicao/domain/usecases/get_separation_consultation/get_separation_consultation_usecase.dart';
 import 'package:data7_expedicao/domain/usecases/next_separation_user/next_separation_user_params.dart';
+import 'package:data7_expedicao/domain/usecases/next_separation_user/next_separation_user_success.dart';
 import 'package:data7_expedicao/domain/usecases/next_separation_user/next_separation_user_usecase.dart';
 
 sealed class NextSeparationResult {
@@ -74,7 +75,10 @@ class NextSeparationCoordinator {
        _nextSeparationUserUseCase = nextSeparationUserUseCase,
        _getSeparationConsultationUseCase = getSeparationConsultationUseCase;
 
-  Future<NextSeparationResult> findNextSeparation() async {
+  Future<NextSeparationResult> findNextSeparation({
+    Future<bool> Function()? waitUntilReady,
+    bool Function()? canPresent,
+  }) async {
     final appUser = await _userSessionService.loadUserSession();
 
     if (appUser == null || appUser.ativo != Situation.ativo || appUser.userSystemModel?.ativo != Situation.ativo) {
@@ -93,8 +97,35 @@ class NextSeparationCoordinator {
       return const NextSeparationInvalidSector();
     }
 
+    Future<bool> sameOperator() async {
+      final session = await _userSessionService.loadUserSession();
+      final current = session?.userSystemModel;
+      return !(session?.codLoginApp != appUser.codLoginApp ||
+          session?.ativo != Situation.ativo ||
+          current == null ||
+          current.codEmpresa != params.codEmpresa ||
+          current.codUsuario != params.codUsuario ||
+          current.codSetorEstoque != params.codSetorEstoque ||
+          current.ativo != userSystemModel.ativo);
+    }
+
     final result = await _nextSeparationUserUseCase(params);
 
+    // A atribuição ocorre uma única vez. Após avisos, repetir apenas as leituras.
+    do {
+      if (waitUntilReady != null && !await waitUntilReady()) return const NextSeparationSessionError();
+      if (!await sameOperator()) return const NextSeparationSessionError();
+      final outcome = await _readResult(params, result);
+      if (!await sameOperator()) return const NextSeparationSessionError();
+      if (canPresent == null || canPresent()) return outcome;
+    } while (waitUntilReady != null);
+    return const NextSeparationSessionError();
+  }
+
+  Future<NextSeparationResult> _readResult(
+    NextSeparationUserParams params,
+    Result<NextSeparationUserSuccess> result,
+  ) async {
     final success = result.getOrNull();
     if (success != null) {
       final document = success.codSepararEstoque;
@@ -130,17 +161,6 @@ class NextSeparationCoordinator {
       );
       if (link.isError()) return const NextSeparationConsultError('Não foi possível confirmar o vínculo do setor.');
       if (link.getOrNull() != true) return NextSeparationAssignmentError(document);
-      final session = await _userSessionService.loadUserSession();
-      final current = session?.userSystemModel;
-      if (session?.codLoginApp != appUser.codLoginApp ||
-          session?.ativo != Situation.ativo ||
-          current == null ||
-          current.codEmpresa != params.codEmpresa ||
-          current.codUsuario != params.codUsuario ||
-          current.codSetorEstoque != params.codSetorEstoque ||
-          current.ativo != userSystemModel.ativo) {
-        return const NextSeparationSessionError();
-      }
       return NextSeparationReady(separateConsultation);
     }
 

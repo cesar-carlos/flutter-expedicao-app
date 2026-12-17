@@ -106,8 +106,20 @@ void main() {
       await expectLater(CartEditionRepository(socket: _Socket(mode)).version(key), throwsA(anything));
     }
   });
-  Future<String> open(_Socket socket) =>
-      CartOpeningRepository(socket: socket).open(company: 1, document: 2, cart: 3, route: 4, user: 5);
+  Future<String> open(_Socket socket) => CartOpeningRepository(
+    socket: socket,
+  ).open(company: 1, document: 2, cart: 3, route: 4, user: 5, validateAccess: () async => true);
+  test('should withhold the mutation when access changes during context lookup', () async {
+    final socket = _Socket('');
+    await expectLater(
+      CartOpeningRepository(
+        socket: socket,
+      ).open(company: 1, document: 2, cart: 3, route: 4, user: 5, validateAccess: () async => false),
+      throwsA(anything),
+    );
+    expect(socket.events, ['one separacao.carrinho.contexto']);
+  });
+
   test('contexto e abertura enviam apenas as chaves contratadas e preservam a versão', () async {
     final socket = _Socket('');
     expect(await open(socket), '00009');

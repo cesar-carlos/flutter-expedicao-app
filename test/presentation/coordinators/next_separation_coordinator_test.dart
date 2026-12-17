@@ -1,3 +1,6 @@
+import 'dart:async';
+import 'package:material_ui/material_ui.dart';
+import 'package:data7_expedicao/ui/widgets/common/dialog_routes.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 import 'package:data7_expedicao/domain/models/pagination/query_builder.dart';
@@ -14,7 +17,13 @@ import 'package:data7_expedicao/domain/usecases/resolve_separation_user_link/res
 import 'package:data7_expedicao/presentation/coordinators/next_separation_coordinator.dart';
 
 void main() {
-  Future<NextSeparationResult> find({String status = 'SEPARANDO', int owner = 2, bool changed = false}) {
+  Future<NextSeparationResult> find({
+    String status = 'SEPARANDO',
+    int owner = 2,
+    bool changed = false,
+    BuildContext? context,
+    _Queue? queue,
+  }) {
     const keys = {'CodEmpresa': 1, 'CodSepararEstoque': 100};
     final document = SeparateConsultationModel.fromJson({
       ...keys,
@@ -26,12 +35,64 @@ void main() {
     final link = SeparationUserSectorConsultationModel.fromJson({...keys, 'CodUsuario': owner, 'CodSetorEstoque': 7});
     return NextSeparationCoordinator(
       userSessionService: _Session(changed),
-      nextSeparationUserUseCase: NextSeparationUserUseCase(_Queue()),
+      nextSeparationUserUseCase: NextSeparationUserUseCase(queue ?? _Queue()),
       getSeparationConsultationUseCase: GetSeparationConsultationUseCase(repository: _Read(document)),
       resolveLink: ResolveSeparationUserLinkUseCase(
         checkLinkUseCase: CheckSeparationUserSectorLinkUseCase(repository: _Read(link)),
       ),
-    ).findNextSeparation();
+    ).findNextSeparation(
+      waitUntilReady: context == null ? null : () => DialogRoutes.ready(context),
+      canPresent: context == null ? null : () => DialogRoutes.canScan(context),
+    );
+  }
+
+  for (final mode in ['ready', 'changed', 'lost']) {
+    testWidgets('should wait for consecutive notices without a new assignment when result is $mode', (tester) async {
+      late BuildContext context;
+      await tester.pumpWidget(
+        MaterialApp(
+          home: Builder(
+            builder: (c) {
+              context = c;
+              return const Scaffold();
+            },
+          ),
+        ),
+      );
+      final queue = _Queue()..response = Completer<int?>();
+      NextSeparationResult? outcome;
+      final pending = find(
+        context: context,
+        queue: queue,
+        changed: mode == 'changed',
+      ).then((result) => outcome = result);
+      await tester.pump();
+      expect(queue.calls, 1);
+      final first = DialogHandle();
+      final second = DialogHandle();
+      unawaited(first.show(context, (_) => const AlertDialog(title: Text('Aviso')), notice: true));
+      await tester.pumpAndSettle();
+      if (mode == 'lost') {
+        queue.response!.completeError(TimeoutException('sem resposta'));
+      } else {
+        queue.response!.complete(100);
+      }
+      await tester.pump();
+      expect(outcome, isNull);
+      unawaited(second.show(context, (_) => const AlertDialog(title: Text('Segundo aviso')), notice: true));
+      first.close();
+      await tester.pumpAndSettle();
+      expect(outcome, isNull);
+      second.close();
+      await tester.pumpAndSettle();
+      await pending;
+      expect(outcome, switch (mode) {
+        'changed' => isA<NextSeparationSessionError>(),
+        'lost' => isA<NextSeparationSearchError>(),
+        _ => isA<NextSeparationReady>(),
+      });
+      expect(queue.calls, 1);
+    });
   }
 
   test('should open a confirmed assignment when document and sector match', () async {
@@ -53,9 +114,13 @@ class _Read<T> implements BasicConsultationRepository<T> {
 }
 
 class _Queue implements INextSeparationRepository {
+  Completer<int?>? response;
+  int calls = 0;
   @override
-  Future<int?> assign({required int company, required int user, required int sector, required String station}) async =>
-      100;
+  Future<int?> assign({required int company, required int user, required int sector, required String station}) async {
+    calls++;
+    return response == null ? 100 : await response!.future;
+  }
 }
 
 class _Session extends Fake implements IUserSessionService {
