@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'dart:collection';
 
 import 'package:flutter/foundation.dart';
 
@@ -12,16 +13,16 @@ class ServidorEmergenciaViewModel extends ChangeNotifier {
 
   StreamSubscription<ServidorEmergenciaAvisoModel>? _avisoSubscription;
   VoidCallback? _socketListener;
-  ServidorEmergenciaAvisoModel? _pendingAviso;
+  final _avisos = Queue<ServidorEmergenciaAvisoModel>();
   bool _initialized = false;
 
   ServidorEmergenciaViewModel({required IServidorEmergenciaService service, required ISocketConnectionPort socket})
     : _service = service,
       _socket = socket;
 
-  ServidorEmergenciaAvisoModel? get lastAviso => _service.lastAviso ?? _pendingAviso;
+  ServidorEmergenciaAvisoModel? get lastAviso => _service.lastAviso ?? _avisos.lastOrNull;
 
-  ServidorEmergenciaAvisoModel? get pendingAviso => _pendingAviso;
+  ServidorEmergenciaAvisoModel? get pendingAviso => _avisos.firstOrNull;
 
   bool get isSessionEndedByServer => _socket.isSessionEndedByServer;
 
@@ -37,7 +38,8 @@ class ServidorEmergenciaViewModel extends ChangeNotifier {
   }
 
   void consumePendingAviso() {
-    _pendingAviso = null;
+    if (_avisos.isEmpty) return;
+    _avisos.removeFirst();
     notifyListeners();
   }
 
@@ -54,7 +56,7 @@ class ServidorEmergenciaViewModel extends ChangeNotifier {
     if (aviso.mensagem.trim().isEmpty && !aviso.vaiDesconectar) {
       return;
     }
-    _pendingAviso = aviso;
+    _avisos.addLast(aviso);
     notifyListeners();
   }
 

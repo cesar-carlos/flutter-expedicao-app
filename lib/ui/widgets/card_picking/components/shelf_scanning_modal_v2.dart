@@ -60,6 +60,7 @@ class _ShelfScanningModalV2State extends State<ShelfScanningModalV2> {
   bool _isManualMode = false;
   bool _isClosingFromSuccess = false;
   bool _hasFocus = false;
+  Timer? _inputTimer;
   Timer? _validationTimer;
 
   bool get _isBroadcastConfigured =>
@@ -124,7 +125,17 @@ class _ShelfScanningModalV2State extends State<ShelfScanningModalV2> {
   }
 
   @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    if (ModalRoute.isCurrentOf(context) != true) {
+      _inputTimer?.cancel();
+      _validationTimer?.cancel();
+    }
+  }
+
+  @override
   void dispose() {
+    _inputTimer?.cancel();
     _scanController.removeListener(_onScannerInput);
     _focusNode.removeListener(_onFocusChange);
     _scanController.dispose();
@@ -179,7 +190,7 @@ class _ShelfScanningModalV2State extends State<ShelfScanningModalV2> {
       ScannerModePreferences(mode: _scannerMode, action: _broadcastAction, extraKey: _broadcastExtraKey);
 
   void _onBroadcastCode(String code) {
-    if (!mounted) return;
+    if (!mounted || !DialogRoutes.current(context)) return;
     final trimmed = _shelfScanningService.cleanScannedAddress(code);
     if (trimmed.isEmpty) return;
     _handleCompleteBarcode(trimmed);
@@ -211,13 +222,14 @@ class _ShelfScanningModalV2State extends State<ShelfScanningModalV2> {
   }
 
   void _onScannerInput() {
-    if (_isBroadcastActive) return;
+    if (_isBroadcastActive || !DialogRoutes.current(context)) return;
     if (_isManualMode || _scanController.text.isEmpty) return;
 
     _processScannerInput();
   }
 
   void _processScannerInput() {
+    _inputTimer?.cancel();
     final text = _scanController.text.trim();
 
     if (_hasEnterCharacter(text)) {
@@ -228,20 +240,11 @@ class _ShelfScanningModalV2State extends State<ShelfScanningModalV2> {
       return;
     }
 
-    unawaited(
-      Future<void>.delayed(UIConstants.shortLoadingDelay, () {
-        if (mounted && _scanController.text.trim() == text) {
-          _handleCompleteBarcode(text);
-        }
-      }).catchError((Object e, StackTrace s) {
-        AppLogger.warning(
-          'Falha no delayed de processamento de input (prateleira)',
-          tag: 'ShelfScanningModalV2',
-          error: e,
-          stackTrace: s,
-        );
-      }),
-    );
+    _inputTimer = Timer(UIConstants.shortLoadingDelay, () {
+      if (mounted && DialogRoutes.current(context) && _scanController.text.trim() == text) {
+        _handleCompleteBarcode(text);
+      }
+    });
   }
 
   void _handleCompleteBarcode(String barcode) {
@@ -275,7 +278,7 @@ class _ShelfScanningModalV2State extends State<ShelfScanningModalV2> {
     _validationTimer?.cancel();
 
     _validationTimer = Timer(UIConstants.shortLoadingDelay, () {
-      if (!mounted || _isClosingFromSuccess || ModalRoute.of(context)?.isActive != true) return;
+      if (!mounted || _isClosingFromSuccess || !DialogRoutes.current(context)) return;
 
       final input = (scannedValue ?? _scanController.text).trim();
       if (input.isEmpty) return;

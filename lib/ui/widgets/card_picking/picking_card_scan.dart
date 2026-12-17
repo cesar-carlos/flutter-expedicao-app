@@ -251,11 +251,12 @@ class _PickingCardScanState extends State<PickingCardScan> with AutomaticKeepAli
     );
   }
 
+  bool _resumeShelfPending = false;
+
   void _reactivateScanner() {
-    if (widget.viewModel.isShortageScreenOpen || !_shouldActivateScanner()) {
-      _syncScannerEnabled();
-      return;
-    }
+    _resumeShelfPending = true;
+    if (!DialogRoutes.current(context) || !_shouldActivateScanner()) return;
+    _resumeShelfPending = false;
 
     _scannerActivationController.reactivate(
       scanState: _scanState,
@@ -271,6 +272,12 @@ class _PickingCardScanState extends State<PickingCardScan> with AutomaticKeepAli
   void didChangeDependencies() {
     super.didChangeDependencies();
 
+    // Uma rota local ou de sessão pode ter interrompido a leitura da prateleira.
+    if (ModalRoute.isCurrentOf(context) == true && _resumeShelfPending) {
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (mounted && _resumeShelfPending) _reactivateScanner();
+      });
+    }
     if (_scannerInitialized) return;
     _scannerInitialized = true;
 
@@ -445,7 +452,11 @@ class _PickingCardScanState extends State<PickingCardScan> with AutomaticKeepAli
     });
 
     _reactivationTimer = Timer(UIConstants.scannerReactivationDelay, () {
-      if (!mounted || !_shouldActivateScanner()) return;
+      if (!mounted || !_shouldActivateScanner() || !DialogRoutes.current(context)) return;
+      if (_resumeShelfPending) {
+        _reactivateScanner();
+        return;
+      }
 
       if (!_scanState.enabled) {
         if (!_scannerActivationController.isInitialized) {
@@ -683,6 +694,7 @@ class _PickingCardScanState extends State<PickingCardScan> with AutomaticKeepAli
     } finally {
       _isSavingCart = _flowController.isFinishing;
       if (mounted && !_isSavingCart) {
+        if (_resumeShelfPending) _reactivateScanner();
         _syncScannerEnabled();
       }
     }

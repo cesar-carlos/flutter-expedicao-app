@@ -15,6 +15,8 @@ import 'package:data7_expedicao/l10n/app_localizations.dart';
 import 'package:data7_expedicao/presentation/viewmodels/card_picking_viewmodel.dart';
 import 'package:data7_expedicao/ui/widgets/card_picking/components/shelf_scanning_modal_v2.dart';
 
+import 'package:data7_expedicao/ui/widgets/common/dialog_routes.dart';
+
 void main() {
   late _FakeCardPickingViewModel viewModel;
   late _FakeBroadcastService broadcastService;
@@ -44,6 +46,45 @@ void main() {
     await tester.pump(const Duration(milliseconds: 500));
 
     expect(viewModel.lastScannedAddress, equals('01-A-2'));
+    await tester.pump(const Duration(seconds: 1));
+  });
+
+  testWidgets('ignora broadcast e validação pendente sob aviso e aceita nova leitura após fechar', (tester) async {
+    _setupLocator(
+      config: const ApiConfig(
+        apiUrl: 'localhost',
+        apiPort: 3001,
+        scannerInputMode: ScannerInputMode.broadcast,
+        broadcastAction: 'com.scanner.BARCODE',
+        broadcastExtraKey: 'data',
+      ),
+      broadcastService: broadcastService,
+      audioService: audioService,
+    );
+
+    await _pumpDialog(tester, viewModel);
+    await tester.pump(const Duration(milliseconds: 300));
+
+    broadcastService.emit('01-A-2');
+    await tester.pump();
+    final notice = DialogHandle();
+    unawaited(
+      notice.show(
+        tester.element(find.byType(TextField)),
+        (_) => const AlertDialog(title: Text('Sessão encerrada')),
+        notice: true,
+      ),
+    );
+    await tester.pumpAndSettle();
+    expect(viewModel.lastScannedAddress, isNull);
+    broadcastService.emit('01-A-2');
+    await tester.pump(const Duration(milliseconds: 500));
+    expect(viewModel.lastScannedAddress, isNull);
+    notice.close();
+    await tester.pumpAndSettle();
+    broadcastService.emit('01-A-2');
+    await tester.pump(const Duration(milliseconds: 500));
+    expect(viewModel.lastScannedAddress, '01-A-2');
     await tester.pump(const Duration(seconds: 1));
   });
 

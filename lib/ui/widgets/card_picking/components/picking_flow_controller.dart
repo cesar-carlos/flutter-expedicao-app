@@ -60,12 +60,7 @@ class PickingFlowController {
             onBack: () => DialogRoutes.close(context),
           ),
         )
-        .then((_) async {
-          if (_disposed || !context.mounted) return;
-          if (!await DialogRoutes.ready(context) || _disposed || !context.mounted) return;
-          WidgetsBinding.instance.addPostFrameCallback((_) {
-            if (!_disposed && DialogRoutes.current(context)) keyboardController.enableScannerMode();
-          });
+        .whenComplete(() {
           if (!_disposed && context.mounted) onShelfScanCompleted?.call();
         })
         .catchError((Object e, StackTrace s) {
@@ -190,6 +185,9 @@ class PickingFlowController {
         await feedback;
         return;
       }
+      // O host apresenta avisos e encerramento da sessão ao final do quadro.
+      await WidgetsBinding.instance.endOfFrame;
+      if (_disposed || !navigator.mounted) return;
       if (await DialogRoutes.ready(navigator) && navigator.mounted && !_disposed && DialogRoutes.current(navigator)) {
         GoRouter.of(navigator).pop('save_cart');
       }

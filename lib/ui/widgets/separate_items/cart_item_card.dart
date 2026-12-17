@@ -301,6 +301,9 @@ class _CartItemCardState extends State<CartItemCard> {
 
   Future<bool> _onFinalizeCart(BuildContext context) async {
     if (_actionPending || _isSaving || !DialogRoutes.current(context)) return false;
+    // A atualização da lista desmonta o cartão enquanto avisos ainda podem estar abertos.
+    final page = Scaffold.of(context).context;
+    final vm = widget.viewModel;
     setState(() => _isSaving = true);
 
     try {
@@ -365,50 +368,34 @@ class _CartItemCardState extends State<CartItemCard> {
         },
       );
       _loading.close();
-      if (!context.mounted) return outcome is FinalizeCartSuccess;
+      if (!page.mounted) return outcome is FinalizeCartSuccess;
+      if (outcome is FinalizeCartFailure && outcome.failure?.code == 'SAVE_CANCELLED') return false;
 
+      if (vm != null) unawaited(vm.refresh());
       if (outcome is FinalizeCartFailure) {
-        if (outcome.failure?.code == 'SAVE_CANCELLED') return false;
-        if (widget.viewModel != null) unawaited(widget.viewModel!.refresh());
-        final failure = outcome.failure;
-        if (context.mounted && failure != null) {
-          _showErrorDialog(context, failure);
-        } else if (context.mounted) {
-          ScaffoldMessenger.of(
-            context,
-          ).showSnackBar(const SnackBar(content: Text('Erro ao salvar carrinho.'), backgroundColor: AppColors.error));
-        }
+        await _showErrorDialog(page, outcome.failure ?? const BusinessFailure(message: 'Erro ao salvar carrinho.'));
         return false;
       }
-
-      final success = (outcome as FinalizeCartSuccess).success;
-      if (!context.mounted) return true;
-      _showSuccessDialog(context, success);
-      if (widget.viewModel != null) unawaited(widget.viewModel!.refresh());
-
+      await _showSuccessDialog(page, params.codCarrinho, (outcome as FinalizeCartSuccess).success);
       return true;
     } on TimeoutException catch (e) {
       AppLogger.error('Timeout ao salvar carrinho', tag: 'CartItemCard', error: e);
       _loading.close();
-      if (context.mounted) {
-        ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(
-            content: Text('Tempo esgotado. Reabra o carrinho e confira o resultado.'),
-            backgroundColor: AppColors.error,
-            duration: UIConstants.snackBarMediumDuration,
-          ),
+      if (page.mounted) {
+        await _showErrorDialog(
+          page,
+          const BusinessFailure(message: 'Tempo esgotado. Reabra o carrinho e confira o resultado.'),
         );
       }
       return false;
     } catch (e, stackTrace) {
       AppLogger.error('Erro inesperado ao salvar carrinho', tag: 'CartItemCard', error: e, stackTrace: stackTrace);
       _loading.close();
-
-      if (context.mounted) {
-        ScaffoldMessenger.of(context).showSnackBar(
-          const SnackBar(
-            content: Text('Erro inesperado ao salvar carrinho. Tente novamente.'),
-            backgroundColor: AppColors.error,
+      if (page.mounted) {
+        await _showErrorDialog(
+          page,
+          const BusinessFailure(
+            message: 'Erro inesperado ao salvar carrinho. Confira o resultado antes de prosseguir.',
           ),
         );
       }
@@ -499,45 +486,41 @@ class _CartItemCardState extends State<CartItemCard> {
     );
   }
 
-  void _showSuccessDialog(BuildContext context, SaveSeparationCartSuccess success) {
+  Future<void> _showSuccessDialog(BuildContext context, int codCarrinho, SaveSeparationCartSuccess success) async {
     if (!context.mounted) return;
 
-    unawaited(
-      DialogRoutes.show<void>(
-        context: context,
-        builder: (dialogContext) => CartFinalizeSuccessDialog(
-          codCarrinho: widget.cartRouteInternshipConsultation.codCarrinho,
-          success: success,
-          onOk: () => DialogRoutes.close(dialogContext),
-        ),
-      ).catchError((Object e, StackTrace s) {
-        AppLogger.warning(
-          'Falha ao exibir dialog de sucesso ao finalizar carrinho',
-          tag: 'CartItemCard',
-          error: e,
-          stackTrace: s,
-        );
-      }),
-    );
+    await DialogRoutes.show<void>(
+      context: context,
+      builder: (dialogContext) => CartFinalizeSuccessDialog(
+        codCarrinho: codCarrinho,
+        success: success,
+        onOk: () => DialogRoutes.close(dialogContext),
+      ),
+    ).catchError((Object e, StackTrace s) {
+      AppLogger.warning(
+        'Falha ao exibir dialog de sucesso ao finalizar carrinho',
+        tag: 'CartItemCard',
+        error: e,
+        stackTrace: s,
+      );
+    });
   }
 
-  void _showErrorDialog(BuildContext context, AppFailure failure) {
+  Future<void> _showErrorDialog(BuildContext context, AppFailure failure) async {
     if (!context.mounted) return;
 
-    unawaited(
-      DialogRoutes.show<void>(
-        context: context,
-        builder: (dialogContext) =>
-            CartFinalizeErrorDialog(failure: failure, onOk: () => DialogRoutes.close(dialogContext)),
-      ).catchError((Object e, StackTrace s) {
-        AppLogger.warning(
-          'Falha ao exibir dialog de erro ao finalizar carrinho',
-          tag: 'CartItemCard',
-          error: e,
-          stackTrace: s,
-        );
-      }),
-    );
+    await DialogRoutes.show<void>(
+      context: context,
+      builder: (dialogContext) =>
+          CartFinalizeErrorDialog(failure: failure, onOk: () => DialogRoutes.close(dialogContext)),
+    ).catchError((Object e, StackTrace s) {
+      AppLogger.warning(
+        'Falha ao exibir dialog de erro ao finalizar carrinho',
+        tag: 'CartItemCard',
+        error: e,
+        stackTrace: s,
+      );
+    });
   }
 
   Future<void> _showCancelDialog(BuildContext context) async {

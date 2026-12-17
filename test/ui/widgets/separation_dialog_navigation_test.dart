@@ -3,6 +3,7 @@ import 'dart:async';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:go_router/go_router.dart';
 import 'package:material_ui/material_ui.dart';
+import 'package:provider/provider.dart';
 
 import 'package:data7_expedicao/core/network/socket_config.dart';
 import 'package:data7_expedicao/core/results/index.dart';
@@ -11,32 +12,122 @@ import 'package:data7_expedicao/domain/models/api_config.dart';
 import 'package:data7_expedicao/domain/models/expedition_cart_route_internship_consultation_model.dart';
 import 'package:data7_expedicao/domain/models/expedition_cart_route_internship_model.dart';
 import 'package:data7_expedicao/domain/models/separate_item_consultation_model.dart';
-import 'package:data7_expedicao/domain/models/servidor_emergencia_aviso_model.dart';
+import 'package:data7_expedicao/domain/models/user_system_models.dart';
+import 'package:data7_expedicao/domain/services/cart_validation_service.dart';
 import 'package:data7_expedicao/domain/usecases/save_separation_cart/save_separation_cart_params.dart';
 import 'package:data7_expedicao/domain/usecases/save_separation_cart/save_separation_cart_success.dart';
+import 'package:data7_expedicao/presentation/coordinators/cart_separation_coordinator.dart';
 import 'package:data7_expedicao/presentation/viewmodels/card_picking_viewmodel.dart';
+import 'package:data7_expedicao/presentation/viewmodels/separation_items_viewmodel.dart';
+import 'package:data7_expedicao/presentation/viewmodels/servidor_emergencia_viewmodel.dart';
 import 'package:data7_expedicao/ui/widgets/card_picking/components/keyboard_toggle_controller.dart';
 import 'package:data7_expedicao/ui/widgets/card_picking/components/picking_dialog_manager.dart';
 import 'package:data7_expedicao/ui/widgets/card_picking/components/picking_flow_controller.dart';
 import 'package:data7_expedicao/ui/widgets/common/dialog_routes.dart';
-import 'package:data7_expedicao/ui/widgets/common/servidor_emergencia_aviso_dialog.dart';
+import 'package:data7_expedicao/ui/widgets/common/servidor_emergencia_host.dart';
+import 'package:data7_expedicao/ui/widgets/separate_items/cart_item_card.dart';
 import 'package:data7_expedicao/ui/widgets/separate_items/cart_item_card/cart_cancel_confirmation_dialog.dart';
 
-const _warning = ServidorEmergenciaAvisoModel(
-  nivel: 'urgente',
-  codigo: 'teste',
-  mensagem: 'Aviso de teste',
-  acao: 'nenhuma',
-  prazoMs: 0,
-);
+import 'common/emergency_fakes.dart';
 
 void main() {
+  for (final success in [true, false]) {
+    testWidgets('mantém resultado do cartão após recarga durante aviso (sucesso=$success)', (tester) async {
+      _simulateConnectedSession();
+      final coordinator = _CartCoordinator();
+      final vm = _Carts();
+      addTearDown(vm.reloaded.dispose);
+      final cart = _Picking(_Outcome.success).cart;
+      await tester.pumpWidget(
+        MaterialApp(
+          home: Scaffold(
+            body: ValueListenableBuilder<bool>(
+              valueListenable: vm.reloaded,
+              builder: (_, refreshed, _) => refreshed
+                  ? const Text('Lista atualizada')
+                  : SingleChildScrollView(
+                      child: CartItemCard(
+                        cartRouteInternshipConsultation: cart,
+                        viewModel: vm,
+                        coordinator: coordinator,
+                      ),
+                    ),
+            ),
+          ),
+        ),
+      );
+      await tester.tap(find.text('Salvar'));
+      await _advanceDialogs(tester);
+      expect(find.text('Finalizando carrinho...'), findsOneWidget);
+      final notice = DialogHandle();
+      unawaited(
+        notice.show(
+          tester.element(find.byType(CartItemCard)),
+          (_) => const AlertDialog(title: Text('Aviso')),
+          notice: true,
+        ),
+      );
+      await _advanceDialogs(tester);
+      coordinator.reply.complete(
+        success
+            ? FinalizeCartSuccess(
+                SaveSeparationCartSuccess(
+                  cart: ExpeditionCartRouteInternshipModel.fromJson(cart.toJson()),
+                  dataFinalizacao: null,
+                  horaFinalizacao: null,
+                  codUsuarioFinalizacao: 1,
+                  nomeUsuarioFinalizacao: 'Teste',
+                ),
+              )
+            : const FinalizeCartFailure(BusinessFailure(message: 'Falha no cartão')),
+      );
+      await _advanceDialogs(tester);
+      expect(find.byType(CartItemCard), findsNothing);
+      expect(find.text('Aviso').hitTestable(), findsOneWidget);
+      notice.close();
+      await tester.pumpAndSettle();
+      expect(find.text(success ? 'Carrinho #3 finalizado com sucesso!' : 'Falha no cartão'), findsOneWidget);
+      await tester.tap(find.text('OK'));
+      await tester.pumpAndSettle();
+      expect(find.text('Lista atualizada').hitTestable(), findsOneWidget);
+    });
+  }
+  testWidgets('solicita retomada se outro diálogo impedir a abertura da prateleira', (tester) async {
+    final context = await _showHome(tester);
+    final blocker = DialogHandle();
+    unawaited(blocker.show(context, (_) => const AlertDialog(title: Text('Outra ação'))));
+    await tester.pumpAndSettle();
+    final flow = PickingFlowController(
+      viewModel: _Picking(_Outcome.success),
+      dialogManager: _createManager(context),
+      audioService: _Audio(),
+      keyboardController: _Keyboard(),
+    );
+    addTearDown(flow.dispose);
+    var resumes = 0;
+    await flow.showShelfScanDialog(
+      context,
+      SeparateItemConsultationModel.fromJson({'Endereco': '01-A'}),
+      onShelfScanCompleted: () => resumes++,
+    );
+    expect(resumes, 1);
+    expect(find.text('Outra ação').hitTestable(), findsOneWidget);
+    blocker.close();
+    await tester.pumpAndSettle();
+  });
+
   for (final result in _Outcome.values) {
-    for (final withWarning in [false, true]) {
-      final overlap = withWarning ? 'with a server warning' : 'without an overlay';
+    for (final (overlap, withWarning, endSession) in [
+      ('without an overlay', false, false),
+      ('with a server warning', true, false),
+      ('with a warning and session end', true, true),
+      ('with session end in the same frame', false, true),
+    ]) {
       testWidgets('should release picking when save ends in ${result.name} $overlap', (tester) async {
         _simulateConnectedSession();
-        final router = await _createRouter(tester);
+        final socket = TestSession();
+        final warnings = TestWarnings();
+        final router = await _createRouter(tester, socket, warnings);
         final owner = ModalRoute.of(tester.element(find.text('Lista')));
         var canReturnToList = false;
         String? returned;
@@ -70,14 +161,25 @@ void main() {
         }
         expect(find.text('Salvando carrinho...'), findsOneWidget);
         if (withWarning) {
-          unawaited(ServidorEmergenciaAvisoDialog.show(tester.element(find.text('Edição')), _warning));
+          warnings.send('Aviso');
           await _advanceDialogs(tester);
         }
+        if (endSession) socket.endSession();
         viewModel.reply.complete();
         await _advanceDialogs(tester);
         if (withWarning) {
           expect(find.text('Entendi').hitTestable(), findsOneWidget);
           await tester.tap(find.text('Entendi'));
+          await _advanceDialogs(tester);
+        }
+        if (endSession) {
+          expect(find.text('Reconectar').hitTestable(), findsOneWidget);
+          expect(finished, isFalse);
+          expect(find.text('Salvando carrinho...'), findsNothing);
+          await controller.finishPicking();
+          expect(viewModel.saves, 1);
+          await tester.tap(find.text('Reconectar'));
+          socket.reconnected.complete();
           await _advanceDialogs(tester);
         }
         if (result != _Outcome.success) {
@@ -150,8 +252,15 @@ Future<BuildContext> _showHome(WidgetTester tester) async {
   return tester.element(find.text('Lista'));
 }
 
-Future<GoRouter> _createRouter(WidgetTester tester) async {
+Future<GoRouter> _createRouter(WidgetTester tester, TestSession socket, TestWarnings warnings) async {
+  final model = ServidorEmergenciaViewModel(service: warnings, socket: socket)..initialize();
+  addTearDown(() async {
+    model.dispose();
+    await warnings.events.close();
+  });
+  final key = GlobalKey<NavigatorState>();
   final router = GoRouter(
+    navigatorKey: key,
     routes: [
       GoRoute(
         path: '/',
@@ -164,7 +273,15 @@ Future<GoRouter> _createRouter(WidgetTester tester) async {
     ],
   );
   addTearDown(router.dispose);
-  await tester.pumpWidget(MaterialApp.router(routerConfig: router));
+  await tester.pumpWidget(
+    ChangeNotifierProvider.value(
+      value: model,
+      child: MaterialApp.router(
+        routerConfig: router,
+        builder: (_, child) => ServidorEmergenciaHost(navigatorKey: key, child: child!),
+      ),
+    ),
+  );
   await tester.pumpAndSettle();
   return router;
 }
@@ -201,6 +318,7 @@ class _Picking extends Fake implements CardPickingViewModel {
   final _Outcome result;
   final reply = Completer<void>();
   bool isMonitoring = true;
+  int saves = 0;
 
   @override
   final ExpeditionCartRouteInternshipConsultationModel cart = ExpeditionCartRouteInternshipConsultationModel.fromJson({
@@ -225,6 +343,7 @@ class _Picking extends Fake implements CardPickingViewModel {
 
   @override
   Future<Result<SaveSeparationCartSuccess>> saveCart({required ConfirmCartSave confirm}) async {
+    saves++;
     if (result != _Outcome.exceptionBeforeConfirmation && !await confirm(1, 0)) {
       return Failure(const BusinessFailure(code: 'SAVE_CANCELLED', message: 'Cancelado'));
     }
@@ -254,3 +373,37 @@ class _Audio extends Fake implements AudioService {
 }
 
 class _Keyboard extends Fake implements KeyboardToggleController {}
+
+class _CartCoordinator extends Fake implements CartSeparationCoordinator {
+  final reply = Completer<FinalizeCartOutcome>();
+  @override
+  Future<UserSystemModel?> getUserModel() async => null;
+  @override
+  CartAccessValidationResult validateAccess({
+    required int? currentUserCode,
+    required ExpeditionCartRouteInternshipConsultationModel cart,
+    required UserSystemModel? userModel,
+    required CartAccessType accessType,
+  }) => const CartAccessValidationResult(canAccess: true);
+  @override
+  Future<FinalizeCartOutcome> finalizeCart(SaveSeparationCartParams params, {required ConfirmCartSave confirm}) =>
+      reply.future;
+}
+
+class _Carts extends Fake implements SeparationItemsViewModel {
+  final reloaded = ValueNotifier(false);
+  @override
+  bool get isCancelling => false;
+  @override
+  bool isCartBeingCancelled(int cartId) => false;
+  @override
+  ExpeditionCartRouteInternshipConsultationModel? getCartSnapshot({
+    required int codEmpresa,
+    required int codCarrinhoPercurso,
+    required String item,
+  }) => null;
+  @override
+  Future<void> refresh() async {
+    reloaded.value = true;
+  }
+}

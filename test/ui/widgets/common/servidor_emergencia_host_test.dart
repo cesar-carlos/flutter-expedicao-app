@@ -1,15 +1,12 @@
-import 'dart:async';
-
 import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:provider/provider.dart';
 
-import 'package:data7_expedicao/domain/models/servidor_emergencia_aviso_model.dart';
-import 'package:data7_expedicao/domain/services/i_servidor_emergencia_service.dart';
-import 'package:data7_expedicao/domain/services/i_socket_connection_port.dart';
 import 'package:data7_expedicao/presentation/viewmodels/servidor_emergencia_viewmodel.dart';
 import 'package:data7_expedicao/ui/widgets/card_picking/components/picking_dialog_manager.dart';
 import 'package:data7_expedicao/ui/widgets/common/servidor_emergencia_host.dart';
+
+import 'emergency_fakes.dart';
 
 void main() {
   testWidgets('should keep the next warning when the first is acknowledged above picking', (tester) async {
@@ -18,6 +15,7 @@ void main() {
     await tester.pumpAndSettle();
     expect(find.text('Primeiro aviso'), findsOneWidget);
     host.service.send('Segundo aviso');
+    host.service.send('Terceiro aviso');
     await tester.pumpAndSettle();
 
     await tester.tap(find.text('Entendi'));
@@ -26,6 +24,9 @@ void main() {
     await tester.tap(find.text('Entendi'));
     await tester.pumpAndSettle();
 
+    expect(find.text('Terceiro aviso').hitTestable(), findsOneWidget);
+    await tester.tap(find.text('Entendi'));
+    await tester.pumpAndSettle();
     expect(find.text('Continuar Separando').hitTestable(), findsOneWidget);
     await tester.tap(find.text('Continuar Separando'));
     await tester.pumpAndSettle();
@@ -57,9 +58,9 @@ void main() {
   });
 }
 
-Future<({_Warnings service, _Session socket})> _showPicking(WidgetTester tester) async {
-  final service = _Warnings();
-  final socket = _Session();
+Future<({TestWarnings service, TestSession socket})> _showPicking(WidgetTester tester) async {
+  final service = TestWarnings();
+  final socket = TestSession();
   final model = ServidorEmergenciaViewModel(service: service, socket: socket)..initialize();
   final key = GlobalKey<NavigatorState>();
   final focus = FocusNode();
@@ -82,53 +83,4 @@ Future<({_Warnings service, _Session socket})> _showPicking(WidgetTester tester)
   manager.showSaveCartAfterSectorCompletedDialog(7, () {}, () {});
   await tester.pumpAndSettle();
   return (service: service, socket: socket);
-}
-
-class _Warnings implements IServidorEmergenciaService {
-  final events = StreamController<ServidorEmergenciaAvisoModel>.broadcast();
-  @override
-  Stream<ServidorEmergenciaAvisoModel> get avisos => events.stream;
-  @override
-  ServidorEmergenciaAvisoModel? lastAviso;
-  @override
-  void start() {}
-  @override
-  void stop() {}
-
-  void send(String message) {
-    final warning = ServidorEmergenciaAvisoModel(
-      nivel: 'urgente',
-      codigo: 'teste',
-      mensagem: message,
-      acao: 'nenhuma',
-      prazoMs: 0,
-    );
-    lastAviso = warning;
-    events.add(warning);
-  }
-}
-
-class _Session extends Fake implements ISocketConnectionPort {
-  final reconnected = Completer<void>();
-  int attempts = 0;
-  VoidCallback? _listener;
-  @override
-  bool isSessionEndedByServer = false;
-  @override
-  void addListener(VoidCallback listener) => _listener = listener;
-  @override
-  void removeListener(VoidCallback listener) => _listener = null;
-
-  void endSession() {
-    isSessionEndedByServer = true;
-    _listener?.call();
-  }
-
-  @override
-  Future<void> reconnectAfterServerEnd() async {
-    attempts++;
-    await reconnected.future;
-    isSessionEndedByServer = false;
-    _listener?.call();
-  }
 }
