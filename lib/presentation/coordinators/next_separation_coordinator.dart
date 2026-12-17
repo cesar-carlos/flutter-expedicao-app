@@ -1,3 +1,7 @@
+import 'package:data7_expedicao/domain/models/situation/situation_model.dart';
+import 'package:data7_expedicao/domain/models/situation/expedition_situation_model.dart';
+import 'package:data7_expedicao/domain/usecases/resolve_separation_user_link/resolve_separation_user_link_params.dart';
+import 'package:data7_expedicao/domain/usecases/resolve_separation_user_link/resolve_separation_user_link_usecase.dart';
 import 'package:data7_expedicao/core/results/index.dart';
 import 'package:data7_expedicao/domain/models/separate_consultation_model.dart';
 import 'package:data7_expedicao/domain/services/i_user_session_service.dart';
@@ -55,26 +59,29 @@ class NextSeparationReady extends NextSeparationResult {
 }
 
 class NextSeparationCoordinator {
+  final ResolveSeparationUserLinkUseCase _resolveLink;
   final IUserSessionService _userSessionService;
   final NextSeparationUserUseCase _nextSeparationUserUseCase;
   final GetSeparationConsultationUseCase _getSeparationConsultationUseCase;
 
   const NextSeparationCoordinator({
+    required ResolveSeparationUserLinkUseCase resolveLink,
     required IUserSessionService userSessionService,
     required NextSeparationUserUseCase nextSeparationUserUseCase,
     required GetSeparationConsultationUseCase getSeparationConsultationUseCase,
-  }) : _userSessionService = userSessionService,
+  }) : _resolveLink = resolveLink,
+       _userSessionService = userSessionService,
        _nextSeparationUserUseCase = nextSeparationUserUseCase,
        _getSeparationConsultationUseCase = getSeparationConsultationUseCase;
 
   Future<NextSeparationResult> findNextSeparation() async {
     final appUser = await _userSessionService.loadUserSession();
 
-    if (appUser?.userSystemModel == null) {
+    if (appUser == null || appUser.ativo != Situation.ativo || appUser.userSystemModel?.ativo != Situation.ativo) {
       return const NextSeparationSessionError();
     }
 
-    final userSystemModel = appUser!.userSystemModel!;
+    final userSystemModel = appUser.userSystemModel!;
     final params = NextSeparationUserParams(
       codEmpresa: userSystemModel.codEmpresa ?? 0,
       codUsuario: userSystemModel.codUsuario,
@@ -90,20 +97,11 @@ class NextSeparationCoordinator {
 
     final success = result.getOrNull();
     if (success != null) {
-      if (!success.hasSeparation) {
-        return NextSeparationEmpty(success.message);
-      }
-
-      final separation = success.separation!;
-      if (separation.codUsuario != params.codUsuario) {
-        return NextSeparationAssignmentError(separation.codSepararEstoque);
-      }
+      final document = success.codSepararEstoque;
+      if (document == null) return const NextSeparationEmpty('Não há separações disponíveis para o seu setor.');
 
       final consultResult = await _getSeparationConsultationUseCase.call(
-        GetSeparationConsultationParams(
-          codEmpresa: separation.codEmpresa,
-          codSepararEstoque: separation.codSepararEstoque,
-        ),
+        GetSeparationConsultationParams(codEmpresa: params.codEmpresa, codSepararEstoque: document),
       );
 
       if (consultResult.isError()) {
@@ -114,9 +112,35 @@ class NextSeparationCoordinator {
 
       final separateConsultation = consultResult.getOrNull();
       if (separateConsultation == null) {
-        return NextSeparationNotFound(separation.codSepararEstoque);
+        return NextSeparationNotFound(document);
       }
 
+      if (separateConsultation.codEmpresa != params.codEmpresa ||
+          separateConsultation.codSepararEstoque != document ||
+          (separateConsultation.situacao != ExpeditionSituation.aguardando &&
+              separateConsultation.situacao != ExpeditionSituation.separando)) {
+        return const NextSeparationConsultError('Documento divergente ou indisponível para separação.');
+      }
+      final link = await _resolveLink(
+        ResolveSeparationUserLinkParams(
+          separation: separateConsultation,
+          codUsuario: params.codUsuario,
+          codSetorEstoque: params.codSetorEstoque!,
+        ),
+      );
+      if (link.isError()) return const NextSeparationConsultError('Não foi possível confirmar o vínculo do setor.');
+      if (link.getOrNull() != true) return NextSeparationAssignmentError(document);
+      final session = await _userSessionService.loadUserSession();
+      final current = session?.userSystemModel;
+      if (session?.codLoginApp != appUser.codLoginApp ||
+          session?.ativo != Situation.ativo ||
+          current == null ||
+          current.codEmpresa != params.codEmpresa ||
+          current.codUsuario != params.codUsuario ||
+          current.codSetorEstoque != params.codSetorEstoque ||
+          current.ativo != userSystemModel.ativo) {
+        return const NextSeparationSessionError();
+      }
       return NextSeparationReady(separateConsultation);
     }
 

@@ -1,341 +1,133 @@
+import 'dart:convert';
+import 'package:data7_expedicao/data/repositories/next_separation_repository_impl.dart';
 import 'package:flutter_test/flutter_test.dart';
-
-import 'package:data7_expedicao/core/errors/app_error.dart';
-import 'package:data7_expedicao/core/results/index.dart';
-import 'package:data7_expedicao/core/utils/i_logger.dart';
-import 'package:data7_expedicao/di/locator.dart';
-import 'package:data7_expedicao/domain/models/pagination/query_builder.dart';
-import 'package:data7_expedicao/domain/models/separation_user_sector_consultation_model.dart';
-import 'package:data7_expedicao/domain/models/separation_user_sector_model.dart';
-import 'package:data7_expedicao/domain/models/situation/expedition_situation_model.dart';
 import 'package:data7_expedicao/domain/models/situation/situation_model.dart';
 import 'package:data7_expedicao/domain/models/user_system_models.dart';
-import 'package:data7_expedicao/domain/repositories/basic_consultation_repository.dart';
-import 'package:data7_expedicao/domain/repositories/basic_repository.dart';
-import 'package:data7_expedicao/domain/usecases/next_separation_user/next_separation_user_failure.dart';
 import 'package:data7_expedicao/domain/usecases/next_separation_user/next_separation_user_params.dart';
 import 'package:data7_expedicao/domain/usecases/next_separation_user/next_separation_user_usecase.dart';
-import 'package:data7_expedicao/domain/usecases/register_separation_user_sector/register_separation_user_sector_usecase.dart';
 
 void main() {
-  setUpAll(() {
-    if (locator.isRegistered<ILogger>()) {
-      locator.unregister<ILogger>();
+  late _Socket socket;
+  late NextSeparationUserUseCase useCase;
+  setUp(() {
+    socket = _Socket();
+    useCase = NextSeparationUserUseCase(NextSeparationRepositoryImpl(socket: socket));
+  });
+
+  for (final status in ['NOVA', 'RETOMADA', 'VAZIA']) {
+    test('should validate one atomic request when the result is $status', () async {
+      socket.receipt['Resultado'] = status;
+      if (status == 'VAZIA') socket.receipt['CodSepararEstoque'] = null;
+      final result = await useCase(_createValidParams());
+      expect(result.isSuccess(), true);
+      expect(result.getOrNull()?.codSepararEstoque, status == 'VAZIA' ? null : 123);
+      expect(socket.events, ['session separar.usuario.setor.proxima']);
+      expect(socket.payload, {
+        'Session': 'session',
+        'ResponseIn': isNotEmpty,
+        'Mutation': [
+          {
+            'CodEmpresa': 1,
+            'CodUsuario': 1,
+            'CodSetorEstoque': 100,
+            'EstacaoSeparacao': isA<String>().having((s) => s.length, 'length', inInclusiveRange(1, 30)),
+          },
+        ],
+      });
+      expect(socket.removed, socket.payload['ResponseIn']);
+    });
+  }
+
+  test('should reject invalid identities before sending', () async {
+    for (final params in [
+      _createInvalidParams(),
+      _createInvalidParams(codEmpresa: 2, codUsuario: 1),
+      NextSeparationUserParams(
+        codEmpresa: 1,
+        codUsuario: 1,
+        codSetorEstoque: 0,
+        userSystemModel: _createTestUserSystemModel(),
+      ),
+    ]) {
+      expect((await useCase(params)).isError(), true);
     }
-    locator.registerLazySingleton<ILogger>(() => _FakeLogger());
+    expect(socket.events, isEmpty);
   });
 
-  tearDownAll(() {
-    if (locator.isRegistered<ILogger>()) {
-      locator.unregister<ILogger>();
+  test('should reject double tap and only resume after explicit request when response is lost', () async {
+    socket.fail = true;
+    final first = useCase(_createValidParams());
+    final second = useCase(_createValidParams());
+    expect((await second).isError(), true);
+    expect((await first).isError(), true);
+    expect(socket.events, hasLength(1));
+    socket.fail = false;
+    socket.receipt['Resultado'] = 'RETOMADA';
+    expect((await useCase(_createValidParams())).getOrNull()?.codSepararEstoque, 123);
+    expect(socket.events, hasLength(2));
+  });
+
+  testWidgets('should release the listener without retry when the server never replies', (tester) async {
+    socket.count = -1;
+    final pending = useCase(_createValidParams());
+    await tester.pump();
+    await tester.pump(const Duration(seconds: 31));
+    expect((await pending).isError(), true);
+    expect(socket.events, hasLength(1));
+    expect(socket.removed, socket.payload['ResponseIn']);
+  });
+
+  test('should refuse malformed receipts without a second mutation', () async {
+    for (final change in <Map<String, dynamic>>[
+      {'CodEmpresa': 2},
+      {'CodUsuario': 2},
+      {'CodSetorEstoque': 2},
+      {'CodUsuario': 1.0},
+      {'Resultado': 'VAZIA'},
+      {'Resultado': 'OUTRA'},
+      {'CodSepararEstoque': null},
+      {'CodSepararEstoque': 0},
+      {'CodSepararEstoque': 2147483648},
+      {'CodSepararEstoque': '123'},
+      {'extra': 1},
+    ]) {
+      final original = {...socket.receipt};
+      socket.receipt.addAll(change);
+      expect((await useCase(_createValidParams())).isError(), true, reason: change.toString());
+      socket.receipt = original;
     }
+    for (final count in [0, 2]) {
+      socket.count = count;
+      expect((await useCase(_createValidParams())).isError(), true);
+    }
+    expect(socket.events, hasLength(13));
   });
-
-  group('NextSeparationUserUseCase', () {
-    late _FakeSeparationUserSectorConsultationRepository consultationRepository;
-    late _FakeSeparationUserSectorRepository registrationRepository;
-    late NextSeparationUserUseCase useCase;
-
-    setUp(() {
-      consultationRepository = _FakeSeparationUserSectorConsultationRepository();
-      registrationRepository = _FakeSeparationUserSectorRepository();
-      useCase = NextSeparationUserUseCase(
-        separationUserSectorRepository: consultationRepository,
-        getRegisterUseCase: () => RegisterSeparationUserSectorUseCase(repository: registrationRepository),
-        logger: _FakeLogger(),
-      );
-      consultationRepository.reset();
-      registrationRepository.reset();
-    });
-
-    group('parameter validation', () {
-      test('should return invalidParams when codUsuario is invalid', () async {
-        final params = _createInvalidParams(codUsuario: 0);
-
-        final result = await useCase.call(params);
-
-        expect(result.isError(), isTrue);
-        final failure = result.exceptionOrNull() as NextSeparationUserFailure;
-        expect(failure.type, equals(NextSeparationUserFailureType.invalidParams));
-        expect(failure.details, contains('Código do usuário deve ser maior que zero'));
-      });
-
-      test('should return invalidParams when codEmpresa is invalid', () async {
-        final params = _createInvalidParams(codEmpresa: 0);
-
-        final result = await useCase.call(params);
-
-        expect(result.isError(), isTrue);
-        final failure = result.exceptionOrNull() as NextSeparationUserFailure;
-        expect(failure.type, equals(NextSeparationUserFailureType.invalidParams));
-      });
-
-      test('should return invalidParams when userSystemModel is null', () async {
-        final params = const NextSeparationUserParams(
-          codEmpresa: 1,
-          codUsuario: 1,
-          codSetorEstoque: 100,
-          userSystemModel: null,
-        );
-
-        final result = await useCase.call(params);
-
-        expect(result.isError(), isTrue);
-        final failure = result.exceptionOrNull() as NextSeparationUserFailure;
-        expect(failure.type, equals(NextSeparationUserFailureType.invalidParams));
-      });
-
-      test('should return userWithoutSector when codSetorEstoque is missing', () async {
-        final params = NextSeparationUserParams(
-          codEmpresa: 1,
-          codUsuario: 1,
-          codSetorEstoque: null,
-          userSystemModel: _createTestUserSystemModel(),
-        );
-
-        final result = await useCase.call(params);
-
-        expect(result.isError(), isTrue);
-        final failure = result.exceptionOrNull() as NextSeparationUserFailure;
-        expect(failure.type, equals(NextSeparationUserFailureType.userWithoutSector));
-      });
-    });
-
-    group('completed separation should not be returned', () {
-      test('should return notFound when only completed work exists for the sector', () async {
-        final completedSeparation = createMockCompletedSeparation(codUsuario: 1, nomeUsuario: 'Test User');
-        consultationRepository.setCompletedSeparation(completedSeparation);
-
-        final result = await useCase.call(_createValidParams());
-
-        expect(result.isSuccess(), isTrue);
-        final success = result.getOrNull()!;
-        expect(success.hasSeparation, isFalse);
-        expect(success.message, equals('Não existe separação pendente para este usuário'));
-      });
-
-      test('should keep searching other pages until it finds a real pending separation', () async {
-        final completedSeparations = List<SeparationUserSectorConsultationModel>.generate(
-          20,
-          (index) =>
-              createMockCompletedSeparation(codUsuario: 1, nomeUsuario: 'Test User', codSepararEstoque: 100 + index),
-        );
-        final pendingSeparation = createMockSeparationWithPendingItems(
-          codUsuario: 1,
-          nomeUsuario: 'Test User',
-          codSepararEstoque: 999,
-        );
-
-        consultationRepository.setExistingSeparations([...completedSeparations, pendingSeparation]);
-
-        final result = await useCase.call(_createValidParams());
-
-        expect(result.isSuccess(), isTrue);
-        final success = result.getOrNull()!;
-        expect(success.hasSeparation, isTrue);
-        expect(success.separation!.codSepararEstoque, equals(999));
-      });
-    });
-
-    group('priority 1', () {
-      test('should return the user separation with pending items', () async {
-        final pendingSeparation = createMockSeparationWithPendingItems(codUsuario: 1, nomeUsuario: 'Test User');
-        consultationRepository.setPendingItemsSeparation(pendingSeparation);
-
-        final result = await useCase.call(_createValidParams());
-
-        expect(result.isSuccess(), isTrue);
-        final success = result.getOrNull()!;
-        expect(success.hasSeparation, isTrue);
-        expect(success.separation!.codSepararEstoque, equals(pendingSeparation.codSepararEstoque));
-        expect(success.separation!.quantidadeItensSetor, equals(10.0));
-        expect(success.separation!.quantidadeItensSeparacaoSetor, equals(5.0));
-      });
-
-      test('should not register assignment when returning an existing pending separation', () async {
-        final pendingSeparation = createMockSeparationWithPendingItems(codUsuario: 1, nomeUsuario: 'Test User');
-        consultationRepository.setPendingItemsSeparation(pendingSeparation);
-
-        await useCase.call(_createValidParams());
-
-        expect(registrationRepository.insertCount, equals(0));
-      });
-    });
-
-    group('priority 2', () {
-      test('should find a new separation and register assignment', () async {
-        final newSeparation = createMockNewSeparation();
-        consultationRepository.setNewSeparations([newSeparation]);
-
-        final result = await useCase.call(_createValidParams());
-
-        expect(result.isSuccess(), isTrue);
-        final success = result.getOrNull()!;
-        expect(success.hasSeparation, isTrue);
-        expect(success.separation!.codSepararEstoque, equals(newSeparation.codSepararEstoque));
-        expect(registrationRepository.insertCount, equals(1));
-        expect(registrationRepository.lastInsert?.codUsuario, equals(1));
-        expect(registrationRepository.lastInsert?.codSepararEstoque, equals(newSeparation.codSepararEstoque));
-      });
-
-      test('should ask for unassigned rows without a sector quantity comparison in Where', () async {
-        consultationRepository.setNewSeparations([createMockNewSeparation()]);
-
-        await useCase.call(_createValidParams());
-
-        final query = consultationRepository.lastNewQuery;
-        expect(query, isNotNull);
-        expect(
-          query!.params.any((param) => param.key == 'CodUsuario' && param.operator == 'IS NULL'),
-          isTrue,
-        );
-        expect(query.params.any((param) => param.key == 'QuantidadeItensSetor'), isFalse);
-        expect(query.params.any((param) => param.key == 'QuantidadeItensSeparacaoSetor'), isFalse);
-      });
-
-      test('should skip completed unassigned rows and assign the next pending one', () async {
-        final completedSeparations = List<SeparationUserSectorConsultationModel>.generate(
-          20,
-          (index) => createMockNewSeparation(
-            codSepararEstoque: 300 + index,
-            quantidadeItensSetor: 10.0,
-            quantidadeItensSeparacaoSetor: 10.0,
-          ),
-        );
-        final pendingSeparation = createMockNewSeparation(codSepararEstoque: 999);
-
-        consultationRepository.setNewSeparations([...completedSeparations, pendingSeparation]);
-
-        final result = await useCase.call(_createValidParams());
-
-        expect(result.isSuccess(), isTrue);
-        final success = result.getOrNull()!;
-        expect(success.hasSeparation, isTrue);
-        expect(success.separation!.codSepararEstoque, equals(999));
-        expect(registrationRepository.insertCount, equals(1));
-        expect(registrationRepository.lastInsert?.codSepararEstoque, equals(999));
-      });
-
-      test('should return notFound when unassigned rows have no pending sector quantity', () async {
-        consultationRepository.setNewSeparations([
-          createMockNewSeparation(quantidadeItensSetor: 10.0, quantidadeItensSeparacaoSetor: 10.0),
-        ]);
-
-        final result = await useCase.call(_createValidParams());
-
-        expect(result.isSuccess(), isTrue);
-        final success = result.getOrNull()!;
-        expect(success.hasSeparation, isFalse);
-        expect(registrationRepository.insertCount, equals(0));
-      });
-    });
-
-    group('assignment retry', () {
-      test('should try the next available candidate when first assignment fails', () async {
-        consultationRepository.setNewSeparations([
-          createMockNewSeparation(codSepararEstoque: 301),
-          createMockNewSeparation(codSepararEstoque: 302),
-        ]);
-        registrationRepository.setShouldFailFirstTime(true);
-
-        final result = await useCase.call(_createValidParams());
-
-        expect(registrationRepository.insertCount, equals(2));
-        expect(result.isSuccess(), isTrue);
-        final success = result.getOrNull()!;
-        expect(success.hasSeparation, isTrue);
-        expect(success.separation!.codSepararEstoque, equals(302));
-      });
-
-      test('should fail explicitly when assignment reaches max retries', () async {
-        consultationRepository.setNewSeparations([
-          createMockNewSeparation(codSepararEstoque: 301),
-          createMockNewSeparation(codSepararEstoque: 302),
-          createMockNewSeparation(codSepararEstoque: 303),
-        ]);
-        registrationRepository.setAlwaysFail(true);
-
-        final result = await useCase.call(_createValidParams());
-
-        expect(registrationRepository.insertCount, equals(3));
-        expect(result.isError(), isTrue);
-        final failure = result.exceptionOrNull() as NextSeparationUserFailure;
-        expect(failure.type, equals(NextSeparationUserFailureType.assignmentFailed));
-      });
-
-      test('should fail explicitly when there was a candidate but no assignment succeeded', () async {
-        consultationRepository.setNewSeparations([createMockNewSeparation()]);
-        registrationRepository.setAlwaysFail(true);
-
-        final result = await useCase.call(_createValidParams());
-
-        expect(result.isError(), isTrue);
-        final failure = result.exceptionOrNull() as NextSeparationUserFailure;
-        expect(failure.type, equals(NextSeparationUserFailureType.assignmentFailed));
-      });
-    });
-
-    group('priority precedence', () {
-      test('should prefer pending separation over new separation', () async {
-        final pendingSeparation = createMockSeparationWithPendingItems(
-          codUsuario: 1,
-          nomeUsuario: 'Test User',
-          codSepararEstoque: 200,
-        );
-        final newSeparation = createMockNewSeparation(codSepararEstoque: 300);
-
-        consultationRepository.setPendingItemsSeparation(pendingSeparation);
-        consultationRepository.setNewSeparations([newSeparation]);
-
-        final result = await useCase.call(_createValidParams());
-
-        final success = result.getOrNull()!;
-        expect(success.separation!.codSepararEstoque, equals(200));
-      });
-
-      test('should use priority 2 when there is no pending separation', () async {
-        final newSeparation = createMockNewSeparation();
-        consultationRepository.setNewSeparations([newSeparation]);
-
-        final result = await useCase.call(_createValidParams());
-
-        final success = result.getOrNull()!;
-        expect(success.separation!.codSepararEstoque, equals(newSeparation.codSepararEstoque));
-      });
-    });
-
-    group('not found scenarios', () {
-      test('should return notFound when there are no separations', () async {
-        final result = await useCase.call(_createValidParams());
-
-        expect(result.isSuccess(), isTrue);
-        final success = result.getOrNull()!;
-        expect(success.hasSeparation, isFalse);
-        expect(success.message, equals('Não existe separação pendente para este usuário'));
-      });
-    });
-
-    group('error handling', () {
-      test('should return networkError when repository throws DataError', () async {
-        consultationRepository.setError(DataError(message: 'Erro de conexão'));
-
-        final result = await useCase.call(_createValidParams());
-
-        expect(result.isError(), isTrue);
-        expect(result.exceptionOrNull(), isA<NetworkFailure>());
-      });
-
-      test('should return unknownError when repository throws generic exception', () async {
-        consultationRepository.setError(Exception('Erro inesperado'));
-
-        final result = await useCase.call(_createValidParams());
-
-        expect(result.isError(), isTrue);
-        final failure = result.exceptionOrNull() as NextSeparationUserFailure;
-        expect(failure.type, equals(NextSeparationUserFailureType.unknownError));
-      });
-    });
-  });
+}
+
+class _Socket {
+  final id = 'session';
+  final events = <String>[];
+  late Map<String, dynamic> payload;
+  late void Function(dynamic) respond;
+  String? removed;
+  int count = 1;
+  bool fail = false;
+  Map<String, dynamic> receipt = {
+    'CodEmpresa': 1,
+    'CodUsuario': 1,
+    'CodSetorEstoque': 100,
+    'CodSepararEstoque': 123,
+    'Resultado': 'NOVA',
+  };
+  void on(String event, void Function(dynamic) callback) => respond = callback;
+  void off(String event) => removed = event;
+  void emit(String event, String body) {
+    events.add(event);
+    payload = jsonDecode(body) as Map<String, dynamic>;
+    if (count < 0) return;
+    if (fail) throw Exception('Resposta perdida');
+    respond({'Mutation': List.filled(count, receipt)});
+  }
 }
 
 NextSeparationUserParams _createValidParams() {
@@ -388,225 +180,4 @@ UserSystemModel _createTestUserSystemModel() {
     excluiCarrinhoOutroUsuario: Situation.inativo,
     expedicaoEntregaBalcaoPreVenda: Situation.inativo,
   );
-}
-
-SeparationUserSectorConsultationModel createMockCompletedSeparation({
-  required int codUsuario,
-  required String nomeUsuario,
-  int codSepararEstoque = 100,
-}) {
-  return SeparationUserSectorConsultationModel(
-    codEmpresa: 1,
-    codSepararEstoque: codSepararEstoque,
-    separarEstoqueSituacao: ExpeditionSituation.separando,
-    codSetorEstoque: 100,
-    descricaoSetorEstoque: 'Setor Teste',
-    codPrioridade: 1,
-    descricaoPrioridade: 'Normal',
-    prioridade: 1,
-    quantidadeItens: 10.0,
-    quantidadeItensSeparacao: 10.0,
-    quantidadeItensSetor: 10.0,
-    quantidadeItensSeparacaoSetor: 10.0,
-    carrinhosAbertosUsuario: 'N',
-    codUsuario: codUsuario,
-    nomeUsuario: nomeUsuario,
-    estacaoSeparacao: null,
-  );
-}
-
-SeparationUserSectorConsultationModel createMockSeparationWithPendingItems({
-  required int codUsuario,
-  required String nomeUsuario,
-  int codSepararEstoque = 200,
-}) {
-  return SeparationUserSectorConsultationModel(
-    codEmpresa: 1,
-    codSepararEstoque: codSepararEstoque,
-    separarEstoqueSituacao: ExpeditionSituation.separando,
-    codSetorEstoque: 100,
-    descricaoSetorEstoque: 'Setor Teste',
-    codPrioridade: 1,
-    descricaoPrioridade: 'Normal',
-    prioridade: 1,
-    quantidadeItens: 10.0,
-    quantidadeItensSeparacao: 5.0,
-    quantidadeItensSetor: 10.0,
-    quantidadeItensSeparacaoSetor: 5.0,
-    carrinhosAbertosUsuario: 'N',
-    codUsuario: codUsuario,
-    nomeUsuario: nomeUsuario,
-    estacaoSeparacao: null,
-  );
-}
-
-SeparationUserSectorConsultationModel createMockNewSeparation({
-  int codSepararEstoque = 300,
-  double quantidadeItensSetor = 10.0,
-  double quantidadeItensSeparacaoSetor = 0.0,
-}) {
-  return SeparationUserSectorConsultationModel(
-    codEmpresa: 1,
-    codSepararEstoque: codSepararEstoque,
-    separarEstoqueSituacao: ExpeditionSituation.aguardando,
-    codSetorEstoque: 100,
-    descricaoSetorEstoque: 'Setor Teste',
-    codPrioridade: 1,
-    descricaoPrioridade: 'Normal',
-    prioridade: 1,
-    quantidadeItens: 10.0,
-    quantidadeItensSeparacao: quantidadeItensSeparacaoSetor,
-    quantidadeItensSetor: quantidadeItensSetor,
-    quantidadeItensSeparacaoSetor: quantidadeItensSeparacaoSetor,
-    carrinhosAbertosUsuario: 'N',
-    codUsuario: null,
-    nomeUsuario: null,
-    estacaoSeparacao: null,
-  );
-}
-
-class _FakeSeparationUserSectorConsultationRepository
-    implements BasicConsultationRepository<SeparationUserSectorConsultationModel> {
-  final List<SeparationUserSectorConsultationModel> _existingSeparations = [];
-  final List<SeparationUserSectorConsultationModel> _newSeparations = [];
-  QueryBuilder? lastNewQuery;
-  Object? _error;
-
-  void setCompletedSeparation(SeparationUserSectorConsultationModel separation) {
-    _existingSeparations
-      ..clear()
-      ..add(separation);
-  }
-
-  void setPendingItemsSeparation(SeparationUserSectorConsultationModel separation) {
-    _existingSeparations
-      ..clear()
-      ..add(separation);
-  }
-
-  void setExistingSeparations(List<SeparationUserSectorConsultationModel> separations) {
-    _existingSeparations
-      ..clear()
-      ..addAll(separations);
-  }
-
-  void setNewSeparation(SeparationUserSectorConsultationModel separation) {
-    _newSeparations
-      ..clear()
-      ..add(separation);
-  }
-
-  void setNewSeparations(List<SeparationUserSectorConsultationModel> separations) {
-    _newSeparations
-      ..clear()
-      ..addAll(separations);
-  }
-
-  void setError(Object error) {
-    _error = error;
-  }
-
-  void reset() {
-    _existingSeparations.clear();
-    _newSeparations.clear();
-    lastNewQuery = null;
-    _error = null;
-  }
-
-  @override
-  Future<List<SeparationUserSectorConsultationModel>> selectConsultation(dynamic queryBuilder) async {
-    if (_error != null) {
-      throw _error!;
-    }
-
-    final builder = queryBuilder as QueryBuilder;
-    final isNewSeparationQuery = builder.params.any(
-      (param) => param.key == 'CodUsuario' && param.operator == 'IS NULL',
-    );
-    final limit = builder.pagination?.limit ?? 1000;
-    final offset = builder.pagination?.offset ?? 0;
-
-    if (isNewSeparationQuery) {
-      lastNewQuery = builder;
-      return _slicePage(_newSeparations, offset: offset, limit: limit);
-    }
-
-    return _slicePage(_existingSeparations, offset: offset, limit: limit);
-  }
-
-  List<SeparationUserSectorConsultationModel> _slicePage(
-    List<SeparationUserSectorConsultationModel> source, {
-    required int offset,
-    required int limit,
-  }) {
-    if (offset >= source.length) {
-      return [];
-    }
-
-    final end = (offset + limit) > source.length ? source.length : offset + limit;
-    return source.sublist(offset, end);
-  }
-}
-
-class _FakeSeparationUserSectorRepository implements BasicRepository<SeparationUserSectorModel> {
-  int _insertCount = 0;
-  SeparationUserSectorModel? _lastInsert;
-  bool _shouldFailFirstTime = false;
-  bool _alwaysFail = false;
-
-  void setShouldFailFirstTime(bool shouldFail) {
-    _shouldFailFirstTime = shouldFail;
-  }
-
-  void setAlwaysFail(bool alwaysFail) {
-    _alwaysFail = alwaysFail;
-  }
-
-  void reset() {
-    _insertCount = 0;
-    _lastInsert = null;
-    _shouldFailFirstTime = false;
-    _alwaysFail = false;
-  }
-
-  @override
-  Future<List<SeparationUserSectorModel>> select(QueryBuilder queryBuilder) async => [];
-
-  @override
-  Future<List<SeparationUserSectorModel>> insert(SeparationUserSectorModel model) async {
-    _insertCount++;
-    _lastInsert = model;
-
-    if (_alwaysFail || (_shouldFailFirstTime && _insertCount == 1)) {
-      throw DataError(message: 'Erro de inserção simulado');
-    }
-
-    return [model];
-  }
-
-  @override
-  Future<List<SeparationUserSectorModel>> update(SeparationUserSectorModel model) async => [];
-
-  @override
-  Future<List<SeparationUserSectorModel>> delete(SeparationUserSectorModel model) async => [];
-
-  int get insertCount => _insertCount;
-  SeparationUserSectorModel? get lastInsert => _lastInsert;
-}
-
-class _FakeLogger implements ILogger {
-  @override
-  void debug(String message, {String? tag, Object? error, StackTrace? stackTrace}) {}
-
-  @override
-  void error(String message, {String? tag, Object? error, StackTrace? stackTrace}) {}
-
-  @override
-  void info(String message, {String? tag}) {}
-
-  @override
-  void severe(String message, {String? tag, Object? error, StackTrace? stackTrace}) {}
-
-  @override
-  void warning(String message, {String? tag, Object? error, StackTrace? stackTrace}) {}
 }

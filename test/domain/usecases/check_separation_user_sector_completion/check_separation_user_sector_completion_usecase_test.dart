@@ -34,19 +34,23 @@ void main() {
       expect(result.exceptionOrNull(), isA<ValidationFailure>());
     });
 
-    test('deve retornar false quando nao houver registros do usuario/setor', () async {
+    test('deve bloquear inclusão quando nao houver registros do usuario/setor', () async {
       repository.setResult([]);
       final params = _validParams();
 
       final result = await useCase.call(params);
 
-      expect(result.isSuccess(), isTrue);
-      expect(result.getOrNull(), isFalse);
+      expect(result.isError(), isTrue);
     });
 
     test('deve retornar true quando setor estiver concluido e sem carrinhos abertos', () async {
       repository.setResult([
-        _createRecord(quantidadeItensSetor: 10, quantidadeItensSeparacaoSetor: 10, carrinhosAbertosUsuario: 'N'),
+        _createRecord(
+          quantidadeItensSetor: 10,
+          quantidadeItensSeparacaoSetor: 10,
+          carrinhosAbertosUsuario: 'N',
+          completed: true,
+        ),
       ]);
       final params = _validParams();
 
@@ -54,6 +58,46 @@ void main() {
 
       expect(result.isSuccess(), isTrue);
       expect(result.getOrNull(), isTrue);
+    });
+
+    test('should require unique confirmed coverage when shortage covers the remaining units', () async {
+      final json = {
+        'CodEmpresa': 1,
+        'CodSepararEstoque': 100,
+        'CodSetorEstoque': 10,
+        'CodUsuario': 1,
+        'QuantidadeItensSetor': 8,
+        'QuantidadeItensSeparacaoSetor': 3,
+        'QuantidadeItensFaltaEstoqueSetor': 5,
+        'QuantidadeItensFaltaEstoque': 6.25,
+        'UsuarioConcluiuSetor': 'S',
+        'SetorCoberto': 'S',
+        'CarrinhosAbertosUsuario': 'N',
+      };
+      final row = SeparationUserSectorConsultationModel.fromJson(json);
+      expect(row.quantidadeItensFaltaEstoqueSetor, 5);
+      expect(row.quantidadeItensFaltaEstoque, 6.25);
+      repository.setResult([row]);
+      expect((await useCase(_validParams())).getOrNull(), true);
+      repository.setResult([row.copyWith(codUsuario: 2)]);
+      expect((await useCase(_validParams())).isError(), true);
+      repository.setResult([row, row]);
+      expect((await useCase(_validParams())).isError(), true);
+      repository.setResult([
+        SeparationUserSectorConsultationModel.fromJson({...json, 'UsuarioConcluiuSetor': 'N'}),
+      ]);
+      expect((await useCase(_validParams())).getOrNull(), false);
+      for (final change in [
+        {'CarrinhosAbertosUsuario': 'S'},
+        {'SetorCoberto': 'N'},
+        {'CodUsuario': 2},
+        {'UsuarioConcluiuSetor': null},
+      ]) {
+        repository.setResult([
+          SeparationUserSectorConsultationModel.fromJson({...json, ...change}),
+        ]);
+        expect((await useCase(_validParams())).isError(), true);
+      }
     });
 
     test('deve retornar false quando houver itens pendentes no setor', () async {
@@ -114,6 +158,7 @@ CheckSeparationUserSectorCompletionParams _validParams() {
 SeparationUserSectorConsultationModel _createRecord({
   required double quantidadeItensSetor,
   required double quantidadeItensSeparacaoSetor,
+  bool completed = false,
   required String carrinhosAbertosUsuario,
 }) {
   return SeparationUserSectorConsultationModel(
@@ -129,6 +174,8 @@ SeparationUserSectorConsultationModel _createRecord({
     quantidadeItensSeparacao: 8,
     quantidadeItensSetor: quantidadeItensSetor,
     quantidadeItensSeparacaoSetor: quantidadeItensSeparacaoSetor,
+    setorCoberto: completed ? 'S' : 'N',
+    usuarioConcluiuSetor: completed ? 'S' : 'N',
     carrinhosAbertosUsuario: carrinhosAbertosUsuario,
     codUsuario: 1,
     nomeUsuario: 'Usuario',

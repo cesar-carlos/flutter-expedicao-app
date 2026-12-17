@@ -66,52 +66,38 @@ void main() {
 
     test('retorna ValidationFailure quando params invalidos', () async {
       final result = await useCase.call(
-        ResolveSeparationUserLinkParams(
-          separation: separation(),
-          codUsuario: 0,
-          codSetorEstoque: 7,
-        ),
+        ResolveSeparationUserLinkParams(separation: separation(), codUsuario: 0, codSetorEstoque: 7),
       );
 
       expect(result.isError(), isTrue);
       expect(result.exceptionOrNull(), isA<ValidationFailure>());
     });
 
-    test('quando lista codUsuariosSeparacao preenchida retorna contains usuario', () async {
+    test('should refuse another sector owner when document lists the user', () async {
+      repo.rows = [linkRow(codUsuario: 9)];
       final result = await useCase.call(
-        ResolveSeparationUserLinkParams(
-          separation: separation(usuarios: [5, 9]),
-          codUsuario: 5,
-          codSetorEstoque: 7,
-        ),
-      );
-
-      expect(result.isSuccess(), isTrue);
-      expect(result.getOrNull(), isTrue);
-    });
-
-    test('quando lista codUsuariosSeparacao preenchida retorna false se nao contem', () async {
-      final result = await useCase.call(
-        ResolveSeparationUserLinkParams(
-          separation: separation(usuarios: [9]),
-          codUsuario: 5,
-          codSetorEstoque: 7,
-        ),
+        ResolveSeparationUserLinkParams(separation: separation(usuarios: [5, 9]), codUsuario: 5, codSetorEstoque: 7),
       );
 
       expect(result.isSuccess(), isTrue);
       expect(result.getOrNull(), isFalse);
     });
 
+    test('should accept the sector owner when document list is stale', () async {
+      repo.rows = [linkRow(codUsuario: 5)];
+      final result = await useCase.call(
+        ResolveSeparationUserLinkParams(separation: separation(usuarios: [9]), codUsuario: 5, codSetorEstoque: 7),
+      );
+
+      expect(result.isSuccess(), isTrue);
+      expect(result.getOrNull(), isTrue);
+    });
+
     test('quando lista vazia delega para CheckSeparationUserSectorLinkUseCase', () async {
       repo.rows = [linkRow(codUsuario: 5)];
 
       final result = await useCase.call(
-        ResolveSeparationUserLinkParams(
-          separation: separation(usuarios: const []),
-          codUsuario: 5,
-          codSetorEstoque: 7,
-        ),
+        ResolveSeparationUserLinkParams(separation: separation(usuarios: const []), codUsuario: 5, codSetorEstoque: 7),
       );
 
       expect(result.isSuccess(), isTrue);
@@ -122,11 +108,7 @@ void main() {
       repo.rows = [];
 
       final result = await useCase.call(
-        ResolveSeparationUserLinkParams(
-          separation: separation(usuarios: const []),
-          codUsuario: 5,
-          codSetorEstoque: 7,
-        ),
+        ResolveSeparationUserLinkParams(separation: separation(usuarios: const []), codUsuario: 5, codSetorEstoque: 7),
       );
 
       expect(result.isSuccess(), isTrue);

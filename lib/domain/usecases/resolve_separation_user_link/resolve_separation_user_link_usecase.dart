@@ -6,9 +6,8 @@ import 'package:data7_expedicao/domain/usecases/resolve_separation_user_link/res
 class ResolveSeparationUserLinkUseCase {
   final CheckSeparationUserSectorLinkUseCase _checkLinkUseCase;
 
-  ResolveSeparationUserLinkUseCase({
-    required CheckSeparationUserSectorLinkUseCase checkLinkUseCase,
-  }) : _checkLinkUseCase = checkLinkUseCase;
+  ResolveSeparationUserLinkUseCase({required CheckSeparationUserSectorLinkUseCase checkLinkUseCase})
+    : _checkLinkUseCase = checkLinkUseCase;
 
   Future<Result<bool>> call(ResolveSeparationUserLinkParams params) async {
     if (!params.isValid) {
@@ -16,9 +15,6 @@ class ResolveSeparationUserLinkUseCase {
     }
 
     final separation = params.separation;
-    if (separation.codUsuariosSeparacao.isNotEmpty) {
-      return Success(separation.codUsuariosSeparacao.contains(params.codUsuario));
-    }
 
     return _checkLinkUseCase.call(
       CheckSeparationUserSectorLinkParams(

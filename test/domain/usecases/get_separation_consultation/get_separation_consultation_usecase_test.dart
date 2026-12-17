@@ -43,29 +43,40 @@ void main() {
     });
 
     test('retorna ValidationFailure quando params invalidos', () async {
-      final result = await useCase.call(
-        const GetSeparationConsultationParams(codEmpresa: 0, codSepararEstoque: 100),
-      );
+      final result = await useCase.call(const GetSeparationConsultationParams(codEmpresa: 0, codSepararEstoque: 100));
 
       expect(result.isError(), isTrue);
       expect(result.exceptionOrNull(), isA<ValidationFailure>());
     });
 
     test('retorna DataFailure notFound quando lista vazia', () async {
-      final result = await useCase.call(
-        const GetSeparationConsultationParams(codEmpresa: 1, codSepararEstoque: 100),
-      );
+      final result = await useCase.call(const GetSeparationConsultationParams(codEmpresa: 1, codSepararEstoque: 100));
 
       expect(result.isError(), isTrue);
       expect(result.exceptionOrNull(), isA<DataFailure>());
     });
 
-    test('sucesso retorna primeiro registro', () async {
+    test('should refuse duplicate or mismatched documents when reloading an assignment', () async {
+      for (final rows in [
+        [row(), row()],
+        [row()],
+      ]) {
+        repo.rows = rows;
+        final result = await useCase(
+          GetSeparationConsultationParams(codEmpresa: 1, codSepararEstoque: rows.length == 1 ? 101 : 100),
+        );
+        expect(result.isError(), true);
+      }
+      expect(
+        SeparateConsultationModel.fromJson({...row().toJson(), 'Situacao': 'DESCONHECIDA'}).situacao,
+        ExpeditionSituation.naoLocalizada,
+      );
+    });
+
+    test('sucesso retorna registro único', () async {
       repo.rows = [row()];
 
-      final result = await useCase.call(
-        const GetSeparationConsultationParams(codEmpresa: 1, codSepararEstoque: 100),
-      );
+      final result = await useCase.call(const GetSeparationConsultationParams(codEmpresa: 1, codSepararEstoque: 100));
 
       expect(result.isSuccess(), isTrue);
       expect(result.getOrNull()?.codSepararEstoque, equals(100));
@@ -74,9 +85,7 @@ void main() {
     test('DataError do repositorio vira NetworkFailure', () async {
       repo.throwDataError = true;
 
-      final result = await useCase.call(
-        const GetSeparationConsultationParams(codEmpresa: 1, codSepararEstoque: 100),
-      );
+      final result = await useCase.call(const GetSeparationConsultationParams(codEmpresa: 1, codSepararEstoque: 100));
 
       expect(result.isError(), isTrue);
       final failure = result.exceptionOrNull();

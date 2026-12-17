@@ -15,7 +15,6 @@ class CheckSeparationUserSectorCompletionUseCase {
   static const String _fieldCodEmpresa = 'CodEmpresa';
   static const String _fieldCodSepararEstoque = 'CodSepararEstoque';
   static const String _fieldCodSetorEstoque = 'CodSetorEstoque';
-  static const String _fieldCodUsuario = 'CodUsuario';
 
   Future<Result<bool>> call(CheckSeparationUserSectorCompletionParams params) async {
     if (!params.isValid) {
@@ -25,18 +24,22 @@ class CheckSeparationUserSectorCompletionUseCase {
     final query = QueryBuilder()
       ..equals(_fieldCodEmpresa, params.codEmpresa)
       ..equals(_fieldCodSepararEstoque, params.codSepararEstoque)
-      ..equals(_fieldCodSetorEstoque, params.codSetorEstoque)
-      ..equals(_fieldCodUsuario, params.codUsuario);
+      ..equals(_fieldCodSetorEstoque, params.codSetorEstoque);
 
     try {
       final results = await _repository.selectConsultation(query);
-      if (results.isEmpty) {
-        return const Success(false);
+      if (results.length != 1) return Failure(DataFailure.notFound('Vínculo único do setor'));
+      final row = results.single;
+      if (row.codEmpresa != params.codEmpresa ||
+          row.codSepararEstoque != params.codSepararEstoque ||
+          row.codSetorEstoque != params.codSetorEstoque ||
+          row.codUsuario != params.codUsuario ||
+          !const {'S', 'N'}.contains(row.usuarioConcluiuSetor) ||
+          !const {'S', 'N'}.contains(row.setorCoberto) ||
+          (row.usuarioConcluiuSetor == 'S' && (row.setorCoberto != 'S' || row.carrinhosAbertosUsuario == 'S'))) {
+        return Failure(ValidationFailure.fromErrors(['Dados de conclusão do setor inconsistentes.']));
       }
-
-      final hasPendingWork = results.any(_hasPendingWork);
-      final isSectorCompleted = !hasPendingWork;
-      return Success(isSectorCompleted);
+      return Success(row.usuarioConcluiuSetor == 'S');
     } on DataError catch (e) {
       return Failure(AppFailure.fromCaught(e));
     } on Exception catch (e) {
@@ -45,16 +48,5 @@ class CheckSeparationUserSectorCompletionUseCase {
       // Bug H: catch generico para `Error`s nao capturados por `on Exception`.
       return Failure(UnknownFailure(message: 'Erro inesperado: $e'));
     }
-  }
-
-  static bool hasPendingItems(SeparationUserSectorConsultationModel item) {
-    const cartOpenValue = 'S';
-    final hasPendingItems = item.quantidadeItensSetor > item.quantidadeItensSeparacaoSetor;
-    final hasOpenCarts = item.carrinhosAbertosUsuario == cartOpenValue;
-    return hasPendingItems || hasOpenCarts;
-  }
-
-  bool _hasPendingWork(SeparationUserSectorConsultationModel item) {
-    return hasPendingItems(item);
   }
 }

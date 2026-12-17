@@ -188,7 +188,7 @@ class _SeparationScreenState extends State<SeparationScreen> with TickerProvider
   }
 
   /// Usuários com codSetorEstoque só podem abrir separações em que estejam vinculados.
-  /// Verificação centralizada em ResolveSeparationUserLinkUseCase (listagem ou fallback).
+  /// Verificação centralizada em ResolveSeparationUserLinkUseCase por empresa, documento e setor.
   Future<void> _onSeparationTap(SeparateConsultationModel separation) async {
     final userSessionService = locator<IUserSessionService>();
     final appUser = await userSessionService.loadUserSession();
@@ -404,19 +404,20 @@ class _SeparationScreenState extends State<SeparationScreen> with TickerProvider
 
   /// Busca a próxima separação disponível para o usuário
   Future<void> _findNextSeparation() async {
-    if (!mounted) return;
+    if (!mounted || _isLoadingNextSeparation) return;
 
     setState(() => _isLoadingNextSeparation = true);
 
     try {
       final coordinator = NextSeparationCoordinator(
+        resolveLink: locator<ResolveSeparationUserLinkUseCase>(),
         userSessionService: locator<IUserSessionService>(),
         nextSeparationUserUseCase: locator<NextSeparationUserUseCase>(),
         getSeparationConsultationUseCase: locator<GetSeparationConsultationUseCase>(),
       );
 
       final result = await coordinator.findNextSeparation();
-      if (!mounted) return;
+      if (!mounted || ModalRoute.of(context)?.isCurrent != true) return;
 
       switch (result) {
         case NextSeparationSessionError():
@@ -426,7 +427,7 @@ class _SeparationScreenState extends State<SeparationScreen> with TickerProvider
         case NextSeparationEmpty(:final message):
           _showInfoModal('Nenhuma Separação', message);
         case NextSeparationSearchError(:final message):
-          _showErrorModal('Erro na Busca', message);
+          _showErrorModal('Erro na Busca', '$message Use Próxima Separação novamente para consultar a fila.');
         case NextSeparationAssignmentError(:final codSepararEstoque):
           _showErrorModal(
             'Erro de Atribuição',
@@ -434,11 +435,11 @@ class _SeparationScreenState extends State<SeparationScreen> with TickerProvider
                 'Por favor, tente novamente.',
           );
         case NextSeparationConsultError(:final message):
-          _showErrorModal('Erro na Consulta', message);
+          _showErrorModal('Erro na Consulta', '$message Consulte novamente pelo botão Próxima Separação.');
         case NextSeparationNotFound(:final codSepararEstoque):
           _showErrorModal('Separação Não Encontrada', 'A separação $codSepararEstoque não foi encontrada.');
         case NextSeparationReady(:final separation):
-          context.push(AppRouter.separateItems, extra: separation.toJson());
+          await context.push(AppRouter.separateItems, extra: separation.toJson());
       }
     } catch (e, stackTrace) {
       AppLogger.error(

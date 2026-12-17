@@ -15,7 +15,6 @@ class CheckSeparationUserSectorLinkUseCase {
   static const String _fieldCodEmpresa = 'CodEmpresa';
   static const String _fieldCodSepararEstoque = 'CodSepararEstoque';
   static const String _fieldCodSetorEstoque = 'CodSetorEstoque';
-  static const String _fieldCodUsuario = 'CodUsuario';
 
   Future<Result<bool>> call(CheckSeparationUserSectorLinkParams params) async {
     if (!params.isValid) {
@@ -25,12 +24,18 @@ class CheckSeparationUserSectorLinkUseCase {
     final query = QueryBuilder()
       ..equals(_fieldCodEmpresa, params.codEmpresa)
       ..equals(_fieldCodSepararEstoque, params.codSepararEstoque)
-      ..equals(_fieldCodSetorEstoque, params.codSetorEstoque)
-      ..equals(_fieldCodUsuario, params.codUsuario);
+      ..equals(_fieldCodSetorEstoque, params.codSetorEstoque);
 
     try {
       final results = await _repository.selectConsultation(query);
-      return Success(results.isNotEmpty);
+      if (results.length != 1) return const Success(false);
+      final row = results.single;
+      return Success(
+        row.codEmpresa == params.codEmpresa &&
+            row.codSepararEstoque == params.codSepararEstoque &&
+            row.codSetorEstoque == params.codSetorEstoque &&
+            row.codUsuario == params.codUsuario,
+      );
     } on DataError catch (e) {
       return Failure(AppFailure.fromCaught(e));
     } on Exception catch (e) {

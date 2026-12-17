@@ -61,7 +61,7 @@ class SeparateConsultationModel {
       codOrigem: json['CodOrigem'] ?? 0,
       codTipoOperacaoExpedicao: json['CodTipoOperacaoExpedicao'] ?? 0,
       nomeTipoOperacaoExpedicao: json['NomeTipoOperacaoExpedicao'] ?? '',
-      situacao: ExpeditionSituation.fromCode(json['Situacao']?.toString() ?? '') ?? ExpeditionSituation.aguardando,
+      situacao: ExpeditionSituation.fromCode(json['Situacao']?.toString() ?? '') ?? ExpeditionSituation.naoLocalizada,
       tipoEntidade: EntityType.fromCode(json['TipoEntidade']?.toString() ?? '') ?? EntityType.cliente,
       dataEmissao: DateHelper.tryStringToDate(json['DataEmissao']),
       horaEmissao: json['HoraEmissao'] ?? '',

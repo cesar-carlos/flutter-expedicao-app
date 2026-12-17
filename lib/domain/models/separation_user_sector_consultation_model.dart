@@ -17,6 +17,10 @@ class SeparationUserSectorConsultationModel {
   final double quantidadeItensSetor;
   final double quantidadeItensSeparacaoSetor;
   final String carrinhosAbertosUsuario;
+  final String? setorCoberto;
+  final String? usuarioConcluiuSetor;
+  final num? quantidadeItensFaltaEstoqueSetor;
+  final num? quantidadeItensFaltaEstoque;
   final int? codUsuario;
   final String? nomeUsuario;
   final String? estacaoSeparacao;
@@ -35,16 +39,16 @@ class SeparationUserSectorConsultationModel {
     required this.quantidadeItensSetor,
     required this.quantidadeItensSeparacaoSetor,
     required this.carrinhosAbertosUsuario,
+    this.setorCoberto,
+    this.usuarioConcluiuSetor,
+    this.quantidadeItensFaltaEstoqueSetor,
+    this.quantidadeItensFaltaEstoque,
     this.codUsuario,
     this.nomeUsuario,
     this.estacaoSeparacao,
   });
 
-  SeparationUserSectorConsultationModel copyWith({
-    int? codUsuario,
-    String? nomeUsuario,
-    String? estacaoSeparacao,
-  }) {
+  SeparationUserSectorConsultationModel copyWith({int? codUsuario, String? nomeUsuario, String? estacaoSeparacao}) {
     return SeparationUserSectorConsultationModel(
       codEmpresa: codEmpresa,
       codSepararEstoque: codSepararEstoque,
@@ -59,6 +63,10 @@ class SeparationUserSectorConsultationModel {
       quantidadeItensSetor: quantidadeItensSetor,
       quantidadeItensSeparacaoSetor: quantidadeItensSeparacaoSetor,
       carrinhosAbertosUsuario: carrinhosAbertosUsuario,
+      setorCoberto: setorCoberto,
+      usuarioConcluiuSetor: usuarioConcluiuSetor,
+      quantidadeItensFaltaEstoqueSetor: quantidadeItensFaltaEstoqueSetor,
+      quantidadeItensFaltaEstoque: quantidadeItensFaltaEstoque,
       codUsuario: codUsuario ?? this.codUsuario,
       nomeUsuario: nomeUsuario ?? this.nomeUsuario,
       estacaoSeparacao: estacaoSeparacao ?? this.estacaoSeparacao,
@@ -71,7 +79,7 @@ class SeparationUserSectorConsultationModel {
       codSepararEstoque: JsonParse.parseIntOr(json['CodSepararEstoque'], 0),
       separarEstoqueSituacao:
           ExpeditionSituation.fromCode(JsonParse.parseStringOr(json['SepararEstoqueSituacao'], '')) ??
-              ExpeditionSituation.aguardando,
+          ExpeditionSituation.aguardando,
       codSetorEstoque: JsonParse.parseIntOr(json['CodSetorEstoque'], 0),
       descricaoSetorEstoque: JsonParse.parseStringOr(json['DescricaoSetorEstoque'], ''),
       codPrioridade: JsonParse.parseIntOr(json['CodPrioridade'], 0),
@@ -82,6 +90,10 @@ class SeparationUserSectorConsultationModel {
       quantidadeItensSetor: AppHelper.stringToDouble(json['QuantidadeItensSetor']),
       quantidadeItensSeparacaoSetor: AppHelper.stringToDouble(json['QuantidadeItensSeparacaoSetor']),
       carrinhosAbertosUsuario: JsonParse.parseStringOr(json['CarrinhosAbertosUsuario'], ''),
+      setorCoberto: json['SetorCoberto'] as String?,
+      usuarioConcluiuSetor: json['UsuarioConcluiuSetor'] as String?,
+      quantidadeItensFaltaEstoqueSetor: json['QuantidadeItensFaltaEstoqueSetor'] as num?,
+      quantidadeItensFaltaEstoque: json['QuantidadeItensFaltaEstoque'] as num?,
       codUsuario: JsonParse.parseInt(json['CodUsuario']),
       nomeUsuario: JsonParse.parseStringOrNull(json['NomeUsuario']),
       estacaoSeparacao: JsonParse.parseStringOrNull(json['EstacaoSeparacao']),
@@ -103,6 +115,10 @@ class SeparationUserSectorConsultationModel {
       'QuantidadeItensSetor': quantidadeItensSetor,
       'QuantidadeItensSeparacaoSetor': quantidadeItensSeparacaoSetor,
       'CarrinhosAbertosUsuario': carrinhosAbertosUsuario,
+      'SetorCoberto': setorCoberto,
+      'UsuarioConcluiuSetor': usuarioConcluiuSetor,
+      'QuantidadeItensFaltaEstoqueSetor': quantidadeItensFaltaEstoqueSetor,
+      'QuantidadeItensFaltaEstoque': quantidadeItensFaltaEstoque,
       'CodUsuario': codUsuario,
       'NomeUsuario': nomeUsuario,
       'EstacaoSeparacao': estacaoSeparacao,

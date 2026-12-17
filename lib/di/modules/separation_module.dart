@@ -8,7 +8,7 @@ import 'package:data7_expedicao/data/repositories/cart_save_repository.dart';
 import 'package:data7_expedicao/domain/services/stock_shortage_pending_guard.dart';
 import 'package:get_it/get_it.dart';
 
-import 'package:data7_expedicao/core/utils/i_logger.dart';
+import 'package:data7_expedicao/data/repositories/next_separation_repository_impl.dart';
 import 'package:data7_expedicao/data/repositories/expedition_cart_consultation_repository_impl.dart';
 import 'package:data7_expedicao/data/repositories/expedition_cart_repository_impl.dart';
 import 'package:data7_expedicao/data/repositories/expedition_cart_route_internship_consultation_repository_impl.dart'
@@ -248,11 +248,7 @@ void registerSeparationModule(GetIt locator) {
   );
 
   locator.registerLazySingleton<NextSeparationUserUseCase>(
-    () => NextSeparationUserUseCase(
-      separationUserSectorRepository: locator<BasicConsultationRepository<SeparationUserSectorConsultationModel>>(),
-      getRegisterUseCase: () => locator<RegisterSeparationUserSectorUseCase>(),
-      logger: locator<ILogger>(),
-    ),
+    () => NextSeparationUserUseCase(const NextSeparationRepositoryImpl()),
   );
 
   // Registro dos ViewModels após os repositórios de eventos

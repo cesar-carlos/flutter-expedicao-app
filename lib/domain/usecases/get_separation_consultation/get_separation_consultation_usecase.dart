@@ -8,9 +8,8 @@ import 'package:data7_expedicao/domain/usecases/get_separation_consultation/get_
 class GetSeparationConsultationUseCase {
   final BasicConsultationRepository<SeparateConsultationModel> _repository;
 
-  GetSeparationConsultationUseCase({
-    required BasicConsultationRepository<SeparateConsultationModel> repository,
-  }) : _repository = repository;
+  GetSeparationConsultationUseCase({required BasicConsultationRepository<SeparateConsultationModel> repository})
+    : _repository = repository;
 
   static const String _fieldCodEmpresa = 'CodEmpresa';
   static const String _fieldCodSepararEstoque = 'CodSepararEstoque';
@@ -26,7 +25,9 @@ class GetSeparationConsultationUseCase {
 
     try {
       final results = await _repository.selectConsultation(query);
-      if (results.isEmpty) {
+      if (results.length != 1 ||
+          results.single.codEmpresa != params.codEmpresa ||
+          results.single.codSepararEstoque != params.codSepararEstoque) {
         return Failure(DataFailure.notFound('Separação'));
       }
       return Success(results.first);
