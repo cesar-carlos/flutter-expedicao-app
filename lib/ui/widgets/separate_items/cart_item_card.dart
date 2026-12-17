@@ -59,7 +59,7 @@ class _CartItemCardState extends State<CartItemCard> {
 
   @override
   void dispose() {
-    _loading.dispose();
+    if (!_isSaving) _loading.dispose();
     super.dispose();
   }
 
@@ -216,6 +216,11 @@ class _CartItemCardState extends State<CartItemCard> {
     }
 
     if (context.mounted && await DialogRoutes.ready(context) && context.mounted) {
+      if (!await _stillAuthorized(userModel, currentCart, CartAccessType.edit) ||
+          !context.mounted ||
+          !DialogRoutes.current(context)) {
+        return;
+      }
       final owner = ModalRoute.of(context);
       final router = GoRouter.of(context);
       final messenger = ScaffoldMessenger.of(context);
@@ -262,6 +267,43 @@ class _CartItemCardState extends State<CartItemCard> {
   }
 
   Future<UserSystemModel?> _getUserModel() => _coordinator.getUserModel();
+
+  Future<bool> _stillAuthorized(
+    UserSystemModel? expected,
+    ExpeditionCartRouteInternshipConsultationModel cart,
+    CartAccessType action,
+  ) async {
+    if (!mounted) return false;
+    try {
+      final user = await _getUserModel();
+      if (!mounted) return false;
+      final current = _resolveCurrentCart();
+      if (user != null &&
+          user.codUsuario > 0 &&
+          user.codUsuario == expected?.codUsuario &&
+          user.codSetorEstoque == expected?.codSetorEstoque &&
+          current.codEmpresa == cart.codEmpresa &&
+          current.codOrigem == cart.codOrigem &&
+          current.codCarrinho == cart.codCarrinho &&
+          current.codCarrinhoPercurso == cart.codCarrinhoPercurso &&
+          current.item == cart.item &&
+          current.codUsuarioInicio == cart.codUsuarioInicio &&
+          current.situacao == cart.situacao &&
+          _coordinator
+              .validateAccess(currentUserCode: user.codUsuario, cart: current, userModel: user, accessType: action)
+              .canAccess) {
+        return true;
+      }
+    } catch (error, stack) {
+      AppLogger.warning('Falha ao revalidar acesso ao carrinho', tag: 'CartItemCard', error: error, stackTrace: stack);
+    }
+    if (mounted) {
+      ScaffoldMessenger.of(
+        context,
+      ).showSnackBar(const SnackBar(content: Text('Confira o operador e o carrinho antes de continuar.')));
+    }
+    return false;
+  }
 
   void _showDifferentUserDialog(BuildContext context, String cartOwnerName, {required String actionLabel}) {
     if (!context.mounted) return;
@@ -343,6 +385,11 @@ class _CartItemCardState extends State<CartItemCard> {
       }
 
       if (!await DialogRoutes.ready(context) || !context.mounted) return false;
+      if (!await _stillAuthorized(userModel, currentCart, CartAccessType.save) ||
+          !context.mounted ||
+          !DialogRoutes.current(context)) {
+        return false;
+      }
       _showLoadingDialog(context);
       final params = SaveSeparationCartParams(
         codUsuarioInicio: currentCart.codUsuarioInicio,
@@ -359,12 +406,16 @@ class _CartItemCardState extends State<CartItemCard> {
         params,
         confirm: (physical, shortages) async {
           _loading.close();
-          if (!context.mounted) return false;
+          if (!context.mounted || !await DialogRoutes.ready(context) || !context.mounted) return false;
+          if (!await _stillAuthorized(userModel, currentCart, CartAccessType.save) || !context.mounted) return false;
           final confirmed = await _showFinalizeConfirmationDialog(context, params.codCarrinho, physical, shortages);
           if (!confirmed || !context.mounted || !DialogRoutes.current(context)) return false;
           _showLoadingDialog(context);
           await WidgetsBinding.instance.endOfFrame;
-          return context.mounted && _loading.isShowing;
+          return context.mounted &&
+              _loading.isShowing &&
+              await _stillAuthorized(userModel, currentCart, CartAccessType.save) &&
+              _loading.isShowing;
         },
       );
       _loading.close();
@@ -548,8 +599,14 @@ class _CartItemCardState extends State<CartItemCard> {
     final vm = widget.viewModel ?? context.read<SeparationItemsViewModel>();
     if (vm.isCancelling) return;
     final success = await vm.cancelCart(currentCart, (request) async {
-      if (!context.mounted) return false;
-      return await DialogRoutes.show<bool>(
+      if (!context.mounted || !await DialogRoutes.ready(context) || !context.mounted) return false;
+      if (request.operatorId != userModel?.codUsuario ||
+          !await _stillAuthorized(userModel, currentCart, CartAccessType.delete) ||
+          !context.mounted) {
+        return false;
+      }
+      final confirmed =
+          await DialogRoutes.show<bool>(
             context: context,
             builder: (dialog) => CartCancelConfirmationDialog(
               codCarrinho: request.stage.codCarrinho,
@@ -561,6 +618,7 @@ class _CartItemCardState extends State<CartItemCard> {
             ),
           ) ??
           false;
+      return confirmed && await _stillAuthorized(userModel, currentCart, CartAccessType.delete);
     });
     if (!messenger.mounted || (!success && vm.lastCancelError == null)) return;
     messenger.showSnackBar(

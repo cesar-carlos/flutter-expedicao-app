@@ -6,6 +6,8 @@ import 'package:flutter/services.dart';
 import 'package:data7_expedicao/core/constants/ui_constants.dart';
 import 'package:data7_expedicao/core/utils/app_logger.dart';
 
+import 'package:data7_expedicao/ui/widgets/common/dialog_routes.dart';
+
 class KeyboardToggleController {
   final FocusNode scanFocusNode;
   final BuildContext context;
@@ -14,16 +16,27 @@ class KeyboardToggleController {
   static const Duration _keyboardDelay = UIConstants.shortLoadingDelay;
   static const Duration _initialFocusDelay = UIConstants.slideInDuration;
 
-  KeyboardToggleController({required this.scanFocusNode, required this.context});
+  final bool Function()? canFocus;
+  int _revision = 0;
+  KeyboardToggleController({required this.scanFocusNode, required this.context, this.canFocus});
+
+  void cancelPendingFocus() => _revision++;
+
+  bool _allowed(int revision) =>
+      revision == _revision &&
+      DialogRoutes.canScan(context) &&
+      scanFocusNode.canRequestFocus &&
+      (canFocus?.call() ?? true);
 
   void enableKeyboardMode() {
+    final revision = ++_revision;
     scanFocusNode.unfocus();
 
     unawaited(
       Future<void>.delayed(_focusDelay, () {
-        if (context.mounted) {
+        if (_allowed(revision)) {
           scanFocusNode.requestFocus();
-          _forceKeyboardShow();
+          _forceKeyboardShow(revision);
         }
       }).catchError((Object e, StackTrace s) {
         AppLogger.warning(
@@ -37,20 +50,22 @@ class KeyboardToggleController {
   }
 
   void enableScannerMode() {
+    final revision = ++_revision;
+    if (!_allowed(revision)) return;
     _hideKeyboard();
     scanFocusNode.requestFocus();
   }
 
-  void _forceKeyboardShow() {
+  void _forceKeyboardShow(int revision) {
     unawaited(
       Future<void>.delayed(_keyboardDelay, () {
-        if (context.mounted) {
+        if (_allowed(revision)) {
           try {
             SystemChannels.textInput.invokeMethod('TextInput.show');
           } catch (e) {
             unawaited(
               Future<void>.delayed(_focusDelay, () {
-                if (context.mounted) {
+                if (_allowed(revision)) {
                   scanFocusNode.requestFocus();
                 }
               }).catchError((Object err, StackTrace st) {
@@ -84,14 +99,15 @@ class KeyboardToggleController {
   }
 
   void requestInitialFocus() {
+    final revision = ++_revision;
     WidgetsBinding.instance.addPostFrameCallback((_) {
-      if (!context.mounted) return;
+      if (!_allowed(revision)) return;
 
       scanFocusNode.requestFocus();
 
       unawaited(
         Future<void>.delayed(_initialFocusDelay, () {
-          if (context.mounted) {
+          if (_allowed(revision)) {
             scanFocusNode.requestFocus();
           }
         }).catchError((Object e, StackTrace s) {
@@ -107,8 +123,9 @@ class KeyboardToggleController {
   }
 
   void returnFocusToScanner() {
+    final revision = ++_revision;
     WidgetsBinding.instance.addPostFrameCallback((_) {
-      if (context.mounted) {
+      if (_allowed(revision)) {
         scanFocusNode.requestFocus();
       }
     });
@@ -117,9 +134,10 @@ class KeyboardToggleController {
   void forceFocusAndCloseKeyboard() => restoreInputFocus(keyboardEnabled: false);
 
   void restoreInputFocus({required bool keyboardEnabled}) {
+    final revision = ++_revision;
     // O TextField precisa reconstruir depois de sair do processamento.
     WidgetsBinding.instance.addPostFrameCallback((_) {
-      if (!context.mounted || ModalRoute.of(context)?.isCurrent != true || !scanFocusNode.canRequestFocus) {
+      if (!_allowed(revision)) {
         return;
       }
       scanFocusNode.requestFocus();

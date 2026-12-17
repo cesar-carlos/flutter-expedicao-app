@@ -107,6 +107,28 @@ void main() {
     });
   }
 
+  testWidgets('não abre teclado atrasado quando o aviso assume a rota', (tester) async {
+    final harness = _ScannerHarness(keyboardMode: true);
+    await tester.pumpWidget(harness.app);
+    final calls = <MethodCall>[];
+    tester.binding.defaultBinaryMessenger.setMockMethodCallHandler(SystemChannels.textInput, (call) async {
+      calls.add(call);
+      return null;
+    });
+    addTearDown(() => tester.binding.defaultBinaryMessenger.setMockMethodCallHandler(SystemChannels.textInput, null));
+    harness.keyboard.enableKeyboardMode();
+    showDialog<void>(
+      context: harness.context,
+      builder: (_) => const AlertDialog(title: Text('Aviso')),
+    );
+    await tester.pumpAndSettle();
+    await tester.pump(const Duration(seconds: 1));
+    expect(harness.focus.hasFocus, isFalse);
+    expect(calls.where((call) => call.method == 'TextInput.show'), isEmpty);
+    await tester.pumpWidget(const SizedBox.shrink());
+    harness.dispose();
+  });
+
   testWidgets('should ignore pending focus restoration after leaving the screen', (tester) async {
     final harness = _ScannerHarness();
     await tester.pumpWidget(harness.app);

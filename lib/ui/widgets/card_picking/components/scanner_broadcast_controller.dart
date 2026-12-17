@@ -18,10 +18,11 @@ class ScannerBroadcastController {
   late final ScannerModeCoordinator _coordinator;
   void Function(String)? _onBarcodeReceived;
 
-  ScannerBroadcastController({BarcodeBroadcastService? broadcastService}) {
+  ScannerBroadcastController({BarcodeBroadcastService? broadcastService, void Function()? onRestartFailed}) {
     _coordinator = ScannerModeCoordinator(
       broadcastService: broadcastService ?? locator<BarcodeBroadcastService>(),
       onBarcode: (code) => _onBarcodeReceived?.call(code),
+      onRestartFailed: onRestartFailed,
     );
   }
 
@@ -67,10 +68,6 @@ class ScannerBroadcastController {
   /// Não destrói o coordinator: um `start()` posterior religa a subscription
   /// (limpando o manual override).
   Future<void> stop() async {
-    if (!_coordinator.isBroadcastActive) {
-      return;
-    }
-
     AppLogger.debug('Stopping broadcast listener', tag: _logTag);
     await _coordinator.setManualOverride(true);
   }

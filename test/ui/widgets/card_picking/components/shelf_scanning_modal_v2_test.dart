@@ -150,6 +150,19 @@ void main() {
       expect(broadcast ? broadcastService.active : field().focusNode!.hasFocus, isTrue);
       if (broadcast) {
         expect(broadcastService.starts, 2);
+        broadcastService.failures = 1;
+        broadcastService.failStream();
+        await tester.pump();
+        await tester.runAsync(() => Future<void>.delayed(Duration.zero));
+        await tester.pump(const Duration(seconds: 1));
+        await tester.pumpAndSettle();
+        expect(field().enabled, isFalse);
+        await tester.tap(find.text('Tentar novamente'));
+        for (var i = 0; i < 8; i++) {
+          await tester.pump(const Duration(milliseconds: 250));
+        }
+        expect(field().enabled, isTrue);
+        expect(broadcastService.active, isTrue);
         broadcastService.emit('123456');
         await tester.pump();
         // StreamSubscription.cancel pode completar fora do relógio simulado do widget.
@@ -286,6 +299,51 @@ void main() {
     expect(find.byType(ShelfScanningModalV2), findsNothing);
   });
 
+  for (final broadcast in [true, false]) {
+    testWidgets('retoma prateleira após aviso e releitura em andamento (broadcast=$broadcast)', (tester) async {
+      _setupLocator(
+        config: ApiConfig(
+          apiUrl: 'localhost',
+          apiPort: 3001,
+          scannerInputMode: broadcast ? ScannerInputMode.broadcast : ScannerInputMode.focus,
+          broadcastAction: 'scan',
+          broadcastExtraKey: 'data',
+        ),
+        broadcastService: broadcastService,
+        audioService: audioService,
+      );
+      viewModel.isRevalidatingCart = true;
+      viewModel.isCartInSeparationStatus = false;
+      await _pumpDialog(tester, viewModel);
+      final notice = DialogHandle();
+      unawaited(
+        notice.show(
+          tester.element(find.byType(TextField)),
+          (_) => const AlertDialog(title: Text('Aviso')),
+          notice: true,
+        ),
+      );
+      await tester.pumpAndSettle();
+      notice.close();
+      await tester.pumpAndSettle();
+      expect(broadcastService.active, isFalse);
+      viewModel.isRevalidatingCart = false;
+      viewModel.verify();
+      await tester.pumpAndSettle();
+      await tester.pump(const Duration(milliseconds: 500));
+      if (broadcast) {
+        expect(broadcastService.active, isTrue);
+        broadcastService.emit('01-A-2');
+      } else {
+        expect(tester.widget<TextField>(find.byType(TextField)).focusNode!.hasFocus, isTrue);
+        await tester.enterText(find.byType(TextField), '01-A-2');
+      }
+      await tester.pump(const Duration(seconds: 1));
+      expect(viewModel.lastScannedAddress, '01-A-2');
+      await tester.pumpAndSettle();
+    });
+  }
+
   for (final failures in [1, 2]) {
     testWidgets('recupera a prateleira após $failures falhas de broadcast', (tester) async {
       _setupLocator(
@@ -396,6 +454,8 @@ Future<void> _pumpDialog(WidgetTester tester, CardPickingViewModel viewModel) as
 class _FakeCardPickingViewModel extends Fake with ChangeNotifier implements CardPickingViewModel {
   @override
   bool isCartInSeparationStatus = true;
+  @override
+  bool isRevalidatingCart = false;
   bool sameOperator = true;
   @override
   Future<bool> verifyOperator() async {
@@ -498,6 +558,8 @@ class _FakeBroadcastService implements BarcodeBroadcastService {
     }
     return _controller.stream;
   }
+
+  void failStream() => _controller.addError(StateError('Canal interrompido'));
 
   void emit(String code) {
     _controller.add(code);

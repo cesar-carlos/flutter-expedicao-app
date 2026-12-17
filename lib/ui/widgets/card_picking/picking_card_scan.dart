@@ -145,12 +145,22 @@ class _PickingCardScanState extends State<PickingCardScan> with AutomaticKeepAli
 
   void _initializeComponents() {
     _scanState = PickingScanState();
-    _keyboardController = KeyboardToggleController(scanFocusNode: _scanFocusNode, context: context);
+    _keyboardController = KeyboardToggleController(
+      scanFocusNode: _scanFocusNode,
+      context: context,
+      canFocus: () => _canResume && _scanState.enabled && !_scanState.isProcessingScan,
+    );
     _scanProcessor = ScanInputProcessor(viewModel: widget.viewModel);
     _statusCache = CartStatusCache(viewModel: widget.viewModel);
     _dialogManager = PickingDialogManager(context: context, scanFocusNode: _scanFocusNode);
     _scannerPreferencesController = ScannerPreferencesController();
-    _scannerBroadcastController = ScannerBroadcastController();
+    _scannerBroadcastController = ScannerBroadcastController(
+      onRestartFailed: () {
+        if (!mounted || _shelfOpen || !_isBroadcastMode) return;
+        _suspendScanner();
+        if (_canResume) _offerScannerRetry();
+      },
+    );
     _scannerActivationController = ScannerActivationController(
       preferencesController: _scannerPreferencesController,
       broadcastController: _scannerBroadcastController,
@@ -198,7 +208,17 @@ class _PickingCardScanState extends State<PickingCardScan> with AutomaticKeepAli
       widget.viewModel.isCartInSeparationStatus &&
       _shouldActivateScanner();
 
+  void _offerScannerRetry() {
+    ScaffoldMessenger.of(context).showSnackBar(
+      SnackBar(
+        content: const Text('Não foi possível ativar o scanner.'),
+        action: SnackBarAction(label: 'Tentar novamente', onPressed: () => unawaited(_resumeScanner())),
+      ),
+    );
+  }
+
   void _suspendScanner() {
+    _keyboardController.cancelPendingFocus();
     _retryScanner?.cancel();
     _scannerActivationController.suspend();
     _scanState.setEnabled(false);
@@ -256,12 +276,7 @@ class _PickingCardScanState extends State<PickingCardScan> with AutomaticKeepAli
         _scanState.setEnabled(false);
         if (_canResume) {
           if (failed && !retry) {
-            ScaffoldMessenger.of(context).showSnackBar(
-              SnackBar(
-                content: const Text('Não foi possível ativar o scanner.'),
-                action: SnackBarAction(label: 'Tentar novamente', onPressed: () => unawaited(_resumeScanner())),
-              ),
-            );
+            _offerScannerRetry();
           } else {
             _retryScanner = Timer(
               UIConstants.scannerReactivationDelay,
@@ -279,7 +294,10 @@ class _PickingCardScanState extends State<PickingCardScan> with AutomaticKeepAli
     final visible = ModalRoute.isCurrentOf(context) == true;
     if (_visible == visible) return;
     _visible = visible;
-    if (!visible) _scannerActivationController.suspend();
+    if (!visible) {
+      _keyboardController.cancelPendingFocus();
+      _scannerActivationController.suspend();
+    }
     WidgetsBinding.instance.addPostFrameCallback((_) {
       if (!mounted || _visible != visible) return;
       if (visible) {

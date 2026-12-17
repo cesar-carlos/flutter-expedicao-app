@@ -493,6 +493,18 @@ void main() {
       expect(viewModel.hasError, isTrue);
     });
 
+    test('notifica a tela reconstruída quando o salvamento termina com falha', () async {
+      await viewModel.initializeCart(buildCart(), userModel: buildUserModel());
+      final saving = <bool>[];
+      viewModel.addListener(() => saving.add(viewModel.isSavingCart));
+      final response = viewModel.saveCart(confirm: (_, _) async => false);
+      expect(saving, contains(true));
+      final rebuilt = <bool>[];
+      viewModel.addListener(() => rebuilt.add(viewModel.isSavingCart));
+      expect((await response).exceptionOrNull(), isNotNull);
+      expect(rebuilt, contains(false));
+    });
+
     test('F6 perdido durante queda requer releitura antes de editar e bloqueia nova queda', () async {
       viewModel.dispose();
       final open = buildCart(item: '00001');
@@ -540,9 +552,11 @@ void main() {
       await socket.reconnectAfterServerEnd();
       await started.future;
       expect(viewModel.isCartInSeparationStatus, isFalse);
+      expect(viewModel.isRevalidatingCart, isTrue);
       pending.complete([]);
       await ready.future;
       expect(viewModel.isCartInSeparationStatus, isTrue);
+      expect(viewModel.isRevalidatingCart, isFalse);
       eventRepository.emit(
         BasicEventModel.create(
           eventType: Event.update,
@@ -560,6 +574,7 @@ void main() {
       await Future<void>.delayed(Duration.zero);
       expect(viewModel.isCartInSeparationStatus, isFalse);
       expect(viewModel.hasError, isTrue);
+      expect(viewModel.isRevalidatingCart, isFalse);
     });
 
     test('should cancel pending resync and block new reads until manual reconnect', () async {

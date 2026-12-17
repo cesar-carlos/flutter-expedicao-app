@@ -34,7 +34,8 @@ class PickingFlowController {
 
   void dispose() {
     _disposed = true;
-    _loading.dispose();
+    // A espera pertence à página. O corpo pode ser substituído durante o envio.
+    if (!_isFinishing) _loading.dispose();
   }
 
   PickingFlowController({

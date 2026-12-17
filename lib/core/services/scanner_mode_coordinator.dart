@@ -56,6 +56,8 @@ class ScannerModeCoordinator {
   Timer? _restartTimer;
   bool _manualOverride = false;
   bool _disposed = false;
+  bool _recovering = false;
+  int _revision = 0;
 
   ScannerModeCoordinator({
     required BarcodeBroadcastService broadcastService,
@@ -76,6 +78,7 @@ class ScannerModeCoordinator {
   /// Idempotente: chamar com as mesmas prefs e mesmo override é seguro.
   Future<void> start(ScannerModePreferences prefs) async {
     if (_disposed) return;
+    _recovering = false;
     _prefs = prefs;
     await _resync();
   }
@@ -92,6 +95,7 @@ class ScannerModeCoordinator {
   /// configuradas. Quando `false`, volta a ouvir.
   Future<void> setManualOverride(bool override) async {
     if (_disposed || _manualOverride == override) return;
+    _recovering = false;
     _manualOverride = override;
     await _resync();
   }
@@ -107,18 +111,19 @@ class ScannerModeCoordinator {
   }
 
   Future<void> _startListener() async {
-    _restartTimer?.cancel();
+    final revision = ++_revision;
     await _stopListener();
-    if (_disposed) return;
+    if (_disposed || revision != _revision || _manualOverride || !_prefs.isBroadcastConfigured) return;
     try {
       late final StreamSubscription<String> subscription;
       subscription = _broadcastService
           .listen(action: _prefs.action, extraKey: _prefs.extraKey)
           .listen(
             (code) {
-              if (_disposed) return;
+              if (_disposed || revision != _revision) return;
               final trimmed = code.trim();
               if (trimmed.isEmpty) return;
+              _recovering = false;
               try {
                 _onBarcode(trimmed);
               } catch (e, s) {
@@ -127,12 +132,12 @@ class ScannerModeCoordinator {
             },
             onError: (Object e, StackTrace s) {
               AppLogger.error('Broadcast listener error', tag: _logTag, error: e, stackTrace: s);
+              if (identical(_subscription, subscription)) unawaited(_recoverListener());
             },
             onDone: () {
               if (!identical(_subscription, subscription)) return;
-              _subscription = null;
-              AppLogger.warning('Broadcast listener encerrado. Tentando religar.', tag: _logTag);
-              _scheduleRestartIfNeeded();
+              AppLogger.warning('Broadcast listener encerrado.', tag: _logTag);
+              unawaited(_recoverListener());
             },
             cancelOnError: false,
           );
@@ -164,6 +169,18 @@ class ScannerModeCoordinator {
     await _stopListener();
   }
 
+  Future<void> _recoverListener() async {
+    final revision = ++_revision;
+    await _stopListener();
+    if (_disposed || revision != _revision || _manualOverride) return;
+    if (_recovering && onRestartFailed != null) {
+      onRestartFailed!();
+      return;
+    }
+    _recovering = true;
+    _scheduleRestartIfNeeded();
+  }
+
   void _scheduleRestartIfNeeded() {
     if (_disposed) return;
     if (!(_prefs.isBroadcastConfigured && !_manualOverride)) return;
@@ -173,8 +190,9 @@ class ScannerModeCoordinator {
       _restartTimer = null;
       if (_disposed) return;
       if (!(_prefs.isBroadcastConfigured && !_manualOverride)) return;
+      final expected = _revision + 1;
       await _startListener();
-      if (!_disposed && !_manualOverride && !isBroadcastActive) onRestartFailed?.call();
+      if (!_disposed && expected == _revision && !_manualOverride && !isBroadcastActive) onRestartFailed?.call();
     });
   }
 }

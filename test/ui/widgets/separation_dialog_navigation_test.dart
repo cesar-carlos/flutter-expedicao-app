@@ -31,6 +31,43 @@ import 'package:data7_expedicao/ui/widgets/separate_items/cart_item_card/cart_ca
 import 'common/emergency_fakes.dart';
 
 void main() {
+  testWidgets('bloqueia salvamento da lista se o operador muda durante os avisos', (tester) async {
+    _simulateConnectedSession();
+    final coordinator = _CartCoordinator()..initialRead = Completer<void>();
+    final vm = _Carts();
+    addTearDown(vm.reloaded.dispose);
+    await tester.pumpWidget(
+      MaterialApp(
+        home: Scaffold(
+          body: SingleChildScrollView(
+            child: CartItemCard(
+              cartRouteInternshipConsultation: _Picking(_Outcome.success).cart,
+              viewModel: vm,
+              coordinator: coordinator,
+            ),
+          ),
+        ),
+      ),
+    );
+    await tester.tap(find.text('Salvar'));
+    final context = tester.element(find.byType(CartItemCard));
+    final first = DialogHandle();
+    final second = DialogHandle();
+    unawaited(first.show(context, (_) => const AlertDialog(title: Text('Primeiro')), notice: true));
+    coordinator.initialRead!.complete();
+    await _advanceDialogs(tester);
+    coordinator.operatorId = 2;
+    first.close();
+    unawaited(second.show(context, (_) => const AlertDialog(title: Text('Segundo')), notice: true));
+    await _advanceDialogs(tester);
+    expect(find.text('Segundo').hitTestable(), findsOneWidget);
+    second.close();
+    await _advanceDialogs(tester);
+    expect(coordinator.saves, 0);
+    expect(find.textContaining('Confira o operador'), findsOneWidget);
+    expect(find.text('Finalizando carrinho...'), findsNothing);
+  });
+
   for (final success in [true, false]) {
     testWidgets('mantém resultado do cartão após recarga durante aviso (sucesso=$success)', (tester) async {
       _simulateConnectedSession();
@@ -152,9 +189,12 @@ void main() {
       await _advanceDialogs(tester);
       expect(context.mounted, isFalse);
       expect(find.text('Confirmar Finalização'), findsNothing);
-      if (confirmed) vm.reply.complete();
-      await _advanceDialogs(tester);
       await tester.tap(find.text('Entendi'));
+      await _advanceDialogs(tester);
+      if (confirmed) {
+        expect(find.text('Salvando carrinho...').hitTestable(), findsOneWidget);
+        vm.reply.complete();
+      }
       await _advanceDialogs(tester);
       expect(returned, confirmed ? 'save_cart' : isNull);
       expect(find.text(confirmed ? 'Lista' : 'Erro').hitTestable(), findsOneWidget);
@@ -467,7 +507,15 @@ class _Keyboard extends Fake implements KeyboardToggleController {}
 class _CartCoordinator extends Fake implements CartSeparationCoordinator {
   final reply = Completer<FinalizeCartOutcome>();
   @override
-  Future<UserSystemModel?> getUserModel() async => null;
+  Future<UserSystemModel?> getUserModel() async {
+    final user = UserSystemModel.fromJson({'CodUsuario': operatorId, 'Ativo': 'S'});
+    await initialRead?.future;
+    return user;
+  }
+
+  int operatorId = 1;
+  int saves = 0;
+  Completer<void>? initialRead;
   @override
   CartAccessValidationResult validateAccess({
     required int? currentUserCode,
@@ -476,8 +524,10 @@ class _CartCoordinator extends Fake implements CartSeparationCoordinator {
     required CartAccessType accessType,
   }) => const CartAccessValidationResult(canAccess: true);
   @override
-  Future<FinalizeCartOutcome> finalizeCart(SaveSeparationCartParams params, {required ConfirmCartSave confirm}) =>
-      reply.future;
+  Future<FinalizeCartOutcome> finalizeCart(SaveSeparationCartParams params, {required ConfirmCartSave confirm}) {
+    saves++;
+    return reply.future;
+  }
 }
 
 class _Carts extends Fake implements SeparationItemsViewModel {

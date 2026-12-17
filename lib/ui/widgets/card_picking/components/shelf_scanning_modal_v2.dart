@@ -85,8 +85,44 @@ class _ShelfScanningModalV2State extends State<ShelfScanningModalV2> {
         vm.shouldScanShelf(next);
   }
 
+  bool _waitingForCart = false;
+
+  void _scheduleResume() {
+    WidgetsBinding.instance.ensureVisualUpdate();
+    WidgetsBinding.instance.addPostFrameCallback((_) async {
+      if (!mounted ||
+          !await DialogRoutes.ready(context) ||
+          !mounted ||
+          !await _verifyOperator() ||
+          _isBroadcastActive) {
+        return;
+      }
+      if (_wantsBroadcast) {
+        await _startBroadcastListener();
+      } else if (_isManualMode) {
+        _enableKeyboardMode();
+      } else {
+        _scanController.clear();
+        _enableScannerMode();
+      }
+    });
+  }
+
   void _checkCart() {
-    if (!mounted || _invalidated || _isClosingFromSuccess || _matchesCart) return;
+    if (!mounted || _invalidated || _isClosingFromSuccess) return;
+    if (widget.viewModel.isRevalidatingCart) {
+      _waitingForCart = true;
+      _operatorVerified = false;
+      _resumeRevision++;
+      _inputTimer?.cancel();
+      _validationTimer?.cancel();
+      return;
+    }
+    if (_matchesCart) {
+      if (_waitingForCart && !_covered) _scheduleResume();
+      _waitingForCart = false;
+      return;
+    }
     _invalidated = true;
     _inputTimer?.cancel();
     _validationTimer?.cancel();
@@ -122,7 +158,7 @@ class _ShelfScanningModalV2State extends State<ShelfScanningModalV2> {
     _coordinator = ScannerModeCoordinator(
       broadcastService: widget.broadcastService ?? locator<BarcodeBroadcastService>(),
       onBarcode: _onBroadcastCode,
-      onRestartFailed: () => unawaited(_startBroadcastListener()),
+      onRestartFailed: () => unawaited(_useManualInput()),
     );
     _configViewModel = widget.configViewModel ?? locator<ConfigViewModel>();
 
@@ -180,23 +216,7 @@ class _ShelfScanningModalV2State extends State<ShelfScanningModalV2> {
       _validationTimer?.cancel();
     } else if (_covered) {
       _covered = false;
-      WidgetsBinding.instance.addPostFrameCallback((_) async {
-        if (!mounted ||
-            !await DialogRoutes.ready(context) ||
-            !mounted ||
-            !await _verifyOperator() ||
-            _isBroadcastActive) {
-          return;
-        }
-        if (_wantsBroadcast) {
-          await _startBroadcastListener();
-        } else if (_isManualMode) {
-          _enableKeyboardMode();
-        } else {
-          _scanController.clear();
-          _enableScannerMode();
-        }
-      });
+      _scheduleResume();
     }
   }
 
@@ -279,22 +299,27 @@ class _ShelfScanningModalV2State extends State<ShelfScanningModalV2> {
         _focusNode.unfocus();
         setState(() {});
       } else if (_canRead) {
-        setState(() {
-          _manualOverrideBroadcast = true;
-          _isManualMode = true;
-        });
-        await _stopBroadcastListener();
-        if (!mounted || !_canRead || !_isManualMode) return;
-        _enableKeyboardMode();
-        ScaffoldMessenger.of(context).showSnackBar(
-          const SnackBar(
-            content: Text('Scanner indisponível. Digite o endereço ou toque no teclado para tentar novamente.'),
-          ),
-        );
+        await _useManualInput();
       }
     } finally {
       _startingBroadcast = false;
     }
+  }
+
+  Future<void> _useManualInput() async {
+    if (!_canRead || !_wantsBroadcast) return;
+    setState(() {
+      _manualOverrideBroadcast = true;
+      _isManualMode = true;
+    });
+    await _stopBroadcastListener();
+    if (!mounted || !_canRead || !_isManualMode) return;
+    _enableKeyboardMode();
+    ScaffoldMessenger.of(context).showSnackBar(
+      const SnackBar(
+        content: Text('Scanner indisponível. Digite o endereço ou toque no teclado para tentar novamente.'),
+      ),
+    );
   }
 
   Future<void> _stopBroadcastListener() async {

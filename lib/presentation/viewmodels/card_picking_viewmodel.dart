@@ -226,6 +226,7 @@ class CardPickingViewModel extends ChangeNotifier {
     if (current == null || guard == null) return;
     final revision = _stageRevision;
     _stageVerified = false;
+    if (_silentResyncInFlight) _safeNotifyListeners();
     final fresh = await guard.refresh(current);
     if (_disposed || revision != _stageRevision || current != _cart) return;
     if (current.situacao != fresh.situacao) _cartStatusChanged = true;
@@ -242,6 +243,15 @@ class CardPickingViewModel extends ChangeNotifier {
   /// enquanto o save finaliza as entidades, evitando divergência UI/servidor.
   bool get isSavingCart => _isSavingCart;
   bool _silentResyncInFlight = false;
+  int? _refreshRevision;
+  bool get isRevalidatingCart =>
+      _silentResyncInFlight &&
+      !_stageVerified &&
+      _refreshRevision == _stageRevision &&
+      !_hasError &&
+      !_operatorChanged &&
+      _socket?.isConnected != false &&
+      _socket?.isTrafficPaused != true;
   bool _silentResyncQueued = false;
 
   // Debounce para coalescer eventos de atualização do carrinho em rajada
@@ -273,6 +283,7 @@ class CardPickingViewModel extends ChangeNotifier {
     }
 
     _isSavingCart = true;
+    _safeNotifyListeners();
     try {
       // Aguarda as operações de sincronização em andamento concluírem antes
       // de validar, fechando a janela TOCTOU em que uma operação terminava
@@ -352,6 +363,7 @@ class CardPickingViewModel extends ChangeNotifier {
       return result;
     } finally {
       _isSavingCart = false;
+      _safeNotifyListeners();
     }
   }
 
@@ -904,6 +916,7 @@ class CardPickingViewModel extends ChangeNotifier {
     }
 
     _silentResyncInFlight = true;
+    _refreshRevision = _stageRevision;
     try {
       final revision = _stageRevision;
       await _refreshStage();
@@ -934,6 +947,7 @@ class CardPickingViewModel extends ChangeNotifier {
     } finally {
       if (!_disposed) {
         _silentResyncInFlight = false;
+        _refreshRevision = null;
         if (_silentResyncQueued) {
           _silentResyncQueued = false;
           unawaited(resyncVisibleDataSilently());

@@ -202,6 +202,33 @@ void main() {
   });
 
   group('stream recovery', () {
+    test('recupera erro assíncrono sem duplicar leituras e limita falhas consecutivas', () async {
+      final failed = Completer<void>();
+      final scanner = ScannerModeCoordinator(
+        broadcastService: fakeService,
+        onBarcode: received.add,
+        onRestartFailed: () => failed.complete(),
+        listenerRestartDelay: Duration.zero,
+      );
+      addTearDown(scanner.dispose);
+      await scanner.start(const ScannerModePreferences(mode: ScannerInputMode.broadcast, action: 'a', extraKey: 'd'));
+      for (final code in ['1', '2']) {
+        final old = fakeService.currentController!;
+        old.addError(StateError('canal indisponível'));
+        await Future<void>.delayed(const Duration(milliseconds: 15));
+        expect(scanner.isBroadcastActive, isTrue);
+        old.add('obsoleto');
+        fakeService.emit(code);
+        await Future<void>.delayed(Duration.zero);
+      }
+      expect(received, ['1', '2']);
+      fakeService.currentController!.addError(StateError('interrupção'));
+      await Future<void>.delayed(const Duration(milliseconds: 15));
+      fakeService.currentController!.addError(StateError('nova interrupção'));
+      await failed.future.timeout(const Duration(seconds: 2));
+      expect(scanner.isBroadcastActive, isFalse);
+      expect(fakeService.listenCalls, 4);
+    });
     test('notifica indisponibilidade quando a nova assinatura falha', () async {
       final failure = Completer<void>();
       final scanner = ScannerModeCoordinator(
