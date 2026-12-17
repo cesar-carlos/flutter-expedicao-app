@@ -129,7 +129,9 @@ class RegisterViaQRCodeUseCase extends UseCase<RegisterViaQRCodeSuccess, Registe
           codUsuario: qrData.codUsuario,
         );
 
-        await _persistConfirmedSession(user);
+        if (!loginResponse.isCurrent) return failure(RegisterViaQRCodeFailure.userConfirmationFailed());
+        await _userSessionService.saveUserSession(user);
+        await loginResponse.activateSession();
 
         AppLogger.success('Login via QR confirmado em /usuarios', tag: 'RegisterViaQRCodeUseCase');
         return success(
@@ -169,7 +171,9 @@ class RegisterViaQRCodeUseCase extends UseCase<RegisterViaQRCodeSuccess, Registe
             codUsuario: qrData.codUsuario,
           );
 
-          await _persistConfirmedSession(user);
+          if (!authenticated.isCurrent) return failure(RegisterViaQRCodeFailure.userConfirmationFailed());
+          await _userSessionService.saveUserSession(user);
+          await authenticated.activateSession();
 
           AppLogger.success('Cadastro via QR confirmado em /usuarios', tag: 'RegisterViaQRCodeUseCase');
           return success(
@@ -247,13 +251,5 @@ class RegisterViaQRCodeUseCase extends UseCase<RegisterViaQRCodeSuccess, Registe
       );
       throw RegisterViaQRCodeFailure.userConfirmationFailed(e);
     }
-  }
-
-  Future<void> _persistConfirmedSession(AppUser user) async {
-    AppLogger.info(
-      'Persistindo sessao QR confirmada para codUsuario=${user.codUsuario}',
-      tag: 'RegisterViaQRCodeUseCase',
-    );
-    await _userSessionService.saveUserSession(user);
   }
 }

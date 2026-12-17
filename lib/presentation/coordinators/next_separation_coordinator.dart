@@ -76,6 +76,7 @@ class NextSeparationCoordinator {
   Future<NextSeparationResult> findNextSeparation({
     Future<bool> Function()? waitUntilReady,
     bool Function()? canPresent,
+    String? Function()? connectionId,
   }) async {
     if (!await _userSessionService.hasActiveSession()) return const NextSeparationSessionError();
     final appUser = await _userSessionService.loadUserSession();
@@ -118,15 +119,27 @@ class NextSeparationCoordinator {
     final result = await _nextSeparationUserUseCase(params, validateAccess: sameOperator);
 
     // A atribuição ocorre uma única vez. Após avisos, repetir apenas as leituras.
-    do {
+    var connectionChanges = 0;
+    while (true) {
       if (waitUntilReady != null && !await waitUntilReady()) return const NextSeparationSessionError();
       if (!await sameOperator()) return const NextSeparationSessionError();
+      final connection = connectionId?.call();
+      final needsRead = result.getOrNull()?.codSepararEstoque != null;
+      if (needsRead && connectionId != null && connection == null) return _connectionChanged;
       final outcome = await _readResult(params, result);
       if (!await sameOperator()) return const NextSeparationSessionError();
+      if (needsRead && connectionId != null && connectionId() != connection) {
+        if (++connectionChanges > 1) return _connectionChanged;
+        continue;
+      }
       if (canPresent == null || canPresent()) return outcome;
-    } while (waitUntilReady != null);
-    return const NextSeparationSessionError();
+      if (waitUntilReady == null) return const NextSeparationSessionError();
+    }
   }
+
+  static const _connectionChanged = NextSeparationConsultError(
+    'A conexão mudou durante a consulta. Aguarde a reconexão.',
+  );
 
   Future<NextSeparationResult> _readResult(
     NextSeparationUserParams params,

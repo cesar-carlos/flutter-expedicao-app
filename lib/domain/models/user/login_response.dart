@@ -4,7 +4,23 @@ class LoginResponse {
   final String message;
   final AppUser user;
 
-  LoginResponse({required this.message, required this.user});
+  final bool Function()? _isCurrent;
+  final Future<void> Function()? _activate;
+
+  LoginResponse({
+    required this.message,
+    required this.user,
+    bool Function()? isCurrent,
+    Future<void> Function()? activate,
+  }) : _isCurrent = isCurrent,
+       _activate = activate;
+
+  bool get isCurrent => _isCurrent?.call() ?? true;
+
+  Future<void> activateSession() async {
+    if (!isCurrent) throw StateError('A sessão mudou durante o login.');
+    await _activate?.call();
+  }
 
   factory LoginResponse.fromJson(Map<String, dynamic> json) {
     // Bug ZZZZZZZZZZZ: antes era `json['message']` direto e
@@ -16,9 +32,7 @@ class LoginResponse {
     //   FormatException clara (login sem user nao faz sentido)
     final userRaw = json['user'];
     if (userRaw is! Map) {
-      throw FormatException(
-        'LoginResponse requer campo "user" como objeto, recebido ${userRaw.runtimeType}',
-      );
+      throw FormatException('LoginResponse requer campo "user" como objeto, recebido ${userRaw.runtimeType}');
     }
     return LoginResponse(
       message: json['message']?.toString() ?? '',

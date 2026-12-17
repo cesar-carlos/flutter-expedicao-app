@@ -6,6 +6,7 @@ import 'package:material_ui/material_ui.dart';
 import 'package:provider/provider.dart';
 
 import 'package:data7_expedicao/core/constants/ui_constants.dart';
+import 'package:data7_expedicao/core/network/socket_config.dart';
 import 'package:data7_expedicao/core/results/app_failure.dart';
 import 'package:data7_expedicao/core/routing/app_router.dart';
 import 'package:data7_expedicao/core/theme/app_colors.dart';
@@ -418,6 +419,7 @@ class _SeparationScreenState extends State<SeparationScreen> with TickerProvider
       );
 
       final result = await coordinator.findNextSeparation(
+        connectionId: () => SocketConfig.isConnected ? SocketConfig.sessionId : null,
         waitUntilReady: () => mounted ? DialogRoutes.ready(context) : Future.value(false),
         canPresent: () => mounted && DialogRoutes.canScan(context),
       );

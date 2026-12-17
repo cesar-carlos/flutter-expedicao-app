@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'package:data7_expedicao/data/services/queue_revocations.dart';
 
 import 'package:flutter/foundation.dart';
 import 'package:socket_io_client/socket_io_client.dart' as io;
@@ -334,6 +335,7 @@ class SocketService extends ChangeNotifier implements ISocketConnectionPort {
     final socket = SocketConfig.instance;
 
     socket.onConnect((_) {
+      unawaited(QueueRevocations.onConnected());
       _cancelReconnectTimer();
       _reconnectAttempts = 0;
       _updateConnectionState(SocketConnectionState.connected);

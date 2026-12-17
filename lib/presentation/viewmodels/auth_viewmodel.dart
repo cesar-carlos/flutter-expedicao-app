@@ -118,15 +118,19 @@ class AuthViewModel extends ChangeNotifier {
       final params = LoginUserParams(nome: username, senha: password);
       final loginResponse = await _loginUserUseCase.call(params);
 
+      if (!loginResponse.isCurrent) return;
       _username = loginResponse.user.nome;
       _currentUser = loginResponse.user;
 
       if (_requiresUserSelection(loginResponse.user)) {
         await _userSessionService.saveUserSession(loginResponse.user);
+        await loginResponse.activateSession();
         _status = AuthStatus.needsUserSelection;
       } else {
-        final loaded = await _loadAndAttachUserSystemModel();
+        final loaded = await _loadAndAttachUserSystemModel(isCurrent: () => loginResponse.isCurrent);
+        if (!loginResponse.isCurrent) return;
         if (loaded) {
+          await loginResponse.activateSession();
           _status = AuthStatus.authenticated;
         } else {
           _clearInMemorySession();
@@ -147,10 +151,10 @@ class AuthViewModel extends ChangeNotifier {
       }
     } catch (e) {
       _setError('Erro inesperado: $e');
+    } finally {
+      _isLoginLoading = false;
+      notifyListeners();
     }
-
-    _isLoginLoading = false;
-    notifyListeners();
   }
 
   Future<void> logout() async {
@@ -195,13 +199,9 @@ class AuthViewModel extends ChangeNotifier {
     notifyListeners();
   }
 
-  void cancelUserSelection() {
-    _status = AuthStatus.unauthenticated;
-    _currentUser = null;
-    notifyListeners();
-  }
+  Future<void> cancelUserSelection() => logout();
 
-  Future<bool> _loadAndAttachUserSystemModel() async {
+  Future<bool> _loadAndAttachUserSystemModel({bool Function()? isCurrent}) async {
     if (_currentUser?.codUsuario == null) {
       return false;
     }
@@ -209,6 +209,7 @@ class AuthViewModel extends ChangeNotifier {
     try {
       final userSystemModel = await _userSystemRepository.getUserById(_currentUser!.codUsuario!);
 
+      if (isCurrent != null && !isCurrent()) return false;
       if (userSystemModel == null) {
         AppLogger.warning(
           'UserSystemModel nao encontrado para codUsuario=${_currentUser!.codUsuario}',

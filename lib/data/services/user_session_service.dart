@@ -112,11 +112,12 @@ class UserSessionService implements IUserSessionService {
 
   @override
   Future<void> clearUserSession() async {
-    QueueOperator.clear();
+    final revoked = QueueOperator.logout();
     try {
       final prefs = await SharedPreferences.getInstance();
       await Future.wait([prefs.remove(_appUserKey), prefs.remove(_isLoggedInKey)]);
       _onOperatorChanged?.call(null);
+      await revoked;
     } catch (e) {
       rethrow;
     }

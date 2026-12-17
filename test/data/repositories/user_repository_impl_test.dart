@@ -1,5 +1,7 @@
 import 'package:data7_expedicao/data/services/queue_operator.dart';
 import 'package:dio/dio.dart';
+import 'package:shared_preferences/shared_preferences.dart';
+import 'package:data7_expedicao/data/services/queue_revocations.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 import 'package:data7_expedicao/data/repositories/user_repository_impl.dart';
@@ -7,6 +9,35 @@ import 'package:data7_expedicao/domain/models/user/user_models.dart';
 
 void main() {
   group('UserRepositoryImpl', () {
+    setUp(() => SharedPreferences.setMockInitialValues({}));
+
+    test('offline logout stores only a proof and recovers on the original server', () async {
+      final dio = Dio();
+      addTearDown(dio.close);
+      const proof = {
+        'Id': '00000000-0000-4000-8000-000000000001',
+        'Mac': '0000000000000000000000000000000000000000000000000000000000000000',
+      };
+      var requests = 0;
+      dio.interceptors.add(
+        InterceptorsWrapper(
+          onRequest: (options, handler) {
+            expect(options.data, proof);
+            expect(options.path, 'http://original.test/fila/revogar');
+            handler.resolve(Response(requestOptions: options, statusCode: ++requests == 1 ? 500 : 204));
+          },
+        ),
+      );
+      final original = QueueRevocations(dio, 'http://original.test');
+      await original.send(proof);
+      final storage = await SharedPreferences.getInstance();
+      expect(storage.getString(storage.getKeys().single), proof['Mac']);
+      await QueueRevocations(dio, 'http://other.test').recover();
+      expect(requests, 1);
+      await original.recover();
+      expect(requests, 2);
+      expect(storage.getKeys(), isEmpty);
+    });
     test('assina o pedido com o login HTTP e a sessão atual sem expor a chave', () async {
       final dio = Dio(BaseOptions(baseUrl: 'http://stub.test'));
       addTearDown(dio.close);
@@ -15,6 +46,12 @@ void main() {
       dio.interceptors.add(
         InterceptorsWrapper(
           onRequest: (options, handler) {
+            if (options.path.endsWith('/fila/revogar')) {
+              expect(options.data['Id'], id);
+              expect(options.data['Mac'], hasLength(64));
+              handler.resolve(Response(requestOptions: options, statusCode: 204));
+              return;
+            }
             expect(options.headers['X-Fila'], '1');
             handler.resolve(
               Response(
@@ -32,7 +69,12 @@ void main() {
           },
         ),
       );
-      await UserRepositoryImpl(dio: dio).login('user', '1234');
+      final repository = UserRepositoryImpl(dio: dio);
+      final obsolete = await repository.login('user', '1234');
+      final current = await repository.login('user', '1234');
+      await expectLater(obsolete.activateSession(), throwsStateError);
+      expect(QueueOperator.available(7), isFalse);
+      await current.activateSession();
       final sign = QueueOperator.signer(7, {
         'CodEmpresa': 1,
         'CodUsuario': 2,
@@ -44,9 +86,43 @@ void main() {
         'Mac': 'd6b917e490f46e61d10ef743b3294a7a466703b4dc2a81722d9b8877435689d8',
       });
       expect(sign('socket', 'response'), isNot(sign('reconnected', 'response')));
-      QueueOperator.clear();
+      await QueueOperator.logout();
       expect(() => sign('socket', 'response'), throwsStateError);
     });
+    test('password checks never replace the ticket and logout discards delayed authentication', () async {
+      final dio = Dio(BaseOptions(baseUrl: 'http://stub.test'));
+      addTearDown(dio.close);
+      addTearDown(QueueOperator.clear);
+      QueueOperator.bind(8, '00000000-0000-4000-8000-000000000002.${'02' * 32}');
+      final repository = UserRepositoryImpl(dio: dio);
+      var calls = 0;
+      dio.interceptors.add(
+        InterceptorsWrapper(
+          onRequest: (options, handler) {
+            if (++calls == 1) {
+              expect(options.headers.containsKey('X-Fila'), isFalse);
+            } else {
+              QueueOperator.clear();
+            }
+            handler.resolve(
+              Response(
+                requestOptions: options,
+                statusCode: 200,
+                data: {
+                  'message': 'ok',
+                  'user': {'CodLoginApp': 7, 'CodUsuario': 2, 'Nome': 'user', 'Ativo': 'S'},
+                },
+              ),
+            );
+          },
+        ),
+      );
+      expect(await repository.validateCurrentPassword(nome: 'user', currentPassword: '1234'), isTrue);
+      expect(QueueOperator.available(8), isTrue);
+      await expectLater(repository.login('user', '1234'), throwsA(isA<UserApiException>()));
+      expect(QueueOperator.available(7), isFalse);
+    });
+
     test('should preserve historical lowercase passwords in login, creation and updates', () async {
       final sentPasswords = <String>[];
       final dio = Dio(BaseOptions(baseUrl: 'http://stub.test'));

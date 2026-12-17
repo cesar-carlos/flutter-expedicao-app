@@ -1,5 +1,6 @@
 import 'package:data7_expedicao/data/services/queue_operator.dart';
 import 'dart:io';
+import 'package:data7_expedicao/data/services/queue_revocations.dart';
 import 'package:dio/dio.dart';
 
 import 'package:data7_expedicao/domain/models/user/user_models.dart';
@@ -53,7 +54,10 @@ class UserRepositoryImpl implements UserRepository {
   }
 
   @override
-  Future<LoginResponse> login(String nome, String senha) async {
+  Future<LoginResponse> login(String nome, String senha) => _authenticate(nome, senha, session: true);
+
+  Future<LoginResponse> _authenticate(String nome, String senha, {required bool session}) async {
+    final attempt = session ? QueueOperator.beginLogin() : null;
     try {
       _validatePasswordLength(senha);
       final loginDto = LoginDto(nome: nome, senha: senha);
@@ -62,7 +66,7 @@ class UserRepositoryImpl implements UserRepository {
       final response = await _dio.post(
         url,
         data: loginDto.toApiRequest(),
-        options: Options(headers: {'X-Fila': '1'}),
+        options: session ? Options(headers: {'X-Fila': '1'}) : null,
       );
 
       if (response.statusCode == 200) {
@@ -78,8 +82,24 @@ class UserRepositoryImpl implements UserRepository {
           );
         }
         final loginResponseDto = LoginResponseDto.fromJson(data);
-        QueueOperator.bind(loginResponseDto.user.codLoginApp, response.headers.value('x-fila'));
-        return loginResponseDto.toDomain();
+        final result = loginResponseDto.toDomain();
+        if (attempt == null) return result;
+        if (!QueueOperator.current(attempt)) throw StateError('Login substituído.');
+        final ticket = response.headers.value('x-fila');
+        final revocations = QueueRevocations(_dio, url);
+        return LoginResponse(
+          message: result.message,
+          user: result.user,
+          isCurrent: () => QueueOperator.current(attempt),
+          activate: () async {
+            await revocations.recover();
+            if (!QueueOperator.current(attempt)) throw StateError('Login substituído.');
+            QueueOperator.bind(result.user.codLoginApp, ticket, revoke: revocations.send);
+            final active = QueueOperator.generation;
+            await QueueOperator.flushRevocations();
+            if (!QueueOperator.current(active)) throw StateError('Sessão encerrada.');
+          },
+        );
       } else {
         throw UserApiException('Erro inesperado no login', statusCode: response.statusCode);
       }
@@ -255,7 +275,7 @@ class UserRepositoryImpl implements UserRepository {
     try {
       // Usar o endpoint de login para validar a senha atual
       // A senha já será convertida para lowercase no LoginDto
-      await login(nome, currentPassword);
+      await _authenticate(nome, currentPassword, session: false);
       return true; // Se não deu erro, a senha está correta
     } on UserApiException catch (e) {
       if (e.statusCode == 401) {
@@ -283,7 +303,7 @@ class UserRepositoryImpl implements UserRepository {
       // Agora um unico login serve para validar E obter o user.
       final LoginResponse loginResponse;
       try {
-        loginResponse = await login(nome, currentPassword);
+        loginResponse = await _authenticate(nome, currentPassword, session: false);
       } on UserApiException catch (e) {
         if (e.statusCode == 401) {
           throw UserApiException('Senha atual incorreta', statusCode: 401, isValidationError: true);

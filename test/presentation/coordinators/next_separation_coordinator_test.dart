@@ -26,6 +26,8 @@ void main() {
     bool changed = false,
     BuildContext? context,
     _Queue? queue,
+    String? Function()? connectionId,
+    void Function()? onRead,
   }) {
     const keys = {'CodEmpresa': 1, 'CodSepararEstoque': 100};
     final document = SeparateConsultationModel.fromJson({
@@ -48,12 +50,36 @@ void main() {
     return NextSeparationCoordinator(
       userSessionService: _Session(changed, active),
       nextSeparationUserUseCase: NextSeparationUserUseCase(queue ?? _Queue()),
-      getSeparationConsultationUseCase: GetSeparationConsultationUseCase(repository: _Read(document)),
+      getSeparationConsultationUseCase: GetSeparationConsultationUseCase(repository: _Read(document, onRead)),
       checkCompletion: CheckSeparationUserSectorCompletionUseCase(repository: _Read(link)),
     ).findNextSeparation(
+      connectionId: connectionId,
       waitUntilReady: context == null ? null : () => DialogRoutes.ready(context),
       canPresent: context == null ? null : () => DialogRoutes.canScan(context),
     );
+  }
+
+  for (final mode in ['reconnected', 'unstable', 'offline']) {
+    test('revalidates both reads without a second assignment when $mode', () async {
+      final queue = _Queue();
+      var reads = 0;
+      String? id = 'original';
+      final outcome = await find(
+        queue: queue,
+        connectionId: () => id,
+        onRead: () {
+          reads++;
+          id = switch (mode) {
+            'offline' => null,
+            'unstable' => 'socket-$reads',
+            _ => 'new',
+          };
+        },
+      );
+      expect(queue.calls, 1);
+      expect(reads, mode == 'offline' ? 1 : 2);
+      expect(outcome, mode == 'reconnected' ? isA<NextSeparationReady>() : isA<NextSeparationConsultError>());
+    });
   }
 
   test('rejects stale documents and inconsistent coverage after assignment', () async {
@@ -133,9 +159,13 @@ void main() {
 
 class _Read<T> implements BasicConsultationRepository<T> {
   final T row;
-  _Read(this.row);
+  final void Function()? onRead;
+  _Read(this.row, [this.onRead]);
   @override
-  Future<List<T>> selectConsultation(QueryBuilder queryBuilder) async => [row];
+  Future<List<T>> selectConsultation(QueryBuilder queryBuilder) async {
+    onRead?.call();
+    return [row];
+  }
 }
 
 class _Queue implements INextSeparationRepository {
