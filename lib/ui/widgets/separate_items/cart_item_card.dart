@@ -82,18 +82,17 @@ class _CartItemCardState extends State<CartItemCard> {
         saveSeparationCartUseCase: locator<SaveSeparationCartUseCase>(),
       );
 
-  ExpeditionCartRouteInternshipConsultationModel _resolveCurrentCart() {
+  ExpeditionCartRouteInternshipConsultationModel? _resolveCurrentCart() {
     final viewModel = widget.viewModel;
     if (viewModel == null) {
       return widget.cartRouteInternshipConsultation;
     }
 
     return viewModel.getCartSnapshot(
-          codEmpresa: widget.cartRouteInternshipConsultation.codEmpresa,
-          codCarrinhoPercurso: widget.cartRouteInternshipConsultation.codCarrinhoPercurso,
-          item: widget.cartRouteInternshipConsultation.item,
-        ) ??
-        widget.cartRouteInternshipConsultation;
+      codEmpresa: widget.cartRouteInternshipConsultation.codEmpresa,
+      codCarrinhoPercurso: widget.cartRouteInternshipConsultation.codCarrinhoPercurso,
+      item: widget.cartRouteInternshipConsultation.item,
+    );
   }
 
   @override
@@ -172,6 +171,10 @@ class _CartItemCardState extends State<CartItemCard> {
 
   Future<void> _onSeparateCart(BuildContext context) async {
     final currentCart = _resolveCurrentCart();
+    if (currentCart == null) {
+      _warnMissingCart();
+      return;
+    }
     final userModel = await _getUserModel();
     if (!context.mounted) return;
     final currentUserCode = userModel?.codUsuario;
@@ -268,6 +271,12 @@ class _CartItemCardState extends State<CartItemCard> {
 
   Future<UserSystemModel?> _getUserModel() => _coordinator.getUserModel();
 
+  void _warnMissingCart() {
+    ScaffoldMessenger.of(
+      context,
+    ).showSnackBar(const SnackBar(content: Text('Carrinho indisponível. Atualize a lista.')));
+  }
+
   Future<bool> _stillAuthorized(
     UserSystemModel? expected,
     ExpeditionCartRouteInternshipConsultationModel cart,
@@ -282,6 +291,9 @@ class _CartItemCardState extends State<CartItemCard> {
           user.codUsuario > 0 &&
           user.codUsuario == expected?.codUsuario &&
           user.codSetorEstoque == expected?.codSetorEstoque &&
+          user.codEmpresa == expected?.codEmpresa &&
+          user.ativo == expected?.ativo &&
+          current != null &&
           current.codEmpresa == cart.codEmpresa &&
           current.codOrigem == cart.codOrigem &&
           current.codCarrinho == cart.codCarrinho &&
@@ -364,6 +376,10 @@ class _CartItemCardState extends State<CartItemCard> {
       }
 
       final currentCart = _resolveCurrentCart();
+      if (currentCart == null) {
+        _warnMissingCart();
+        return false;
+      }
       final userModel = await _getUserModel();
 
       if (!context.mounted) {
@@ -576,6 +592,10 @@ class _CartItemCardState extends State<CartItemCard> {
 
   Future<void> _showCancelDialog(BuildContext context) async {
     final currentCart = _resolveCurrentCart();
+    if (currentCart == null) {
+      _warnMissingCart();
+      return;
+    }
     final userModel = await _getUserModel();
 
     final accessValidation = _coordinator.validateAccess(

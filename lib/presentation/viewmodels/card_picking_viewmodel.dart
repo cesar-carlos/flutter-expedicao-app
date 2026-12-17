@@ -182,11 +182,14 @@ class CardPickingViewModel extends ChangeNotifier {
   }
 
   Future<bool> verifyOperator() async {
+    final revision = _stageRevision;
     if (_disposed || _operatorChanged) return false;
     try {
-      return _matchesOperator((await _userSessionService.loadUserSession())?.userSystemModel);
+      final user = (await _userSessionService.loadUserSession())?.userSystemModel;
+      return revision == _stageRevision && _matchesOperator(user);
     } catch (error, stack) {
       AppLogger.warning('Falha ao verificar operador', tag: 'CardPickingViewModel', error: error, stackTrace: stack);
+      if (revision != _stageRevision) return false;
       invalidateOperator();
       return false;
     }
@@ -226,6 +229,7 @@ class CardPickingViewModel extends ChangeNotifier {
   final CartEditGuard? editGuard;
   bool _stageVerified = false;
   int _stageRevision = 0;
+  int _loadGeneration = 0;
   bool get _blocked =>
       _operatorChanged ||
       _requiresCartReload ||
@@ -538,11 +542,12 @@ class CardPickingViewModel extends ChangeNotifier {
   Future<void> initializeCart(ExpeditionCartRouteInternshipConsultationModel cart, {UserSystemModel? userModel}) async {
     if (_disposed || _operatorChanged) return;
 
+    final generation = ++_loadGeneration;
+    final revision = ++_stageRevision;
     try {
       _isLoading = true;
       _hasError = false;
       _errorMessage = null;
-      _stageRevision++;
       _stageVerified = false;
       _cart = cart;
       _userModel = userModel;
@@ -555,16 +560,19 @@ class CardPickingViewModel extends ChangeNotifier {
 
       _safeNotifyListeners();
       await Future<void>.delayed(Duration.zero);
-      if (_disposed) return;
+      if (_disposed || generation != _loadGeneration) return;
 
       startCartEventMonitoring();
-      final revision = _stageRevision;
+      if (revision != _stageRevision) return;
       await _refreshStage();
       if (_disposed || revision != _stageRevision) return;
-      await _loadCartItems();
-      if (!await verifyOperator() || revision != _stageRevision) return;
+      await _filtersController.loadSaved();
+      if (_disposed || revision != _stageRevision) return;
+      await _loadFilteredItems();
+      if (revision != _stageRevision || !await verifyOperator() || revision != _stageRevision) return;
       _stageVerified = true;
     } catch (e, stackTrace) {
+      if (_disposed || revision != _stageRevision) return;
       AppLogger.error(
         'Falha ao inicializar dados do picking',
         tag: 'CardPickingViewModel',
@@ -575,9 +583,11 @@ class CardPickingViewModel extends ChangeNotifier {
         AppFailure.forUser(e, fallback: 'Não foi possível carregar o picking. Tente novamente ou volte à separação.'),
       );
     } finally {
-      _isLoading = false;
-      _safeNotifyListeners();
-      _scheduleQueuedResyncIfReady();
+      if (generation == _loadGeneration) {
+        _isLoading = false;
+        _safeNotifyListeners();
+        _scheduleQueuedResyncIfReady();
+      }
     }
   }
 
@@ -614,13 +624,6 @@ class CardPickingViewModel extends ChangeNotifier {
       onScanRecorded: (b, t, s, e) => _metrics.recordScan(barcode: b, startTime: t, success: s, errorMessage: e),
       allowOutOfSequence: _userModel?.canSeparateOutOfSequence ?? false,
     );
-  }
-
-  Future<void> _loadCartItems() async {
-    if (_cart == null) return;
-
-    await _filtersController.loadSaved();
-    await _loadFilteredItems();
   }
 
   Future<AddItemSeparationResult> addScannedItem({required String itemId, required num quantity}) async {
@@ -931,9 +934,9 @@ class CardPickingViewModel extends ChangeNotifier {
     }
 
     _silentResyncInFlight = true;
-    _refreshRevision = _stageRevision;
+    final revision = _stageRevision;
+    _refreshRevision = revision;
     try {
-      final revision = _stageRevision;
       await _refreshStage();
       if (_disposed || revision != _stageRevision) return;
       final items = await _itemLoader.fetchFilteredItems(
@@ -941,14 +944,14 @@ class CardPickingViewModel extends ChangeNotifier {
         userSectorCode: _userModel?.codSetorEstoque,
         includeUnitConversions: _hasSeparationStatus,
       );
-      if (!await verifyOperator() || revision != _stageRevision) return;
+      if (revision != _stageRevision || !await verifyOperator() || revision != _stageRevision) return;
 
       _hasError = false;
       _errorMessage = null;
       _stageVerified = true;
       _applyLoadedItems(items);
     } catch (e, stackTrace) {
-      if (_disposed) return;
+      if (_disposed || revision != _stageRevision) return;
       if (editGuard != null) {
         _stageVerified = false;
         _setError(AppFailure.forUser(e, fallback: 'Confira o carrinho antes de continuar.'));

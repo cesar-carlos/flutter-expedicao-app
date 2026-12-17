@@ -209,15 +209,11 @@ class _PickingCardScanState extends State<PickingCardScan> with AutomaticKeepAli
       _shouldActivateScanner();
 
   void _offerScannerRetry() {
-    ScaffoldMessenger.of(context).showSnackBar(
-      SnackBar(
-        content: const Text('Não foi possível ativar o scanner.'),
-        action: SnackBarAction(label: 'Tentar novamente', onPressed: () => unawaited(_resumeScanner())),
-      ),
-    );
+    _scanState.setRetry(() => unawaited(_resumeScanner()));
   }
 
   void _suspendScanner() {
+    _scanState.setRetry(null);
     _keyboardController.cancelPendingFocus();
     _retryScanner?.cancel();
     _scannerActivationController.suspend();
@@ -254,6 +250,7 @@ class _PickingCardScanState extends State<PickingCardScan> with AutomaticKeepAli
       return;
     }
     _resuming = true;
+    _scanState.setRetry(null);
     _retryScanner?.cancel();
     var failed = false;
     try {
@@ -322,39 +319,30 @@ class _PickingCardScanState extends State<PickingCardScan> with AutomaticKeepAli
   }
 
   void _handleCompleteBarcode(String barcode) {
+    if (!mounted || _scanState.keyboardEnabled || _scanController.text.trim() != barcode) return;
     AppLogger.debug('Complete barcode scanned: $barcode', tag: 'PickingCardScan');
-    _clearScannerFieldAfterDelay();
     _onBarcodeScanned(barcode);
   }
 
   void _waitForMoreInput() {
-    if (!mounted || _scanController.text.isEmpty) return;
+    if (!mounted || _scanState.keyboardEnabled || _scanController.text.isEmpty) return;
 
     final barcode = _scanController.text.trim();
     AppLogger.debug('Timeout/partial barcode: $barcode', tag: 'PickingCardScan');
-    _clearScannerFieldAfterDelay();
     _onBarcodeScanned(barcode);
   }
 
-  void _clearScannerFieldAfterDelay() {
-    unawaited(
-      Future<void>.delayed(UIConstants.scannerDisplayDelay, () {
-        if (mounted) {
-          _scanController.clear();
-        }
-      }).catchError((Object e, StackTrace s) {
-        AppLogger.warning(
-          'Falha ao limpar campo do scanner após delay',
-          tag: 'PickingCardScan',
-          error: e,
-          stackTrace: s,
-        );
-      }),
-    );
-  }
-
   void _toggleKeyboard() {
-    if (!_canResume || _scannerActivationController.isPaused || _scanState.isProcessingScan) return;
+    if (!_canResume || _scanState.isProcessingScan) return;
+    if (_scannerActivationController.isPaused) {
+      if (_scanState.retry != null && !_resuming) {
+        if (!_scanState.keyboardEnabled) _scanController.clear();
+        _scanState.setKeyboardEnabled(true);
+        unawaited(_resumeScanner());
+      }
+      return;
+    }
+    _scanController.clear();
     _scanState.toggleKeyboard();
     if (_isBroadcastMode) {
       if (!_scanState.keyboardEnabled) {
@@ -536,6 +524,7 @@ class _PickingCardScanState extends State<PickingCardScan> with AutomaticKeepAli
     try {
       final result = await widget.viewModel.addScannedItem(itemId: item.item, quantity: quantity);
 
+      if (!mounted) return false;
       if (result.isSuccess) {
         if (item.endereco != null) {
           widget.viewModel.updateScannedAddress(item.endereco!);
@@ -568,18 +557,13 @@ class _PickingCardScanState extends State<PickingCardScan> with AutomaticKeepAli
 
         return true;
       } else {
-        if (originalQuantity != quantity) {
-          _quantityController.text = originalQuantity.toString();
-        }
         _scanProcessor.handleFailedItemAddition(item, result.message);
         _dialogManager.showErrorDialog(barcode, item.nomeProduto, result.message);
         return false;
       }
     } catch (e, stackTrace) {
-      if (originalQuantity != quantity) {
-        _quantityController.text = originalQuantity.toString();
-      }
       AppLogger.error('Erro inesperado ao processar scan', tag: 'PickingCardScan', error: e, stackTrace: stackTrace);
+      if (!mounted) return false;
       final message = AppFailure.forUser(e, fallback: 'Não foi possível processar o item. Tente novamente.');
       _scanProcessor.handleFailedItemAddition(item, message);
       _dialogManager.showErrorDialog(barcode, item.nomeProduto, message);

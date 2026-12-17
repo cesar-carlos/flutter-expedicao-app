@@ -157,18 +157,33 @@ void main() {
         await tester.pump(const Duration(seconds: 1));
         await tester.pumpAndSettle();
         expect(field().enabled, isFalse);
+        await tester.pump(const Duration(seconds: 12));
+        await tester.pumpAndSettle();
+        expect(find.text('Scanner indisponível'), findsOneWidget);
         await tester.tap(find.text('Tentar novamente'));
         for (var i = 0; i < 8; i++) {
           await tester.pump(const Duration(milliseconds: 250));
         }
         expect(field().enabled, isTrue);
         expect(broadcastService.active, isTrue);
-        await tester.tap(find.byTooltip('Usar Teclado'));
+        broadcastService.failures = 1;
+        broadcastService.failStream();
+        await tester.pump();
+        await tester.runAsync(() => Future<void>.delayed(Duration.zero));
+        await tester.pump(const Duration(seconds: 1));
         await tester.pumpAndSettle();
+        expect(field().enabled, isFalse);
+        await tester.tap(find.byTooltip('Usar Teclado'));
+        for (var i = 0; i < 8; i++) {
+          await tester.pump(const Duration(milliseconds: 250));
+        }
+        expect(field().enabled, isTrue);
+        expect(find.text('Tentar novamente'), findsNothing);
         expect(broadcastService.active, isFalse);
         broadcastService.emit('654321');
         await tester.pump(const Duration(seconds: 1));
         expect(find.byType(ShelfScanningModalV2), findsNothing);
+        field().controller!.text = '001234';
         warnings.send('Durante a digitação');
         await tester.pumpAndSettle();
         await tester.tap(find.text('Entendi'));
@@ -178,6 +193,7 @@ void main() {
         }
         expect(broadcastService.active, isFalse);
         expect(field().enabled, isTrue);
+        expect(field().controller!.text, '001234');
         await tester.tap(find.byTooltip('Usar Scanner'));
         for (var i = 0; i < 8; i++) {
           await tester.pump(const Duration(milliseconds: 250));
@@ -191,6 +207,21 @@ void main() {
         expect(find.byType(ShelfScanningModalV2), findsOneWidget);
         await tester.pump(const Duration(seconds: 1));
       } else {
+        await tester.tap(find.byTooltip('Usar Teclado'));
+        await tester.pumpAndSettle();
+        field().controller!.text = '0099';
+        warnings.send('Pausa');
+        warnings.send('Pausa seguinte');
+        await tester.pumpAndSettle();
+        for (var i = 0; i < 2; i++) {
+          await tester.tap(find.text('Entendi'));
+          await tester.pumpAndSettle();
+        }
+        for (var i = 0; i < 8; i++) {
+          await tester.pump(const Duration(milliseconds: 250));
+        }
+        expect(find.byTooltip('Usar Scanner'), findsOneWidget);
+        expect(field().controller!.text, '0099');
         warnings.send('Troca de operador');
         await tester.pumpAndSettle();
         viewModel.sameOperator = false;
@@ -396,6 +427,33 @@ void main() {
       await tester.pumpAndSettle();
     });
   }
+
+  testWidgets('trocar para teclado descarta leitura de prateleira pendente e preserva digitação', (tester) async {
+    _setupLocator(
+      config: const ApiConfig(
+        apiUrl: 'localhost',
+        apiPort: 3001,
+        scannerInputMode: ScannerInputMode.broadcast,
+        broadcastAction: 'scan',
+        broadcastExtraKey: 'data',
+      ),
+      broadcastService: broadcastService,
+      audioService: audioService,
+    );
+    await _pumpDialog(tester, viewModel);
+    broadcastService.emit('Prateleira 01-A-2');
+    await tester.pump();
+    await tester.tap(find.byIcon(Icons.qr_code_scanner).last);
+    await tester.pump();
+    await tester.runAsync(() => Future<void>.delayed(Duration.zero));
+    await tester.pump();
+    expect(find.byIcon(Icons.keyboard), findsOneWidget);
+    await tester.enterText(find.byType(TextField), 'Prat');
+    await tester.pump(const Duration(seconds: 1));
+    expect(viewModel.lastScannedAddress, isNull);
+    expect(tester.widget<TextField>(find.byType(TextField)).controller!.text, 'Prat');
+    await tester.pumpAndSettle();
+  });
 
   testWidgets('preserva hifen no scan por broadcast', (tester) async {
     _setupLocator(

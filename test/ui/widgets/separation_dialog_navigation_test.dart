@@ -31,43 +31,50 @@ import 'package:data7_expedicao/ui/widgets/separate_items/cart_item_card/cart_ca
 import 'common/emergency_fakes.dart';
 
 void main() {
-  testWidgets('bloqueia salvamento da lista se o operador muda durante os avisos', (tester) async {
-    _simulateConnectedSession();
-    final coordinator = _CartCoordinator()..initialRead = Completer<void>();
-    final vm = _Carts();
-    addTearDown(vm.reloaded.dispose);
-    await tester.pumpWidget(
-      MaterialApp(
-        home: Scaffold(
-          body: SingleChildScrollView(
-            child: CartItemCard(
-              cartRouteInternshipConsultation: _Picking(_Outcome.success).cart,
-              viewModel: vm,
-              coordinator: coordinator,
+  for (final removed in [true, false]) {
+    testWidgets('bloqueia salvamento durante avisos por ${removed ? "carrinho removido" : "troca de operador"}', (
+      tester,
+    ) async {
+      _simulateConnectedSession();
+      final coordinator = _CartCoordinator()..initialRead = Completer<void>();
+      final vm = _Carts();
+      addTearDown(vm.reloaded.dispose);
+      await tester.pumpWidget(
+        MaterialApp(
+          home: Scaffold(
+            body: SingleChildScrollView(
+              child: CartItemCard(
+                cartRouteInternshipConsultation: _Picking(_Outcome.success).cart,
+                viewModel: vm,
+                coordinator: coordinator,
+              ),
             ),
           ),
         ),
-      ),
-    );
-    await tester.tap(find.text('Salvar'));
-    final context = tester.element(find.byType(CartItemCard));
-    final first = DialogHandle();
-    final second = DialogHandle();
-    unawaited(first.show(context, (_) => const AlertDialog(title: Text('Primeiro')), notice: true));
-    coordinator.initialRead!.complete();
-    await _advanceDialogs(tester);
-    coordinator.operatorId = 2;
-    first.close();
-    unawaited(second.show(context, (_) => const AlertDialog(title: Text('Segundo')), notice: true));
-    await _advanceDialogs(tester);
-    expect(find.text('Segundo').hitTestable(), findsOneWidget);
-    second.close();
-    await _advanceDialogs(tester);
-    expect(coordinator.saves, 0);
-    expect(find.textContaining('Confira o operador'), findsOneWidget);
-    expect(find.text('Finalizando carrinho...'), findsNothing);
-  });
-
+      );
+      await tester.tap(find.text('Salvar'));
+      final context = tester.element(find.byType(CartItemCard));
+      final first = DialogHandle();
+      final second = DialogHandle();
+      unawaited(first.show(context, (_) => const AlertDialog(title: Text('Primeiro')), notice: true));
+      coordinator.initialRead!.complete();
+      await _advanceDialogs(tester);
+      if (removed) {
+        vm.exists = false;
+      } else {
+        coordinator.operatorId = 2;
+      }
+      first.close();
+      unawaited(second.show(context, (_) => const AlertDialog(title: Text('Segundo')), notice: true));
+      await _advanceDialogs(tester);
+      expect(find.text('Segundo').hitTestable(), findsOneWidget);
+      second.close();
+      await _advanceDialogs(tester);
+      expect(coordinator.saves, 0);
+      expect(find.textContaining('Confira o operador'), findsOneWidget);
+      expect(find.text('Finalizando carrinho...'), findsNothing);
+    });
+  }
   for (final success in [true, false]) {
     testWidgets('mantém resultado do cartão após recarga durante aviso (sucesso=$success)', (tester) async {
       _simulateConnectedSession();
@@ -532,6 +539,7 @@ class _CartCoordinator extends Fake implements CartSeparationCoordinator {
 }
 
 class _Carts extends Fake implements SeparationItemsViewModel {
+  bool exists = true;
   final reloaded = ValueNotifier(false);
   @override
   bool get isCancelling => false;
@@ -542,7 +550,7 @@ class _Carts extends Fake implements SeparationItemsViewModel {
     required int codEmpresa,
     required int codCarrinhoPercurso,
     required String item,
-  }) => null;
+  }) => exists ? _Picking(_Outcome.success).cart : null;
   @override
   Future<void> refresh() async {
     reloaded.value = true;

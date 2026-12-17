@@ -134,7 +134,7 @@ class ScanUiController {
           }
 
           final added = await onAddItem(scanResult.expectedItem!, barcode, convertedQuantity, inputQuantity);
-          if (!added && convertedQuantity != inputQuantity) {
+          if (!added && convertedQuantity != inputQuantity && (context?.mounted ?? true)) {
             quantityController.text = originalQuantityText;
           }
         }

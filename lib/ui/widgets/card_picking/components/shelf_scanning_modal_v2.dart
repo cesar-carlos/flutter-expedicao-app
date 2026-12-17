@@ -308,6 +308,7 @@ class _ShelfScanningModalV2State extends State<ShelfScanningModalV2> {
 
   Future<void> _useManualInput() async {
     if (!_canRead || !_wantsBroadcast) return;
+    _resetInput();
     setState(() {
       _manualOverrideBroadcast = true;
       _isManualMode = true;
@@ -364,25 +365,14 @@ class _ShelfScanningModalV2State extends State<ShelfScanningModalV2> {
 
   void _handleCompleteBarcode(String barcode) {
     AppLogger.debug('Complete barcode scanned: $barcode', tag: 'ShelfScanningModalV2');
-    _clearScannerFieldAfterDelay();
+    _scanController.clear();
     _validateShelfInput(barcode);
   }
 
-  void _clearScannerFieldAfterDelay() {
-    unawaited(
-      Future<void>.delayed(UIConstants.scannerDisplayDelay, () {
-        if (mounted) {
-          _scanController.clear();
-        }
-      }).catchError((Object e, StackTrace s) {
-        AppLogger.warning(
-          'Falha ao limpar campo (modal prateleira)',
-          tag: 'ShelfScanningModalV2',
-          error: e,
-          stackTrace: s,
-        );
-      }),
-    );
+  void _resetInput() {
+    _inputTimer?.cancel();
+    _validationTimer?.cancel();
+    _scanController.clear();
   }
 
   bool _hasEnterCharacter(String text) {
@@ -451,6 +441,8 @@ class _ShelfScanningModalV2State extends State<ShelfScanningModalV2> {
   }
 
   Future<void> _toggleInputMode() async {
+    if (!_canRead) return;
+    _resetInput();
     final willBeManual = !_isManualMode;
     AppLogger.debug('Toggling input mode: manual=$willBeManual', tag: 'ShelfScanningModalV2');
 
@@ -458,6 +450,7 @@ class _ShelfScanningModalV2State extends State<ShelfScanningModalV2> {
       _manualOverrideBroadcast = true;
       await _stopBroadcastListener();
       if (!mounted) return;
+      _resetInput();
     }
 
     setState(() {

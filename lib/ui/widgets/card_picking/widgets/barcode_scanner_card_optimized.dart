@@ -28,6 +28,7 @@ class BarcodeScannerCardOptimized extends StatelessWidget {
     final colorScheme = theme.colorScheme;
 
     final isEnabled = context.select<PickingScanState, bool>((s) => s.enabled);
+    final retry = context.select<PickingScanState, VoidCallback?>((s) => s.retry);
 
     return Container(
       padding: const EdgeInsets.all(12),
@@ -42,7 +43,21 @@ class BarcodeScannerCardOptimized extends StatelessWidget {
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          _buildHeader(theme, colorScheme, isEnabled),
+          if (retry == null)
+            _buildHeader(theme, colorScheme, isEnabled)
+          else
+            Wrap(
+              crossAxisAlignment: WrapCrossAlignment.center,
+              children: [
+                const Text('Scanner indisponível'),
+                TextButton.icon(
+                  onPressed: retry,
+                  icon: const Icon(Icons.refresh),
+                  label: const Text('Tentar novamente'),
+                ),
+                IconButton(tooltip: 'Usar Teclado', onPressed: onToggleKeyboard, icon: const Icon(Icons.keyboard)),
+              ],
+            ),
           const SizedBox(height: 6),
 
           Consumer<PickingScanState>(

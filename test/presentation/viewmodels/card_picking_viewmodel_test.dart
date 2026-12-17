@@ -612,6 +612,23 @@ void main() {
       await ready.future;
       expect(viewModel.isCartInSeparationStatus, isTrue);
       expect(viewModel.isRevalidatingCart, isFalse);
+      for (final silent in [true, false]) {
+        final old = Completer<List<SeparateItemConsultationModel>>();
+        final fetching = Completer<void>();
+        repository.onSelect = (_) {
+          fetching.complete();
+          return old.future;
+        };
+        final stale = silent ? viewModel.resyncVisibleDataSilently() : viewModel.refresh();
+        await fetching.future;
+        repository.onSelect = (_) async => [];
+        await viewModel.refresh();
+        expect(viewModel.isCartInSeparationStatus, isTrue);
+        old.completeError(StateError('falha antiga'));
+        await stale;
+        expect(viewModel.hasError, isFalse);
+        expect(viewModel.isCartInSeparationStatus, isTrue);
+      }
       eventRepository.emit(
         BasicEventModel.create(
           eventType: Event.update,

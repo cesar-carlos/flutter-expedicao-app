@@ -76,11 +76,9 @@ class ScannerActivationController {
     } else if (preferences.isBroadcastConfigured) {
       await _broadcastController.stop();
       if (!current()) return false;
-    } else {
-      scanState.setKeyboardEnabled(false);
     }
 
-    scanController.clear();
+    if (!scanState.keyboardEnabled) scanController.clear();
     scanState.setEnabled(true);
     await WidgetsBinding.instance.endOfFrame;
     if (!current()) return false;

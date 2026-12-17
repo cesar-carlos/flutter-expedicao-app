@@ -1,6 +1,15 @@
 import 'package:material_ui/material_ui.dart';
 
 class PickingScanState extends ChangeNotifier {
+  VoidCallback? _retry;
+  VoidCallback? get retry => _retry;
+
+  void setRetry(VoidCallback? retry) {
+    if (_disposed || _retry == retry) return;
+    _retry = retry;
+    notifyListeners();
+  }
+
   bool _enabled = true;
   bool get enabled => _enabled;
 
