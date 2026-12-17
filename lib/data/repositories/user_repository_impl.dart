@@ -63,13 +63,24 @@ class UserRepositoryImpl implements UserRepository {
       final loginDto = LoginDto(nome: nome, senha: senha);
 
       final url = '$_baseUrl/expedicao/login-app';
-      final response = await _dio.post(
+      final client = _dio;
+      final response = await client.post(
         url,
         data: loginDto.toApiRequest(),
         options: session ? Options(headers: {'X-Fila': '1'}) : null,
       );
 
       if (response.statusCode == 200) {
+        final ticket = response.headers.value('x-fila');
+        final revocations = QueueRevocations(client, url);
+        if (attempt != null) {
+          await QueueOperator.prepare(
+            attempt: attempt,
+            ticket: ticket,
+            persist: revocations.persist,
+            revoke: revocations.send,
+          );
+        }
         // Bug AA: valida tipo de response.data antes de chamar fromJson.
         // Servidor pode retornar `null`, `String` ou estrutura inesperada
         // — o fromJson direto produz mensagem de erro confusa para o
@@ -84,19 +95,12 @@ class UserRepositoryImpl implements UserRepository {
         final loginResponseDto = LoginResponseDto.fromJson(data);
         final result = loginResponseDto.toDomain();
         if (attempt == null) return result;
-        final ticket = response.headers.value('x-fila');
-        final revocations = QueueRevocations(_dio, url);
-        await QueueOperator.prepare(
-          attempt: attempt,
-          ticket: ticket,
-          persist: revocations.persist,
-          revoke: revocations.send,
-        );
         if (!QueueOperator.current(attempt)) throw StateError('Login substituído.');
         return LoginResponse(
           message: result.message,
           user: result.user,
-          isCurrent: () => QueueOperator.current(attempt),
+          isCurrent: () => QueueOperator.current(attempt) && url == '$_baseUrl/expedicao/login-app',
+          cancel: () => QueueOperator.cancelLogin(attempt),
           activate: () async {
             await revocations.recover();
             if (!QueueOperator.current(attempt)) throw StateError('Login substituído.');
@@ -110,6 +114,9 @@ class UserRepositoryImpl implements UserRepository {
         throw UserApiException('Erro inesperado no login', statusCode: response.statusCode);
       }
     } on DioException catch (e) {
+      if (attempt != null && !QueueOperator.current(attempt)) {
+        throw UserApiException('A sessão mudou durante o login.', statusCode: 409);
+      }
       if (e.response?.statusCode == 401) {
         throw UserApiException('Credenciais inválidas', statusCode: 401);
       }
@@ -117,9 +124,11 @@ class UserRepositoryImpl implements UserRepository {
       final errorDto = ApiErrorDto.connectionError(_getErrorMessage(e));
       throw UserApiException(errorDto.message, statusCode: e.response?.statusCode, originalException: e);
     } on UserApiException {
+      if (attempt != null) await QueueOperator.cancelLogin(attempt);
       // Bug FF: nao envolver UserApiException em outra UserApiException.
       rethrow;
     } catch (e) {
+      if (attempt != null) await QueueOperator.cancelLogin(attempt);
       throw UserApiException('Erro interno: $e', statusCode: 500, originalException: e);
     }
   }

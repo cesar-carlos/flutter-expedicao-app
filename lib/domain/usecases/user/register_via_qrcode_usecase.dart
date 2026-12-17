@@ -2,6 +2,8 @@ import 'package:data7_expedicao/core/results/index.dart';
 import 'package:data7_expedicao/core/utils/app_logger.dart';
 import 'package:data7_expedicao/domain/models/situation/situation_model.dart';
 import 'package:data7_expedicao/domain/models/user/app_user.dart';
+import 'package:data7_expedicao/domain/models/user/login_response.dart';
+import 'package:data7_expedicao/domain/services/session_generation.dart';
 import 'package:data7_expedicao/domain/models/user/system_qrcode_data.dart';
 import 'package:data7_expedicao/domain/models/user/user_api_exception.dart';
 import 'package:data7_expedicao/domain/repositories/user_repository.dart';
@@ -115,10 +117,11 @@ class RegisterViaQRCodeUseCase extends UseCase<RegisterViaQRCodeSuccess, Registe
       tag: 'RegisterViaQRCodeUseCase',
     );
 
+    LoginResponse? candidate;
     try {
       try {
         AppLogger.info('Tentando login-app com credenciais do QR', tag: 'RegisterViaQRCodeUseCase');
-        final loginResponse = await _userRepository.login(userName, qrData.senhaUsuario);
+        final loginResponse = candidate = await _userRepository.login(userName, qrData.senhaUsuario);
         if (loginResponse.user.codUsuario != qrData.codUsuario) {
           return failure(RegisterViaQRCodeFailure.userConfirmationFailed());
         }
@@ -153,13 +156,15 @@ class RegisterViaQRCodeUseCase extends UseCase<RegisterViaQRCodeSuccess, Registe
         );
 
         try {
+          final generation = SessionGeneration.current;
           final createResponse = await _userRepository.createUser(
             nome: userName,
             senha: qrData.senhaUsuario,
             profileImage: null,
             codUsuario: qrData.codUsuario,
           );
-          final authenticated = await _userRepository.login(userName, qrData.senhaUsuario);
+          SessionGeneration.check(generation);
+          final authenticated = candidate = await _userRepository.login(userName, qrData.senhaUsuario);
           if (authenticated.user.codLoginApp != createResponse.codLoginApp ||
               authenticated.user.codUsuario != qrData.codUsuario) {
             throw UserApiException('Login divergente após cadastro.', statusCode: 401);
@@ -209,6 +214,8 @@ class RegisterViaQRCodeUseCase extends UseCase<RegisterViaQRCodeSuccess, Registe
         stackTrace: s,
       );
       return failure(RegisterViaQRCodeFailure.registrationFailed('Erro inesperado: ${e.toString()}'));
+    } finally {
+      await candidate?.cancelIfPending();
     }
   }
 
@@ -225,7 +232,10 @@ class RegisterViaQRCodeUseCase extends UseCase<RegisterViaQRCodeSuccess, Registe
       );
       final userSystemModel = await _userSystemRepository.getUserById(codUsuario);
 
-      if (userSystemModel == null) {
+      if (userSystemModel == null ||
+          userSystemModel.codUsuario != codUsuario ||
+          userSystemModel.ativo != Situation.ativo ||
+          ativo != Situation.ativo) {
         AppLogger.warning(
           'Confirmacao autoritativa retornou null para codUsuario=$codUsuario',
           tag: 'RegisterViaQRCodeUseCase',

@@ -1,3 +1,4 @@
+import 'package:data7_expedicao/domain/services/session_generation.dart';
 import 'package:flutter/foundation.dart';
 
 import 'package:data7_expedicao/core/utils/app_logger.dart';
@@ -52,7 +53,16 @@ class AuthViewModel extends ChangeNotifier {
     notifyListeners();
 
     try {
+      final generation = SessionGeneration.current;
       final savedUser = await _userSessionService.loadUserSession();
+      if (SessionGeneration.current != generation || SessionGeneration.changingServer) {
+        if (_status == AuthStatus.loading && !_isLoginLoading) {
+          _clearInMemorySession();
+          _status = AuthStatus.unauthenticated;
+          notifyListeners();
+        }
+        return;
+      }
 
       if (savedUser == null) {
         _status = AuthStatus.unauthenticated;
@@ -70,6 +80,7 @@ class AuthViewModel extends ChangeNotifier {
         await _loadAndAttachUserSystemModel();
       } else {
         final loaded = await _loadAndAttachUserSystemModel();
+        if (generation != SessionGeneration.current) return;
         if (loaded) {
           _status = AuthStatus.authenticated;
         } else {
@@ -114,9 +125,10 @@ class AuthViewModel extends ChangeNotifier {
     _errorMessage = '';
     notifyListeners();
 
+    LoginResponse? candidate;
     try {
       final params = LoginUserParams(nome: username, senha: password);
-      final loginResponse = await _loginUserUseCase.call(params);
+      final loginResponse = candidate = await _loginUserUseCase.call(params);
 
       if (!loginResponse.isCurrent) return;
       _username = loginResponse.user.nome;
@@ -152,6 +164,8 @@ class AuthViewModel extends ChangeNotifier {
     } catch (e) {
       _setError('Erro inesperado: $e');
     } finally {
+      if (_status == AuthStatus.error && candidate?.isCurrent == true) _clearInMemorySession();
+      await candidate?.cancelIfPending();
       _isLoginLoading = false;
       notifyListeners();
     }
@@ -161,13 +175,16 @@ class AuthViewModel extends ChangeNotifier {
     _status = AuthStatus.loading;
     notifyListeners();
 
+    _clearInMemorySession();
+    final clearing = _userSessionService.clearUserSession();
+    final generation = SessionGeneration.current;
     try {
-      await _userSessionService.clearUserSession();
+      await clearing;
     } catch (e, s) {
       AppLogger.error('Falha ao limpar sessao no logout', tag: 'AuthViewModel', error: e, stackTrace: s);
     }
 
-    await Future.delayed(const Duration(milliseconds: 500));
+    if (generation != SessionGeneration.current) return;
 
     _username = '';
     _currentUser = null;
@@ -185,16 +202,25 @@ class AuthViewModel extends ChangeNotifier {
   }
 
   Future<void> updateUserAfterSelection(AppUser updatedUser) async {
-    _currentUser = updatedUser;
-    _status = AuthStatus.authenticated;
+    final generation = SessionGeneration.current;
+    final previous = _currentUser;
+    if (previous == null ||
+        previous.codLoginApp != updatedUser.codLoginApp ||
+        (previous.codUsuario != null && previous.codUsuario != updatedUser.codUsuario)) {
+      throw StateError('O operador mudou durante a atualização.');
+    }
 
     try {
       await _userSessionService.saveUserSession(updatedUser);
-    } catch (e, s) {
-      AppLogger.error('Falha ao salvar sessao apos selecao de usuario', tag: 'AuthViewModel', error: e, stackTrace: s);
+    } catch (_) {
+      if (generation == SessionGeneration.current) await logout();
+      rethrow;
     }
-
+    SessionGeneration.check(generation);
+    _currentUser = updatedUser;
+    _status = AuthStatus.authenticated;
     await _loadAndAttachUserSystemModel();
+    SessionGeneration.check(generation);
 
     notifyListeners();
   }
@@ -207,7 +233,10 @@ class AuthViewModel extends ChangeNotifier {
     }
 
     try {
-      final userSystemModel = await _userSystemRepository.getUserById(_currentUser!.codUsuario!);
+      final generation = SessionGeneration.current;
+      final original = _currentUser!;
+      final userSystemModel = await _userSystemRepository.getUserById(original.codUsuario!);
+      if (generation != SessionGeneration.current || !identical(_currentUser, original)) return false;
 
       if (isCurrent != null && !isCurrent()) return false;
       if (userSystemModel == null) {
@@ -218,8 +247,11 @@ class AuthViewModel extends ChangeNotifier {
         return false;
       }
 
-      _currentUser = _currentUser!.copyWith(userSystemModel: userSystemModel);
-      await _userSessionService.saveUserSession(_currentUser!);
+      if (userSystemModel.codUsuario != original.codUsuario || userSystemModel.ativo != Situation.ativo) return false;
+      final updated = original.copyWith(userSystemModel: userSystemModel);
+      await _userSessionService.saveUserSession(updated);
+      if (generation != SessionGeneration.current || !identical(_currentUser, original)) return false;
+      _currentUser = updated;
       return true;
     } catch (e, s) {
       AppLogger.error('Erro ao carregar UserSystemModel', tag: 'AuthViewModel', error: e, stackTrace: s);

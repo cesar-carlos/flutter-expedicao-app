@@ -19,6 +19,7 @@ export 'package:data7_expedicao/presentation/viewmodels/controllers/printer_pref
 
 class ConfigViewModel extends ChangeNotifier {
   late final ApiConfigController _apiController;
+  set beforeServerChange(Future<void> Function() callback) => _apiController.beforeServerChange = callback;
   late final PrinterPreferencesController _printerController;
   late final PrinterDiscoveryController _discoveryController;
 
@@ -111,7 +112,6 @@ class ConfigViewModel extends ChangeNotifier {
       _setError('');
       await _apiController.clearConfigService();
       await _printerController.clearPreferencesRepo();
-      _apiController.resetConfigState();
       _printerController.resetPrinterState();
     } catch (e) {
       _setError('Erro ao resetar configuração: $e');

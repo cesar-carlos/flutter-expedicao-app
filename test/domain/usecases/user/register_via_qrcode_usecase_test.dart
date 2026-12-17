@@ -70,14 +70,19 @@ void main() {
       });
 
       test('recusa QR de outro operador mesmo com login válido', () async {
+        var discarded = 0;
         when(mockUserRepository.login('Teste QR', '1234')).thenAnswer(
           (_) async => LoginResponse(
             message: 'OK',
+            cancel: () async {
+              discarded++;
+            },
             user: AppUser(codLoginApp: 456, ativo: Situation.ativo, nome: 'Teste QR', codUsuario: 999),
           ),
         );
         final result = await useCase(RegisterViaQRCodeParams(qrCodeData: _defaultQrCodeData(nomeUsuario: 'Teste QR')));
         expect(result.isError(), isTrue);
+        expect(discarded, 1);
         verifyNever(mockUserSessionService.saveUserSession(any));
       });
 

@@ -1,3 +1,4 @@
+import 'package:data7_expedicao/domain/services/session_generation.dart';
 import 'dart:async';
 import 'package:material_ui/material_ui.dart';
 
@@ -299,6 +300,7 @@ class UserSelectionViewModel extends ChangeNotifier {
     _errorMessage = null;
 
     try {
+      final generation = SessionGeneration.current;
       final updatedAppUser = AppUser(
         codLoginApp: _currentAppUser!.codLoginApp,
         nome: _currentAppUser!.nome,
@@ -309,7 +311,13 @@ class UserSelectionViewModel extends ChangeNotifier {
       );
 
       final result = await _userRepository.putAppUser(updatedAppUser);
-      if (_disposed) return false;
+      if (_disposed || generation != SessionGeneration.current) return false;
+      if (result.codLoginApp != updatedAppUser.codLoginApp ||
+          result.codUsuario != updatedAppUser.codUsuario ||
+          _currentAppUser?.codLoginApp != updatedAppUser.codLoginApp ||
+          _selectedUser?.codUsuario != updatedAppUser.codUsuario) {
+        throw StateError('O vínculo do operador mudou durante a seleção.');
+      }
 
       _currentAppUser = AppUser(
         codLoginApp: result.codLoginApp,

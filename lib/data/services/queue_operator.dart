@@ -1,4 +1,5 @@
 import 'dart:convert';
+import 'package:data7_expedicao/domain/services/session_generation.dart';
 
 import 'package:crypto/crypto.dart';
 
@@ -6,7 +7,16 @@ import 'package:crypto/crypto.dart';
 abstract final class QueueOperator {
   static int _generation = 0;
   static int get generation => _generation;
+  static Future<void> cancelLogin(int attempt) async {
+    if (!current(attempt)) return;
+    _discardCandidate();
+    _generation++;
+    await flushRevocations();
+  }
+
   static int beginLogin() {
+    SessionGeneration.check(SessionGeneration.current);
+    SessionGeneration.advance();
     _discardCandidate();
     return ++_generation;
   }

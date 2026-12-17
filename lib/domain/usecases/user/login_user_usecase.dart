@@ -32,6 +32,7 @@ class LoginUserUseCase implements LegacyUseCase<LoginResponse, LoginUserParams> 
     final loginResponse = await _userRepository.login(nome, params.senha);
 
     if (!loginResponse.user.isActive) {
+      await loginResponse.cancelIfPending();
       throw UserApiException('Usuário não está ativo no sistema', statusCode: 401);
     }
 

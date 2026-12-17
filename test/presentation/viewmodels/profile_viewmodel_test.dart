@@ -1,3 +1,5 @@
+import 'dart:async';
+import 'package:data7_expedicao/domain/services/session_generation.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 import 'package:data7_expedicao/domain/models/situation/situation_model.dart';
@@ -21,10 +23,12 @@ class _Auth extends Fake implements AuthViewModel {
 class _Repository extends Fake implements UserRepository {
   AppUser? sentUser;
   bool fail = false;
+  Completer<void>? waiting;
 
   @override
   Future<AppUserConsultation> putAppUser(AppUser user) async {
     sentUser = user;
+    await waiting?.future;
     if (fail) throw UserApiException('Servidor indisponível', statusCode: 503);
     return AppUserConsultation.fromJson(user.toJson());
   }
@@ -42,6 +46,17 @@ void main() {
   });
 
   tearDown(() => viewModel.dispose());
+
+  test('an old profile response cannot overwrite a newer session with identical codes', () async {
+    final pending = repository.waiting = Completer<void>();
+    final request = viewModel.saveProfile();
+    expect(repository.sentUser, isNotNull);
+    SessionGeneration.advance();
+    auth.currentUser = auth.currentUser.copyWith(nome: 'Nova sessão');
+    pending.complete();
+    expect(await request, isFalse);
+    expect(auth.currentUser.nome, 'Nova sessão');
+  });
 
   test('should send explicit null and clear the session photo when removal succeeds', () async {
     viewModel.setSelectedPhoto(null);

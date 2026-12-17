@@ -1,4 +1,8 @@
 import 'dart:io';
+import 'dart:async';
+import 'package:data7_expedicao/data/repositories/user_system_repository_impl.dart';
+import 'package:data7_expedicao/data/services/user_system_api_service.dart';
+import 'package:data7_expedicao/domain/services/session_generation.dart';
 
 import 'package:flutter_test/flutter_test.dart';
 
@@ -14,6 +18,45 @@ import 'package:data7_expedicao/domain/usecases/user/login_user_usecase.dart';
 import 'package:data7_expedicao/presentation/viewmodels/auth_viewmodel.dart';
 
 void main() {
+  test('operator cache ignores stale replies after a server change', () async {
+    final api = _Api();
+    final repository = UserSystemRepositoryImpl(apiService: api);
+    final pending = repository.getUserById(1);
+    SessionGeneration.advance();
+    final current = repository.getUserById(1);
+    api.responses.last.complete(_userSystemModel(codUsuario: 1, nomeUsuario: 'Servidor B'));
+    expect((await current)?.nomeUsuario, 'Servidor B');
+    api.responses.first.complete(_userSystemModel(codUsuario: 1, nomeUsuario: 'Servidor A'));
+    await expectLater(pending, throwsA(isA<UserApiException>()));
+    expect((await repository.getUserById(1))?.nomeUsuario, 'Servidor B');
+    expect(api.responses, hasLength(2));
+  });
+
+  test('failed user confirmation cancels the pending credential exactly once', () async {
+    var cancelled = 0;
+    var activated = 0;
+    final repo = _FakeUserRepository()
+      ..response = LoginResponse(
+        message: 'OK',
+        user: AppUser(codLoginApp: 1, ativo: Situation.ativo, nome: 'Ana', codUsuario: 1),
+        cancel: () async {
+          cancelled++;
+        },
+        activate: () async {
+          activated++;
+        },
+      );
+    final viewModel = AuthViewModel(
+      loginUserUseCase: LoginUserUseCase(repo),
+      userSessionService: _FakeUserSessionService(),
+      userSystemRepository: _FakeUserSystemRepository(),
+    );
+    await viewModel.login('Ana', '1234');
+    expect(viewModel.status, AuthStatus.error);
+    expect(activated, 0);
+    expect(cancelled, 1);
+  });
+
   group('AuthViewModel.checkAuthStatus', () {
     test('mantem autenticado quando sessao completa falha no refresh', () async {
       final existingSystemUser = _userSystemModel(codUsuario: 1, nomeUsuario: 'Maria');
@@ -172,7 +215,17 @@ class _FakeUserSystemRepository implements UserSystemRepository {
   }
 }
 
+class _Api extends Fake implements UserSystemApiService {
+  final responses = <Completer<UserSystemModel?>>[];
+  @override
+  Future<UserSystemModel?> getUserById(int codUsuario) {
+    responses.add(Completer<UserSystemModel?>());
+    return responses.last.future;
+  }
+}
+
 class _FakeUserRepository implements UserRepository {
+  LoginResponse? response;
   @override
   Future<bool> changePassword({required String nome, required String currentPassword, required String newPassword}) {
     throw UnimplementedError();
@@ -194,8 +247,8 @@ class _FakeUserRepository implements UserRepository {
   }
 
   @override
-  Future<LoginResponse> login(String nome, String senha) {
-    throw UnimplementedError();
+  Future<LoginResponse> login(String nome, String senha) async {
+    return response!;
   }
 
   @override

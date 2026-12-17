@@ -112,6 +112,37 @@ void main() {
       expect(QueueOperator.available(7), isFalse);
     });
 
+    test('malformed authenticated response releases its ticket immediately', () async {
+      final dio = Dio(BaseOptions(baseUrl: 'http://stub.test'));
+      addTearDown(dio.close);
+      addTearDown(QueueOperator.clear);
+      var revoked = 0;
+      dio.interceptors.add(
+        InterceptorsWrapper(
+          onRequest: (options, handler) {
+            if (options.path.endsWith('/fila/revogar')) {
+              revoked++;
+              handler.resolve(Response(requestOptions: options, statusCode: 204));
+              return;
+            }
+            handler.resolve(
+              Response(
+                requestOptions: options,
+                statusCode: 200,
+                headers: Headers.fromMap({
+                  'x-fila': ['00000000-0000-4000-8000-000000000003.${'01' * 32}'],
+                }),
+                data: 'invalid',
+              ),
+            );
+          },
+        ),
+      );
+      await expectLater(UserRepositoryImpl(dio: dio).login('user', '1234'), throwsA(isA<UserApiException>()));
+      expect(revoked, 1);
+      expect(QueueOperator.hasTicket, isFalse);
+    });
+
     test('password checks never replace the ticket and logout discards delayed authentication', () async {
       final dio = Dio(BaseOptions(baseUrl: 'http://stub.test'));
       addTearDown(dio.close);

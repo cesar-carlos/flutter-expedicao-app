@@ -23,14 +23,26 @@ Após queda de rede, toque novamente em **Próxima Separação**. A nova
 assinatura usa a conexão atual. Após reinício do aplicativo ou servidor,
 ou após 24 horas, saia e entre novamente para obter outra credencial.
 A atribuição pendente permanece no servidor. Atualize servidor e coletor
-juntos, incluindo a migração V41.
+juntos, incluindo a migração V42.
+
+Ao mudar endereço, porta ou protocolo, ou restaurar a configuração do servidor,
+o coletor encerra a sessão e invalida os dados de usuário em cache. Faça novo
+login no servidor de destino. Respostas anteriores do perfil, seleção de
+operador e leitura do cadastro não podem restaurar a sessão antiga.
+
+O coletor grava os dados do operador com a sessão inicialmente inativa.
+Só confirma a sessão após a gravação do usuário e do indicador de login.
+Se uma etapa falhar, descarta os dados parciais e cancela a credencial em
+autenticação. Isso vale também para falha de confirmação do QR.
 
 O coletor registra a prova de revogação assim que recebe a credencial e
 só ativa a chave depois de confirmar e salvar a sessão. Se a gravação da
 prova falhar, o login não ativa a credencial e tenta revogá-la. A chave
 permanece só em memória. Uma reconexão preserva a credencial em uso ou
 em autenticação. Após reiniciar o aplicativo, a recuperação envia as
-provas antigas ao servidor correspondente.
+provas antigas ao servidor correspondente. Somente HTTP 204 confirma a
+revogação. Uma prova recusada com HTTP 400 permanece pendente para revisão.
+O servidor atualizado aceita uma repetição se a primeira resposta se perdeu.
 A validação de senha no perfil não substitui a credencial. Ao sair ou
 trocar de operador, o coletor remove a chave local e envia uma prova
 assinada para `POST /expedicao/login-app/fila/revogar`. Sem rede, guarda
@@ -49,7 +61,10 @@ não é reenviada. A V40 revalida o login sob a trava da fila e rejeita
 estágios abertos com encerramento parcial ou percurso incompatível,
 mesmo sem leituras. A V41 verifica também os carrinhos encerrados,
 inclusive com saldo pendente. Sem evidência válida de salvamento,
-o vínculo exige revisão.
+o vínculo exige revisão. A V42 verifica o histórico do operador também
+antes de uma nova atribuição sem vínculo. Uma candidata inconsistente é
+ignorada. Se não houver outra elegível, a fila identifica o documento a
+revisar.
 
 A releitura do setor exige `SetorConsistente = S` e documento em
 `AGUARDANDO` ou `SEPARANDO`. Um saldo inválido exige revisão. Um

@@ -11,6 +11,7 @@ void main() {
   late Dio dio;
   late List<Map<String, String>> sent;
   late bool offline;
+  var invalid = false;
   late QueueRevocations revocations;
 
   setUp(() {
@@ -23,7 +24,16 @@ void main() {
       InterceptorsWrapper(
         onRequest: (options, handler) {
           sent.add(options.data as Map<String, String>);
-          handler.resolve(Response(requestOptions: options, statusCode: offline ? 503 : 204));
+          handler.resolve(
+            Response(
+              requestOptions: options,
+              statusCode: invalid
+                  ? 400
+                  : offline
+                  ? 503
+                  : 204,
+            ),
+          );
         },
       ),
     );
@@ -91,6 +101,30 @@ void main() {
     expect(sent.first, sent.last);
     await QueueOperator.flushRevocations();
     expect(sent, hasLength(2));
+  });
+
+  test('invalid acknowledgement retains the proof and cancelled login no longer shields it', () async {
+    await prepare();
+    final attempt = QueueOperator.generation;
+    invalid = true;
+    await QueueOperator.cancelLogin(attempt);
+    expect(QueueOperator.isLiveTicket(id), isFalse);
+    final storage = await SharedPreferences.getInstance();
+    expect(storage.getKeys(), hasLength(1));
+    await revocations.recover();
+    expect(storage.getKeys(), hasLength(1));
+    invalid = false;
+    await revocations.recover();
+    expect(storage.getKeys(), isEmpty);
+    expect(sent, hasLength(3));
+  });
+
+  test('late cancellation never revokes the next candidate', () async {
+    final previous = QueueOperator.beginLogin();
+    await prepare();
+    await QueueOperator.cancelLogin(previous);
+    expect(QueueOperator.isLiveTicket(id), isTrue);
+    expect(sent, isEmpty);
   });
 
   test('lost logout response leaves the proof for an idempotent confirmation', () async {

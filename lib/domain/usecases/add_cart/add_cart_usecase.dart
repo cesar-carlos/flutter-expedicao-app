@@ -22,6 +22,7 @@ import 'package:data7_expedicao/domain/models/situation/expedition_situation_mod
 import 'package:data7_expedicao/domain/models/pagination/query_builder.dart';
 import 'package:data7_expedicao/domain/repositories/basic_repository.dart';
 import 'package:data7_expedicao/domain/services/i_user_session_service.dart';
+import 'package:data7_expedicao/domain/services/session_generation.dart';
 import 'package:data7_expedicao/domain/models/user_system_models.dart';
 import 'package:data7_expedicao/domain/models/user/app_user.dart';
 import 'package:data7_expedicao/core/utils/app_helper.dart';
@@ -354,7 +355,9 @@ class AddCartUseCase extends UseCase<AddCartSuccess, AddCartParams> {
 
   Future<AppUser?> _loadAndEnsureUserSystemModel() async {
     try {
+      final generation = SessionGeneration.current;
       var user = await _userSessionService.loadUserSession();
+      if (generation != SessionGeneration.current) return null;
 
       if (user == null) {
         return null;
@@ -374,6 +377,7 @@ class AddCartUseCase extends UseCase<AddCartSuccess, AddCartParams> {
         if (userSystemModel != null) {
           user = user.copyWith(userSystemModel: userSystemModel);
 
+          if (generation != SessionGeneration.current) return null;
           await _userSessionService.saveUserSession(user);
         }
       } catch (e, stackTrace) {

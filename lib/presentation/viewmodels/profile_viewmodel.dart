@@ -1,3 +1,4 @@
+import 'package:data7_expedicao/domain/services/session_generation.dart';
 import 'dart:io';
 import 'dart:async';
 import 'package:flutter/foundation.dart';
@@ -183,6 +184,9 @@ class ProfileViewModel extends ChangeNotifier {
       return false;
     }
 
+    final generation = SessionGeneration.current;
+    final original = currentUser!;
+    bool changed() => generation != SessionGeneration.current || !identical(original, currentUser);
     _isSaving = true;
     _setState(ProfileState.loading);
 
@@ -191,6 +195,7 @@ class ProfileViewModel extends ChangeNotifier {
     try {
       if (hasPasswordChange) {
         final outcome = await _validateCurrentPasswordWithServer();
+        if (changed()) return false;
         if (outcome == _PasswordValidationOutcome.invalid) {
           _setError('Senha atual incorreta');
           return false;
@@ -217,7 +222,8 @@ class ProfileViewModel extends ChangeNotifier {
         }
       }
 
-      final updatedUser = currentUser!.copyWith(
+      if (changed()) return false;
+      final updatedUser = original.copyWith(
         fotoUsuario: photoBase64,
         clearFotoUsuario: _hasPhotoBeenRemoved(),
         senha: hasPasswordChange ? _newPassword : null,
@@ -225,7 +231,10 @@ class ProfileViewModel extends ChangeNotifier {
 
       final result = await _userRepository.putAppUser(updatedUser);
 
-      final finalUser = currentUser!.copyWith(
+      if (changed() || result.codLoginApp != original.codLoginApp || result.codUsuario != original.codUsuario) {
+        return false;
+      }
+      final finalUser = original.copyWith(
         codLoginApp: result.codLoginApp,
         nome: result.nome,
         ativo: result.ativo,

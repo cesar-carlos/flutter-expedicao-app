@@ -128,6 +128,7 @@ class _MyAppState extends State<MyApp> with WidgetsBindingObserver {
   }
 
   GoRouter _ensureRouter(AuthViewModel authViewModel) {
+    widget.configViewModel.beforeServerChange = authViewModel.logout;
     return _router ??= AppRouter.createRouter(authViewModel, navigatorKey: _navigatorKey);
   }
 

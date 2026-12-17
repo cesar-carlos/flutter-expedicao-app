@@ -1,4 +1,5 @@
 import 'package:data7_expedicao/domain/models/user_system_models.dart';
+import 'package:data7_expedicao/domain/services/session_generation.dart';
 import 'package:data7_expedicao/domain/models/pagination/pagination.dart';
 import 'package:data7_expedicao/domain/models/situation/situation_model.dart';
 import 'package:data7_expedicao/domain/models/user_system/user_system_list_page.dart';
@@ -14,6 +15,7 @@ import 'package:data7_expedicao/domain/models/user/user_models.dart';
 /// e o serviço de API, adicionando lógica de cache e tratamento de erro específico.
 class UserSystemRepositoryImpl implements UserSystemRepository {
   final UserSystemApiService _apiService;
+  int _generation = SessionGeneration.current;
 
   // Cache simples para usuários consultados recentemente
   final Map<int, UserSystemModel> _userCache = {};
@@ -52,6 +54,12 @@ class UserSystemRepositoryImpl implements UserSystemRepository {
 
   @override
   Future<UserSystemModel?> getUserById(int codUsuario) async {
+    final generation = SessionGeneration.current;
+    SessionGeneration.check(generation);
+    if (generation != _generation) {
+      clearCache();
+      _generation = generation;
+    }
     // Verificar cache primeiro
     if (_isUserCachedAndValid(codUsuario)) {
       return _userCache[codUsuario];
@@ -60,6 +68,7 @@ class UserSystemRepositoryImpl implements UserSystemRepository {
     try {
       final user = await _apiService.getUserById(codUsuario);
 
+      SessionGeneration.check(generation);
       // Adicionar ao cache se encontrado
       if (user != null) {
         _addUserToCache(codUsuario, user);

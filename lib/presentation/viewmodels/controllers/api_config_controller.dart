@@ -1,3 +1,4 @@
+import 'package:data7_expedicao/domain/services/session_generation.dart';
 import 'package:dio/dio.dart';
 
 import 'package:data7_expedicao/core/network/network_initializer.dart';
@@ -8,6 +9,13 @@ import 'package:data7_expedicao/domain/services/i_app_config_service.dart';
 
 class ApiConfigController {
   final IAppConfigService _configService;
+  final void Function() _reconnect;
+  static void _restartNetwork() {
+    NetworkInitializer.reinitializeDio();
+    NetworkInitializer.reinitializeSocket();
+  }
+
+  Future<void> Function()? beforeServerChange;
   final void Function() _notify;
   final void Function(String message) _setError;
 
@@ -20,9 +28,11 @@ class ApiConfigController {
 
   ApiConfigController(
     this._configService, {
+    void Function() reconnect = _restartNetwork,
     required void Function() notify,
     required void Function(String message) setError,
-  }) : _notify = notify,
+  }) : _reconnect = reconnect,
+       _notify = notify,
        _setError = setError;
 
   ApiConfig get currentConfig => _currentConfig;
@@ -55,6 +65,8 @@ class ApiConfigController {
     required bool useHttps,
     required Future<bool> Function() runConnectionTest,
   }) async {
+    if (SessionGeneration.changingServer) return;
+    var switching = false;
     setSaving(true);
 
     try {
@@ -84,6 +96,11 @@ class ApiConfigController {
           _currentConfig.apiPort != newConfig.apiPort ||
           _currentConfig.useHttps != newConfig.useHttps;
 
+      if (configChanged) {
+        switching = SessionGeneration.changingServer = true;
+        SessionGeneration.advance();
+        await beforeServerChange?.call();
+      }
       await _configService.saveApiConfig(newConfig);
 
       _currentConfig = newConfig;
@@ -91,20 +108,30 @@ class ApiConfigController {
       if (configChanged) {
         _connectionTested = false;
 
-        NetworkInitializer.reinitializeDio();
-        NetworkInitializer.reinitializeSocket();
+        _reconnect();
 
         await runConnectionTest();
       }
     } catch (e) {
       _setError(e.toString());
     } finally {
+      if (switching) SessionGeneration.changingServer = false;
       setSaving(false);
     }
   }
 
   Future<void> clearConfigService() async {
-    await _configService.clearConfig();
+    if (SessionGeneration.changingServer) throw StateError('Troca de servidor em andamento.');
+    SessionGeneration.changingServer = true;
+    SessionGeneration.advance();
+    try {
+      await beforeServerChange?.call();
+      await _configService.clearConfig();
+      resetConfigState();
+      _reconnect();
+    } finally {
+      SessionGeneration.changingServer = false;
+    }
   }
 
   void resetConfigState() {
@@ -117,9 +144,7 @@ class ApiConfigController {
 
     try {
       _setError('');
-      await _configService.clearConfig();
-      _currentConfig = ApiConfig.defaultConfig;
-      _connectionTested = false;
+      await clearConfigService();
     } catch (e) {
       _setError('Erro ao resetar configuração: $e');
     } finally {

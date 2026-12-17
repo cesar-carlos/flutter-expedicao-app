@@ -1,6 +1,8 @@
 import 'package:data7_expedicao/data/services/queue_operator.dart';
 import 'package:data7_expedicao/data/services/queue_revocations.dart';
 import 'dart:convert';
+import 'package:data7_expedicao/domain/services/session_generation.dart';
+import 'package:data7_expedicao/core/network/dio_config.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
 import 'package:data7_expedicao/core/utils/app_logger.dart';
@@ -8,6 +10,17 @@ import 'package:data7_expedicao/domain/models/user/app_user.dart';
 import 'package:data7_expedicao/domain/services/i_user_session_service.dart';
 
 class UserSessionService implements IUserSessionService {
+  final Future<SharedPreferences> Function() _preferences;
+  UserSessionService({Future<SharedPreferences> Function()? preferences})
+    : _preferences = preferences ?? SharedPreferences.getInstance;
+
+  Future<void> _writes = Future.value();
+  Future<void> _serialize(Future<void> Function() action) {
+    final operation = _writes.then((_) => action());
+    _writes = operation.catchError((Object _) {});
+    return operation;
+  }
+
   void Function(int?)? _onOperatorChanged;
 
   Future<void> monitorOperator(void Function(int?) listener) async {
@@ -20,28 +33,39 @@ class UserSessionService implements IUserSessionService {
   static const String _isLoggedInKey = 'is_logged_in';
 
   @override
-  Future<void> saveUserSession(AppUser appUser) async {
-    try {
-      final prefs = await SharedPreferences.getInstance();
-      // Bug PP: paraleliza para reduzir janela de inconsistencia (se o
-      // app crashar entre os dois sets, ficavamos com appUserKey
-      // gravado mas isLoggedInKey nao — proxima isUserLoggedIn falhava).
-      // SharedPreferences nao oferece transacao atomica, mas Future.wait
-      // dispara as duas escritas em paralelo, minimizando o gap.
-      await Future.wait([
-        prefs.setString(_appUserKey, jsonEncode(appUser.toJson())),
-        prefs.setBool(_isLoggedInKey, true),
-      ]);
+  Future<void> saveUserSession(AppUser appUser) {
+    final generation = SessionGeneration.current;
+    return _serialize(() async {
+      final prefs = await _preferences();
+      SessionGeneration.check(generation);
+      try {
+        final data = {...appUser.toJson(), if (DioConfig.isInitialized) '_server': DioConfig.baseUrl};
+        if (!await prefs.setBool(_isLoggedInKey, false) ||
+            !await prefs.setString(_appUserKey, jsonEncode(data)) ||
+            !await prefs.setBool(_isLoggedInKey, true)) {
+          throw StateError('Falha ao persistir a sessão.');
+        }
+        SessionGeneration.check(generation);
+      } catch (_) {
+        await _remove(prefs);
+        rethrow;
+      }
       _onOperatorChanged?.call(appUser.userSystemModel?.codUsuario);
-    } catch (e) {
-      rethrow;
-    }
+    });
+  }
+
+  Future<void> _remove(SharedPreferences prefs) async {
+    final removed = await Future.wait([prefs.remove(_isLoggedInKey), prefs.remove(_appUserKey)]);
+    _onOperatorChanged?.call(null);
+    if (removed.contains(false)) throw StateError('Falha ao remover a sessão.');
   }
 
   @override
   Future<AppUser?> loadUserSession() async {
     try {
-      final prefs = await SharedPreferences.getInstance();
+      await _writes;
+      final prefs = await _preferences();
+      if (prefs.getBool(_isLoggedInKey) != true) return null;
       final userJson = prefs.getString(_appUserKey);
 
       if (userJson != null) {
@@ -49,6 +73,10 @@ class UserSessionService implements IUserSessionService {
         if (decoded is! Map<String, dynamic>) {
           // Shape inesperado (ex.: gravacao corrompida ou formato antigo).
           // Sessao invalida = limpar e voltar para login.
+          await clearUserSession();
+          return null;
+        }
+        if (DioConfig.isInitialized && decoded['_server'] != null && decoded['_server'] != DioConfig.baseUrl) {
           await clearUserSession();
           return null;
         }
@@ -79,19 +107,20 @@ class UserSessionService implements IUserSessionService {
 
   @override
   Future<void> updateUserSession(AppUser appUser) async {
-    try {
-      final prefs = await SharedPreferences.getInstance();
-      await prefs.setString(_appUserKey, jsonEncode(appUser.toJson()));
-      _onOperatorChanged?.call(appUser.userSystemModel?.codUsuario);
-    } catch (e) {
-      rethrow;
+    final generation = SessionGeneration.current;
+    final saved = await loadUserSession();
+    SessionGeneration.check(generation);
+    if (saved == null || saved.codLoginApp != appUser.codLoginApp || saved.codUsuario != appUser.codUsuario) {
+      throw StateError('Operador da sessão divergente.');
     }
+    await saveUserSession(appUser);
   }
 
   @override
   Future<bool> hasActiveSession() async {
     try {
-      final prefs = await SharedPreferences.getInstance();
+      await _writes;
+      final prefs = await _preferences();
       return prefs.getBool(_isLoggedInKey) ?? false;
     } catch (e) {
       return false;
@@ -113,16 +142,11 @@ class UserSessionService implements IUserSessionService {
 
   @override
   Future<void> clearUserSession() async {
+    SessionGeneration.advance();
     final restored = !QueueOperator.hasTicket;
     final revoked = QueueOperator.logout();
-    try {
-      final prefs = await SharedPreferences.getInstance();
-      await Future.wait([prefs.remove(_appUserKey), prefs.remove(_isLoggedInKey)]);
-      _onOperatorChanged?.call(null);
-      await revoked;
-      if (restored) await QueueRevocations.onConnected();
-    } catch (e) {
-      rethrow;
-    }
+    await _serialize(() async => _remove(await _preferences()));
+    await revoked;
+    if (restored) await QueueRevocations.onConnected();
   }
 }

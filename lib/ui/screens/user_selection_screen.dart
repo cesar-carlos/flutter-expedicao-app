@@ -1,3 +1,4 @@
+import 'package:data7_expedicao/domain/services/session_generation.dart';
 import 'dart:async';
 
 import 'package:material_ui/material_ui.dart';
@@ -68,12 +69,7 @@ class _UserSelectionScreenState extends State<UserSelectionScreen> {
       _isNearBottom = true;
       unawaited(
         viewModel.loadMoreUsers().catchError((Object e, StackTrace s) {
-          AppLogger.warning(
-            'Falha ao carregar mais usuários',
-            tag: 'UserSelectionScreen',
-            error: e,
-            stackTrace: s,
-          );
+          AppLogger.warning('Falha ao carregar mais usuários', tag: 'UserSelectionScreen', error: e, stackTrace: s);
         }),
       );
     } else if (!isNearBottom && _isNearBottom) {
@@ -155,23 +151,13 @@ class _UserSelectionScreenState extends State<UserSelectionScreen> {
     if (searchText.isNotEmpty) {
       unawaited(
         viewModel.searchUsers(searchText).catchError((Object e, StackTrace s) {
-          AppLogger.warning(
-            'Falha na busca de usuários',
-            tag: 'UserSelectionScreen',
-            error: e,
-            stackTrace: s,
-          );
+          AppLogger.warning('Falha na busca de usuários', tag: 'UserSelectionScreen', error: e, stackTrace: s);
         }),
       );
     } else {
       unawaited(
         viewModel.loadAllUsers().catchError((Object e, StackTrace s) {
-          AppLogger.warning(
-            'Falha ao carregar lista de usuários',
-            tag: 'UserSelectionScreen',
-            error: e,
-            stackTrace: s,
-          );
+          AppLogger.warning('Falha ao carregar lista de usuários', tag: 'UserSelectionScreen', error: e, stackTrace: s);
         }),
       );
     }
@@ -193,23 +179,15 @@ class _UserSelectionScreenState extends State<UserSelectionScreen> {
 
   Future<void> _confirmSelection(UserSelectionViewModel viewModel) async {
     try {
+      final generation = SessionGeneration.current;
       final success = await viewModel.confirmUserSelection();
 
-      if (!mounted) return;
+      if (!mounted || generation != SessionGeneration.current) return;
 
       if (success) {
-        await Future.delayed(const Duration(milliseconds: 100));
-
-        if (mounted) {
-          // Bug IIIIIII: viewModel.currentAppUser! era null assertion.
-          // Em race rara (outro fluxo zerou currentAppUser entre o
-          // confirm e o delayed), crashava com NullCheckError. Agora
-          // validamos explicitamente.
-          final appUser = viewModel.currentAppUser;
-          if (appUser != null) {
-            final authViewModel = context.read<AuthViewModel>();
-            await authViewModel.updateUserAfterSelection(appUser);
-          }
+        final appUser = viewModel.currentAppUser;
+        if (appUser != null) {
+          await context.read<AuthViewModel>().updateUserAfterSelection(appUser);
         }
       } else {
         ScaffoldMessenger.of(context).showSnackBar(
