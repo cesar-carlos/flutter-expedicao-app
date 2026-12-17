@@ -1,6 +1,9 @@
 import 'dart:convert';
-import 'package:data7_expedicao/data/repositories/next_separation_repository_impl.dart';
+import 'dart:io';
+
 import 'package:flutter_test/flutter_test.dart';
+
+import 'package:data7_expedicao/data/repositories/next_separation_repository_impl.dart';
 import 'package:data7_expedicao/domain/models/situation/situation_model.dart';
 import 'package:data7_expedicao/domain/models/user_system_models.dart';
 import 'package:data7_expedicao/domain/usecases/next_separation_user/next_separation_user_params.dart';
@@ -12,6 +15,26 @@ void main() {
   setUp(() {
     socket = _Socket();
     useCase = NextSeparationUserUseCase(NextSeparationRepositoryImpl(socket: socket));
+  });
+
+  test('should expose only assignment and consultation when using sector socket events', () {
+    final sectorEvent = RegExp(r'separar\.usuario\.setor\.\w+');
+    final events = <String>{};
+    for (final file in Directory('lib').listSync(recursive: true, followLinks: false).whereType<File>()) {
+      if (!file.path.endsWith('.dart')) continue;
+      for (final match in sectorEvent.allMatches(file.readAsStringSync())) {
+        events.add(match[0]!);
+      }
+    }
+    expect(events, {'separar.usuario.setor.consulta', 'separar.usuario.setor.proxima'});
+  });
+
+  test('should stop after proxima when the server rejects the assignment', () async {
+    socket.rejected = true;
+    final result = await useCase(_createValidParams(), validateAccess: () async => true);
+    expect(result.isError(), isTrue);
+    expect(socket.events, ['session separar.usuario.setor.proxima']);
+    expect(socket.removed, socket.payload['ResponseIn']);
   });
 
   test('should never emit when operator changes while waiting for the socket', () async {
@@ -93,11 +116,11 @@ void main() {
     final second = useCase(_createValidParams(), validateAccess: () async => true);
     expect((await second).isError(), true);
     expect((await first).isError(), true);
-    expect(socket.events, hasLength(1));
+    expect(socket.events, ['session separar.usuario.setor.proxima']);
     socket.fail = false;
     socket.receipt['Resultado'] = 'RETOMADA';
     expect((await useCase(_createValidParams(), validateAccess: () async => true)).getOrNull()?.codSepararEstoque, 123);
-    expect(socket.events, hasLength(2));
+    expect(socket.events, List.filled(2, 'session separar.usuario.setor.proxima'));
   });
 
   testWidgets('should release the listener without retry when the server never replies', (tester) async {
@@ -106,7 +129,7 @@ void main() {
     await tester.pump();
     await tester.pump(const Duration(seconds: 31));
     expect((await pending).isError(), true);
-    expect(socket.events, hasLength(1));
+    expect(socket.events, ['session separar.usuario.setor.proxima']);
     expect(socket.removed, socket.payload['ResponseIn']);
   });
 
@@ -137,7 +160,7 @@ void main() {
       socket.count = count;
       expect((await useCase(_createValidParams(), validateAccess: () async => true)).isError(), true);
     }
-    expect(socket.events, hasLength(13));
+    expect(socket.events, List.filled(13, 'session separar.usuario.setor.proxima'));
   });
 }
 
@@ -149,6 +172,7 @@ class _Socket {
   String? removed;
   int count = 1;
   bool fail = false;
+  bool rejected = false;
   Map<String, dynamic> receipt = {
     'CodEmpresa': 1,
     'CodUsuario': 1,
@@ -163,6 +187,12 @@ class _Socket {
     payload = jsonDecode(body) as Map<String, dynamic>;
     if (count < 0) return;
     if (fail) throw Exception('Resposta perdida');
+    if (rejected) {
+      respond({
+        'Error': ['Setor indisponível'],
+      });
+      return;
+    }
     respond({'Mutation': List.filled(count, receipt)});
   }
 }

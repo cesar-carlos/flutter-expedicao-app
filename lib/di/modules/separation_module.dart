@@ -37,7 +37,6 @@ import 'package:data7_expedicao/data/repositories/separation_item_consultation_r
 import 'package:data7_expedicao/data/repositories/separation_item_repository_impl.dart';
 import 'package:data7_expedicao/data/repositories/separation_item_summary_consultation_repository_impl.dart';
 import 'package:data7_expedicao/data/repositories/separation_user_sector_consultation_repository_impl.dart';
-import 'package:data7_expedicao/data/repositories/separation_user_sector_repository_impl.dart';
 import 'package:data7_expedicao/data/repositories/stock_product_consultation_repository_impl.dart';
 import 'package:data7_expedicao/data/services/filters_storage_service.dart';
 import 'package:data7_expedicao/domain/models/expedition_cart_consultation_model.dart';
@@ -65,7 +64,6 @@ import 'package:data7_expedicao/domain/models/separation_item_consultation_model
 import 'package:data7_expedicao/domain/models/separation_item_model.dart';
 import 'package:data7_expedicao/domain/models/separation_item_summary_consultation_model.dart';
 import 'package:data7_expedicao/domain/models/separation_user_sector_consultation_model.dart';
-import 'package:data7_expedicao/domain/models/separation_user_sector_model.dart';
 import 'package:data7_expedicao/domain/models/stock_product_consultation_model.dart';
 import 'package:data7_expedicao/domain/repositories/basic_consultation_repository.dart';
 import 'package:data7_expedicao/domain/repositories/basic_repository.dart';
@@ -75,7 +73,6 @@ import 'package:data7_expedicao/domain/usecases/check_separation_user_sector_com
 import 'package:data7_expedicao/domain/usecases/check_separation_user_sector_link/check_separation_user_sector_link_usecase.dart';
 import 'package:data7_expedicao/domain/usecases/get_separation_consultation/get_separation_consultation_usecase.dart';
 import 'package:data7_expedicao/domain/usecases/next_separation_user/next_separation_user_usecase.dart';
-import 'package:data7_expedicao/domain/usecases/register_separation_user_sector/register_separation_user_sector_usecase.dart';
 import 'package:data7_expedicao/domain/usecases/resolve_separation_user_link/resolve_separation_user_link_usecase.dart';
 import 'package:data7_expedicao/domain/usecases/save_separation/save_separation_usecase.dart';
 import 'package:data7_expedicao/domain/usecases/save_separation_cart/save_separation_cart_usecase.dart';
@@ -85,8 +82,6 @@ import 'package:data7_expedicao/presentation/viewmodels/separation_viewmodel.dar
 
 void registerSeparationModule(GetIt locator) {
   locator.registerLazySingleton<BasicRepository<SeparateModel>>(() => SeparateRepositoryImpl());
-
-  locator.registerLazySingleton<BasicRepository<SeparationUserSectorModel>>(() => SeparationUserSectorRepositoryImpl());
 
   locator.registerLazySingleton<BasicConsultationRepository<SeparationUserSectorConsultationModel>>(
     () => SeparationUserSectorConsultationRepositoryImpl(),
@@ -222,10 +217,6 @@ void registerSeparationModule(GetIt locator) {
       cartRouteRepository: locator<BasicRepository<ExpeditionCartRouteModel>>(),
       userSessionService: locator<IUserSessionService>(),
     ),
-  );
-
-  locator.registerLazySingleton<RegisterSeparationUserSectorUseCase>(
-    () => RegisterSeparationUserSectorUseCase(repository: locator<BasicRepository<SeparationUserSectorModel>>()),
   );
 
   locator.registerLazySingleton<CheckSeparationUserSectorLinkUseCase>(
