@@ -90,7 +90,25 @@ O cancelamento integral tem tratamento próprio.
 
 ### Cancelamento da separação pelo ERP
 
-Após o commit, o ERP chama o POST de notificação. O coletor apenas escuta
+Durante a validação no ERP, o servidor pode bloquear a separação por até 10 segundos.
+O coletor consulta `separacao.cancelamento.consulta` ao entrar no documento,
+na reconexão e antes de emitir gravações do documento. Envia `Session` com o
+ID do socket, `ResponseIn` e `Where` com dois pares `key`/`value` para
+`CodEmpresa` e `CodSepararEstoque`, ambos inteiros positivos. A resposta
+`Data` deve conter uma única linha com esses códigos, `Situacao`, `Bloqueado`
+(booleano) e `SegundosRestantes` (inteiro de 0 a 10). O aviso
+`separacao.cancelamento.listen` é JSON textual com a mesma linha em `Data`,
+sem `Session`, `Mutation` ou identificador de operação.
+
+O bloqueio suspende a abertura, a edição e o scanner daquele documento na
+empresa e no servidor atuais. Invalida também ações que aguardavam envio.
+O fim do prazo e o aviso de liberação disparam nova consulta. Só a confirmação
+do servidor permite retomar. Em caso de erro ou linha ausente, a edição permanece
+bloqueada e o operador pode usar **Consultar novamente**. Nenhuma gravação é
+reenviada. Consultas, histórico e resolução de pendências por UUID permanecem
+disponíveis. A situação `CANCELADA` prevalece sobre liberações atrasadas.
+
+Após o commit, o ERP chama o POST de notificação. O coletor também escuta
 `separar.update.listen`. O JSON textual contém `Data` com linhas de
 `separar.consulta`, sem `Session` nem `Mutation`. O leitor CRUD ignora
 esse envelope. Cada linha `CANCELADA` encerra a edição somente para o par

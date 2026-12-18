@@ -662,6 +662,7 @@ class CardPickingViewModel extends ChangeNotifier {
   Future<AddItemSeparationResult> addScannedItem({required String itemId, required num quantity}) async {
     if (_disposed) return AddItemSeparationResult.error('ViewModel foi descartado');
     if (_cart == null) return AddItemSeparationResult.error('Carrinho não inicializado');
+    final allowed = active?.beginEdit(_cart!.codEmpresa, _cart!.codOrigem);
     if (_blocked) {
       return AddItemSeparationResult.error('Reabra o carrinho e confira as operações anteriores.');
     }
@@ -692,7 +693,7 @@ class CardPickingViewModel extends ChangeNotifier {
       }
 
       final userSystem = appUser.userSystemModel;
-      if (!_matchesOperator(userSystem) || _blocked || _isSavingCart || _disposed) {
+      if (allowed?.call() == false || !_matchesOperator(userSystem) || _blocked || _isSavingCart || _disposed) {
         return AddItemSeparationResult.error('Operação interrompida. Confira a situação do carrinho.');
       }
       final sessionId = socketValidation.sessionId!;
@@ -724,7 +725,7 @@ class CardPickingViewModel extends ChangeNotifier {
       _updateLocalPickingStateOptimistic(item.item, quantity, timestamp);
       _nextItemCacheManager.update(_items, isItemCompleted);
 
-      _addItemCoordinator.executeAsyncAddItem(params, userSystem, item.item, quantity, timestamp);
+      _addItemCoordinator.executeAsyncAddItem(params, userSystem, item.item, quantity, timestamp, allowed: allowed);
 
       return AddItemSeparationResult.success('Item adicionado: $quantity unidades', addedQuantity: quantity.toDouble());
     } catch (e) {
@@ -752,6 +753,7 @@ class CardPickingViewModel extends ChangeNotifier {
   Future<AddItemSeparationResult> updateExactWithSync(String itemId, StockShortageQuantity newQuantity) async {
     if (_disposed) return AddItemSeparationResult.error('ViewModel foi descartado');
     if (_cart == null) return AddItemSeparationResult.error('Carrinho não inicializado');
+    final allowed = active?.beginEdit(_cart!.codEmpresa, _cart!.codOrigem);
     if (_blocked) {
       return AddItemSeparationResult.error('Reabra o carrinho e confira as operações anteriores.');
     }
@@ -792,7 +794,7 @@ class CardPickingViewModel extends ChangeNotifier {
       }
 
       final userSystem = appUser.userSystemModel;
-      if (!_matchesOperator(userSystem) || _blocked || _isSavingCart || _disposed) {
+      if (allowed?.call() == false || !_matchesOperator(userSystem) || _blocked || _isSavingCart || _disposed) {
         return AddItemSeparationResult.error('Operação interrompida. Confira a situação do carrinho.');
       }
       final sessionId = socketValidation.sessionId!;
@@ -823,7 +825,7 @@ class CardPickingViewModel extends ChangeNotifier {
       _stateManager.addPendingOperation(itemId, delta, timestamp);
       _safeNotifyListeners();
 
-      _addItemCoordinator.executeAsyncAddItem(params, userSystem, itemId, delta, timestamp);
+      _addItemCoordinator.executeAsyncAddItem(params, userSystem, itemId, delta, timestamp, allowed: allowed);
 
       return AddItemSeparationResult.success(
         'Quantidade atualizada: +$delta unidades',

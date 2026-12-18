@@ -18,6 +18,7 @@ import 'package:data7_expedicao/domain/models/pagination/query_builder.dart';
 /// repositorios.
 class SocketRequestHelper {
   static void Function()? Function(String event, Map<String, dynamic> row)? prepareMutation;
+  static Future<bool> Function(String, Map<String, dynamic>)? verifyMutation;
   static const Duration _defaultTimeout = Duration(seconds: 30);
   static const _uuid = Uuid();
   static const String lostConnectionMessage = 'Conexão com o servidor foi perdida. Tente novamente.';
@@ -139,6 +140,7 @@ class SocketRequestHelper {
     dynamic socket,
   }) async {
     final checkMutation = prepareMutation?.call(baseEvent, entityJson);
+    final verify = verifyMutation;
     return _execute<T>(
       baseEvent: baseEvent,
       buildPayload: (sessionId, responseId) {
@@ -149,7 +151,17 @@ class SocketRequestHelper {
         return jsonEncode(envelope);
       },
       expectedSession: expectedSession,
-      validateAccess: validateAccess,
+      validateAccess: checkMutation == null || verify == null
+          ? validateAccess
+          : () async {
+              checkMutation();
+              if (validateAccess != null && !await validateAccess()) return false;
+              checkMutation();
+              if (!await verify(baseEvent, entityJson)) {
+                throw DataError(message: 'Separação bloqueada. Confira o cancelamento antes de continuar.');
+              }
+              return true;
+            },
       beforeEmit: () {
         checkMutation?.call();
         beforeEmit?.call();

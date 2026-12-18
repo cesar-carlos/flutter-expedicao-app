@@ -1,3 +1,4 @@
+import 'package:data7_expedicao/domain/services/active_separations.dart';
 import 'package:data7_expedicao/domain/services/cart_registration.dart';
 import 'package:uuid/uuid.dart';
 import 'package:data7_expedicao/domain/models/separation_finalization.dart';
@@ -20,6 +21,7 @@ import 'package:data7_expedicao/core/errors/app_error.dart';
 import 'package:data7_expedicao/core/utils/app_logger.dart';
 
 class SaveSeparationUseCase {
+  final EditPermission? beginEdit;
   final BasicConsultationRepository<SeparateProgressConsultationModel> _separateProgressRepository;
   final BasicRepository<ExpeditionCartRouteModel> _cartRouteRepository;
   final BasicRepository<SeparateModel> _separateRepository;
@@ -30,6 +32,7 @@ class SaveSeparationUseCase {
   final _pending = <(int, int), SeparationCommand>{};
 
   SaveSeparationUseCase({
+    this.beginEdit,
     this.checkPending,
     required this.finalizations,
     required BasicConsultationRepository<SeparateProgressConsultationModel> separateProgressRepository,
@@ -54,6 +57,7 @@ class SaveSeparationUseCase {
       }
       final pending = _pending[key];
       if (pending != null) return await _verify(params, pending, null);
+      final allowed = beginEdit?.call(key.$1, key.$2);
       final separateModel = await _findSeparateModel(params);
       if (separateModel == null) {
         return failure(
@@ -110,6 +114,9 @@ class SaveSeparationUseCase {
         return failure(BusinessFailure.invalidState('Percurso divergente ou encerrado.'));
       }
       await checkPending?.call(key.$1, key.$2);
+      if (allowed?.call() == false) {
+        return failure(BusinessFailure.invalidState('Separação alterada. Consulte novamente.'));
+      }
       final command = (
         company: key.$1,
         document: key.$2,

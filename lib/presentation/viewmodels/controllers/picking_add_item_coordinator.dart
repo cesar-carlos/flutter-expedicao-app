@@ -62,14 +62,15 @@ class PickingAddItemCoordinator {
     UserSystemModel userSystem,
     String itemId,
     num quantity,
-    DateTime timestamp,
-  ) async {
+    DateTime timestamp, {
+    bool Function()? allowed,
+  }) async {
     final key = (params.codEmpresa, params.codSepararEstoque, params.itemSepararEstoque);
     final previous = _tails[key];
     Future<void> run() async {
       if (previous != null) await previous;
       if (_isDisposed()) return;
-      if (_requiresReload()) {
+      if (allowed?.call() == false || _requiresReload()) {
         _handleAddItemFailure(
           itemId,
           quantity,

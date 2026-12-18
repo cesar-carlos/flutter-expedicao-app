@@ -1,3 +1,4 @@
+import 'package:data7_expedicao/domain/services/active_separations.dart';
 import 'package:data7_expedicao/domain/services/cart_registration.dart';
 import 'package:data7_expedicao/core/utils/app_logger.dart';
 import 'package:data7_expedicao/domain/services/stock_shortage_pending_guard.dart';
@@ -15,6 +16,7 @@ import 'package:data7_expedicao/domain/repositories/basic_repository.dart';
 import 'package:data7_expedicao/domain/services/i_user_session_service.dart';
 
 class DeleteItemSeparationUseCase {
+  final EditPermission? beginEdit;
   final int Function()? generation;
   final GuardCartItems? guardItems;
   final StockShortagePendingGuard? shortageGuard;
@@ -27,6 +29,7 @@ class DeleteItemSeparationUseCase {
   final IUserSessionService _userSessionService;
 
   DeleteItemSeparationUseCase({
+    this.beginEdit,
     this.generation,
     this.guardItems,
     this.shortageGuard,
@@ -41,6 +44,7 @@ class DeleteItemSeparationUseCase {
 
   Future<Result<DeleteItemSeparationSuccess>> call(DeleteItemSeparationParams params) async {
     try {
+      final allowed = beginEdit?.call(params.codEmpresa, params.codSepararEstoque);
       final initial = generation?.call();
       if (!params.isValid) return failure(ValidationFailure.fromErrors(params.validationErrors));
       final session = await _userSessionService.loadUserSession();
@@ -80,7 +84,8 @@ class DeleteItemSeparationUseCase {
 
       return await editCartItems(guardItems, params.codEmpresa, params.codSepararEstoque, () async {
         final current = await _userSessionService.loadUserSession();
-        if (initial != generation?.call() ||
+        if (allowed?.call() == false ||
+            initial != generation?.call() ||
             current?.codLoginApp != session?.codLoginApp ||
             current?.userSystemModel?.codUsuario != operator.codUsuario ||
             current?.userSystemModel?.codEmpresa != operator.codEmpresa) {

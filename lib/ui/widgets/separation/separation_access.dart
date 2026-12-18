@@ -1,3 +1,5 @@
+import 'dart:async';
+import 'package:data7_expedicao/domain/services/separation_cancellation_lock.dart';
 import 'package:data7_expedicao/ui/widgets/common/dialog_routes.dart';
 import 'package:material_ui/material_ui.dart';
 
@@ -28,12 +30,31 @@ class _SeparationAccessState extends State<SeparationAccess> {
   final _ended = ValueNotifier(false);
   bool _busy = false;
   bool _failed = false;
+  bool _entering = false;
+  bool _opened = false;
+
+  void _enter() {
+    final lock = widget.active.lock;
+    if (lock == null) return;
+    _entering = true;
+    _opened = false;
+    final company = widget.company;
+    final document = widget.document;
+    scheduleMicrotask(() async {
+      if (!mounted || _identity != widget.active.identity || company != widget.company || document != widget.document) {
+        return;
+      }
+      await lock.refresh(company, document);
+      if (mounted && company == widget.company && document == widget.document) setState(() => _entering = false);
+    });
+  }
 
   @override
   void initState() {
     super.initState();
     _identity = widget.active.identity;
     _watch();
+    _enter();
   }
 
   void _watch() {
@@ -45,14 +66,25 @@ class _SeparationAccessState extends State<SeparationAccess> {
   @override
   void didUpdateWidget(SeparationAccess oldWidget) {
     super.didUpdateWidget(oldWidget);
+    if (oldWidget.company == widget.company &&
+        oldWidget.document == widget.document &&
+        identical(oldWidget.active, widget.active)) {
+      return;
+    }
     oldWidget.active.remove(this);
-    if (_identity == widget.active.identity) _watch();
+    if (_identity == widget.active.identity) {
+      _watch();
+      _enter();
+    }
   }
 
   void _changed() {
-    if (_identity != widget.active.identity || widget.active.cancelled(widget.company, widget.document)) {
-      _ended.value = true;
-    }
+    final phase = widget.active.lock?.phase(widget.company, widget.document);
+    _ended.value =
+        _identity != widget.active.identity ||
+        widget.active.cancelled(widget.company, widget.document) ||
+        phase == CancellationPhase.locked ||
+        phase == CancellationPhase.failed;
     if (mounted) setState(() {});
   }
 
@@ -65,9 +97,17 @@ class _SeparationAccessState extends State<SeparationAccess> {
 
   Future<void> _retry() async {
     if (_busy) return;
-    setState(() => _busy = true);
+    setState(() {
+      _busy = true;
+      _failed = false;
+    });
     try {
-      await widget.active.revalidate?.call(widget.company, widget.document);
+      final retry = widget.active.revalidate;
+      if (retry != null) {
+        await retry(widget.company, widget.document);
+      } else {
+        await widget.active.lock?.refresh(widget.company, widget.document);
+      }
     } catch (error, stack) {
       AppLogger.warning('Falha ao revalidar a separação', tag: 'SeparationAccess', error: error, stackTrace: stack);
       _failed = true;
@@ -85,10 +125,12 @@ class _SeparationAccessState extends State<SeparationAccess> {
       );
     }
     final cancelled = widget.active.cancelled(widget.company, widget.document);
-    final blocked = widget.active.blocked(widget.company, widget.document);
+    final phase = widget.active.lock?.phase(widget.company, widget.document);
+    final blocked = _entering || widget.active.blocked(widget.company, widget.document);
+    if (!blocked) _opened = true;
     return Stack(
       children: [
-        if (!cancelled)
+        if (!cancelled && _opened)
           ExcludeFocus(
             excluding: blocked,
             child: Offstage(
@@ -106,7 +148,9 @@ class _SeparationAccessState extends State<SeparationAccess> {
                   Text(
                     cancelled
                         ? 'Separação cancelada pelo ERP. Volte à lista.'
-                        : _failed
+                        : phase == CancellationPhase.locked
+                        ? 'Cancelamento em andamento no ERP. Aguarde a confirmação do servidor.'
+                        : _failed || phase == CancellationPhase.failed
                         ? 'Falha na consulta. Confira a conexão.'
                         : 'Aguardando validação da separação.',
                     textAlign: TextAlign.center,

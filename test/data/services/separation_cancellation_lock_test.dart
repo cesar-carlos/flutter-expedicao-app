@@ -1,0 +1,193 @@
+import 'dart:async';
+import 'dart:convert';
+import 'package:fake_async/fake_async.dart';
+import 'package:flutter_test/flutter_test.dart';
+import 'package:data7_expedicao/core/network/socket_request_helper.dart';
+import 'package:data7_expedicao/data/repositories/separation_cancellation_query.dart';
+import 'package:data7_expedicao/domain/services/active_separations.dart';
+import 'package:data7_expedicao/domain/services/separation_cancellation_lock.dart';
+
+const keys = {'CodEmpresa': 1, 'CodSepararEstoque': 32};
+const open = {...keys, 'Situacao': 'SEPARANDO', 'Bloqueado': false, 'SegundosRestantes': 0};
+final held = {...open, 'Bloqueado': true, 'SegundosRestantes': 10};
+
+class _Socket {
+  String id = 'local';
+  final handlers = <String, Function>{};
+  List<dynamic> rows = [open];
+  int reads = 0;
+  int writes = 0;
+  void on(String event, Function callback) => handlers[event] = callback;
+  void off(String event) => handlers.remove(event);
+  void emit(String event, String text) {
+    final request = jsonDecode(text);
+    final response = request['ResponseIn'];
+    if (event == 'local separacao.cancelamento.consulta') {
+      reads++;
+      expect(request['Session'], id);
+      expect(request['Where'], [
+        {'key': 'CodEmpresa', 'value': 1},
+        {'key': 'CodSepararEstoque', 'value': 32},
+      ]);
+      expect(request.containsKey('Mutation'), isFalse);
+      handlers[response]!(jsonEncode({'Data': rows}));
+    } else {
+      writes++;
+      handlers[response]!(
+        jsonEncode({
+          'Mutation': [keys],
+        }),
+      );
+    }
+  }
+}
+
+ActiveSeparations monitor(ReadCancellationLock read) {
+  final active = ActiveSeparations()..enableLock(read, (_, _) {}, (_, _) {});
+  active.lock!.connection(true);
+  return active;
+}
+
+void main() {
+  test('cancelamento definitivo prevalece sobre aviso temporário na mesma conexão', () async {
+    final response = Completer<CancellationStatus>();
+    final active = monitor((_, _) => response.future);
+    final pending = active.lock!.refresh(1, 32);
+    active.lock!.receive(CancellationStatus.parse(held));
+    response.complete(CancellationStatus.parse({...open, 'Situacao': 'CANCELADA'}));
+    expect(await pending, isFalse);
+    expect(active.cancelled(1, 32), isTrue);
+  });
+
+  test('consulta exata valida envelope, identidade, quantidade de linhas e duração', () async {
+    final socket = _Socket();
+    expect((await queryCancellation(1, 32, socket: socket)).locked, isFalse);
+    for (final rows in <List<dynamic>>[
+      [],
+      [open, open],
+      [
+        {...open, 'CodEmpresa': 2},
+      ],
+      [
+        {...open, 'CodSepararEstoque': 33},
+      ],
+      [
+        {...open, 'Bloqueado': 0},
+      ],
+      [
+        {...held, 'SegundosRestantes': 11},
+      ],
+      [
+        {...held, 'SegundosRestantes': -1},
+      ],
+      [
+        {...open, 'SegundosRestantes': 1},
+      ],
+      [
+        {...open, 'Operacao': 'extra'},
+      ],
+    ]) {
+      socket.rows = rows;
+      await expectLater(queryCancellation(1, 32, socket: socket), throwsA(anything));
+    }
+    expect(socket.writes, 0);
+  });
+
+  test('expiração de 10 s não libera sem servidor e renovação agenda nova leitura', () {
+    fakeAsync((time) {
+      final response = Completer<CancellationStatus>();
+      var calls = 0;
+      final active = monitor((_, _) async => ++calls == 1 ? response.future : CancellationStatus.parse(open));
+      final lock = active.lock!;
+      final pending = active.prepareMutation('separacao.item.insert', keys)!;
+      lock.receive(CancellationStatus.parse(held));
+      expect(active.blocked(1, 32), isTrue);
+      expect(active.blocked(2, 32), isFalse);
+      expect(active.blocked(1, 31), isFalse);
+      expect(active.prepareMutation('separacao.carrinho.salvar.resolver', keys), isNull);
+      time.elapse(const Duration(seconds: 9));
+      expect(calls, 0);
+      time.elapse(const Duration(seconds: 1));
+      expect(calls, 1);
+      expect(active.blocked(1, 32), isTrue);
+      response.complete(CancellationStatus.parse({...held, 'SegundosRestantes': 2}));
+      time.flushMicrotasks();
+      expect(active.blocked(1, 32), isTrue);
+      time.elapse(const Duration(seconds: 2));
+      expect(calls, 2);
+      expect(active.blocked(1, 32), isFalse);
+      expect(pending, throwsStateError);
+    });
+  });
+
+  test('liberação atrasada, resposta antiga, troca de servidor e cancelamento definitivo', () async {
+    final queries = <Completer<CancellationStatus>>[];
+    final active = monitor((_, _) {
+      final pending = Completer<CancellationStatus>();
+      queries.add(pending);
+      return pending.future;
+    });
+    final lock = active.lock!;
+    lock.receive(CancellationStatus.parse(open));
+    expect(active.blocked(1, 32), isTrue);
+    lock.receive(CancellationStatus.parse(held));
+    queries.single.complete(CancellationStatus.parse(open));
+    await Future<void>.delayed(Duration.zero);
+    expect(lock.phase(1, 32), CancellationPhase.locked);
+    lock.receive(CancellationStatus.parse(open));
+    active.clear();
+    lock.connection(true);
+    queries.last.complete(CancellationStatus.parse(held));
+    await Future<void>.delayed(Duration.zero);
+    expect(active.blocked(1, 32), isFalse);
+    lock.receive(CancellationStatus.parse(open));
+    lock.receive(CancellationStatus.parse({...open, 'Situacao': 'CANCELADA'}));
+    queries.last.complete(CancellationStatus.parse(open));
+    await Future<void>.delayed(Duration.zero);
+    expect(active.cancelled(1, 32), isTrue);
+    expect(await lock.refresh(1, 32), isFalse);
+  });
+
+  for (final event in [
+    'separacao.item.insert',
+    'separacao.carrinho.abrir',
+    'separacao.carrinho.salvar',
+    'separacao.carrinho.cancelar',
+    'separacao.falta.registro',
+  ]) {
+    test('aviso perdido bloqueia $event antes do emit, sem reenvio ao liberar', () async {
+      final socket = _Socket()..rows = [held];
+      final active = monitor((company, id) => queryCancellation(company, id, socket: socket));
+      final previous = SocketRequestHelper.prepareMutation;
+      final previousCheck = SocketRequestHelper.verifyMutation;
+      SocketRequestHelper.prepareMutation = active.prepareMutation;
+      SocketRequestHelper.verifyMutation = active.verifyMutation;
+      addTearDown(() {
+        active.clear();
+        SocketRequestHelper.prepareMutation = previous;
+        SocketRequestHelper.verifyMutation = previousCheck;
+      });
+      var marked = 0;
+      Future<void> write() async {
+        await SocketRequestHelper.mutation<Map<String, dynamic>>(
+          socket: socket,
+          baseEvent: event,
+          entityJson: keys,
+          beforeEmit: () => marked++,
+          fromJson: (row) => row,
+        );
+      }
+
+      await expectLater(write(), throwsA(anything));
+      expect(socket.reads, 1);
+      expect(socket.writes, 0);
+      expect(marked, 0);
+      socket.rows = [open];
+      expect(await active.lock!.refresh(1, 32), isTrue);
+      expect(socket.writes, 0);
+      await write();
+      expect(socket.writes, 1);
+      expect(marked, 1);
+    });
+  }
+}

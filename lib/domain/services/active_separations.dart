@@ -1,8 +1,23 @@
+import 'package:data7_expedicao/domain/services/separation_cancellation_lock.dart';
 import 'package:data7_expedicao/domain/models/separate_consultation_model.dart';
+
+typedef EditPermission = bool Function() Function(int company, int document);
 
 typedef ActiveDocuments = Iterable<SeparateConsultationModel> Function();
 
 class ActiveSeparations {
+  SeparationCancellationLock? lock;
+  void enableLock(
+    ReadCancellationLock read,
+    void Function(int, int) terminal,
+    void Function(Object, StackTrace) onError,
+  ) {
+    lock = SeparationCancellationLock(read, _notify, terminal)..onError = onError;
+  }
+
+  int revision(int company, int id) => lock?.revision(company, id) ?? 0;
+  bool temporary(int company, int id) => lock?.phase(company, id) != null && !cancelled(company, id);
+
   final _sources = <Object, ActiveDocuments>{};
 
   void watch(Object owner, ActiveDocuments documents) => _sources[owner] = documents;
@@ -18,10 +33,17 @@ class ActiveSeparations {
   void edit(Object owner, int company, int document) => _editing[owner] = (company, document);
   Set<(int, int)> get editing => _editing.values.toSet();
 
-  bool cancelled(int company, int document) => _cancelled.containsKey((company, document));
-  bool blocked(int company, int document) => cancelled(company, document) || _checking.contains((company, document));
-  SeparateConsultationModel current(SeparateConsultationModel row) =>
-      _cancelled[(row.codEmpresa, row.codSepararEstoque)] ?? row;
+  bool cancelled(int company, int document) =>
+      _cancelled.containsKey((company, document)) || lock?.phase(company, document) == CancellationPhase.cancelled;
+  bool blocked(int company, int document) =>
+      cancelled(company, document) || temporary(company, document) || _checking.contains((company, document));
+  SeparateConsultationModel current(SeparateConsultationModel row) {
+    if (!cancelled(row.codEmpresa, row.codSepararEstoque)) return row;
+    return _cancelled.putIfAbsent((
+      row.codEmpresa,
+      row.codSepararEstoque,
+    ), () => SeparateConsultationModel.fromJson({...row.toJson(), 'Situacao': 'CANCELADA'}));
+  }
 
   void accept(SeparateConsultationModel row) {
     if (row.situacao.code != 'CANCELADA' || row.codEmpresa <= 0 || row.codSepararEstoque <= 0) return;
@@ -29,6 +51,7 @@ class ActiveSeparations {
     if (_cancelled.containsKey(key)) return;
     _cancelled[key] = row;
     _checking.remove(key);
+    lock?.cancel(row.codEmpresa, row.codSepararEstoque);
     _notify();
   }
 
@@ -37,7 +60,7 @@ class ActiveSeparations {
   int _connection = 0;
   int _identity = 0;
   int get identity => _identity;
-  void Function()? prepareMutation(String event, Map<String, dynamic> row) {
+  SeparationKey? _target(String event, Map<String, dynamic> row) {
     final route =
         event.startsWith('carrinho.percurso.') &&
         row['Origem'] == 'SE' &&
@@ -63,10 +86,31 @@ class ActiveSeparations {
     final company = row['CodEmpresa'];
     final id = row[route ? 'CodOrigem' : 'CodSepararEstoque'];
     if (company is! int || id is! int) return null;
+    return (company, id);
+  }
+
+  bool Function() beginEdit(int company, int document) {
     final connection = _connection;
-    final initiallyBlocked = blocked(company, id);
+    final previous = revision(company, document);
+    final allowed = !blocked(company, document);
+    return () =>
+        allowed && connection == _connection && previous == revision(company, document) && !blocked(company, document);
+  }
+
+  Future<bool> verifyMutation(String event, Map<String, dynamic> row) async {
+    final key = _target(event, row);
+    if (key == null || lock == null) return true;
+    if (blocked(key.$1, key.$2)) return false;
+    return lock!.refresh(key.$1, key.$2, beforeWrite: true);
+  }
+
+  void Function()? prepareMutation(String event, Map<String, dynamic> row) {
+    final key = _target(event, row);
+    if (key == null) return null;
+    final (company, id) = key;
+    final allowed = beginEdit(company, id);
     return () {
-      if (connection != _connection || initiallyBlocked || blocked(company, id)) {
+      if (!allowed()) {
         throw StateError(
           cancelled(company, id) ? 'Separação cancelada pelo ERP.' : 'Revalide a separação após reconectar.',
         );
@@ -80,6 +124,8 @@ class ActiveSeparations {
     _notify();
   }
 
+  bool needsDocument(int company, int document) => _checking.contains((company, document));
+
   void verified(int company, int document) {
     if (_checking.remove((company, document))) _notify();
   }
@@ -91,6 +137,7 @@ class ActiveSeparations {
   }
 
   void clear() {
+    lock?.connection(false, reset: true);
     _identity++;
     _connection++;
     revalidate = null;

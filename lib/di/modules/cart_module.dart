@@ -1,3 +1,4 @@
+import 'package:data7_expedicao/domain/services/active_separations.dart';
 import 'package:data7_expedicao/domain/usecases/check_separation_user_sector_link/check_separation_user_sector_link_usecase.dart';
 import 'package:data7_expedicao/domain/services/cart_edit_guard.dart';
 import 'package:data7_expedicao/data/datasources/pending_cart_store.dart';
@@ -34,6 +35,7 @@ void registerCartModule(GetIt locator) {
   locator.registerLazySingleton<ICartOpeningRepository>(() => CartOpeningRepository());
   locator.registerLazySingleton<AddCartUseCase>(
     () => AddCartUseCase(
+      beginEdit: locator<ActiveSeparations>().beginEdit,
       checkLink: locator<CheckSeparationUserSectorLinkUseCase>(),
       opening: locator<ICartOpeningRepository>(),
       progress: locator<BasicConsultationRepository<SeparateProgressConsultationModel>>(),
@@ -60,6 +62,7 @@ void registerCartModule(GetIt locator) {
   );
   locator.registerLazySingleton<CancelCartUseCase>(
     () => CancelCartUseCase(
+      beginEdit: locator<ActiveSeparations>().beginEdit,
       version: locator<CartEditGuard>().version,
       generation: () => locator<DocumentFinalizationEvents>().generation,
       guardItems: locator<PendingCartStore>().editItems,

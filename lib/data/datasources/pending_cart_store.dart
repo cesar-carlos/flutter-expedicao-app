@@ -1,3 +1,4 @@
+import 'package:data7_expedicao/domain/services/active_separations.dart';
 import 'dart:convert';
 
 import 'package:hive/hive.dart';
@@ -17,10 +18,12 @@ class PendingCartStore {
     this.check, {
     required this.generation,
     this.resolve,
+    this.beginEdit,
     this.acceptsCompany,
     this.cancelledByErp,
   });
   final Future<bool> Function(Map<String, dynamic>, String)? resolve;
+  final EditPermission? beginEdit;
   final int Function() generation;
   final bool Function(int)? acceptsCompany;
   final Future<bool> Function(int, int, int)? cancelledByErp;
@@ -233,8 +236,9 @@ class PendingCartStore {
     void Function(bool valid) finish,
   ) async {
     final initial = generation();
+    final allowed = beginEdit?.call(row['CodEmpresa'] as int, row['CodSepararEstoque'] as int);
     final s = await scope();
-    if (initial != s.generation) throw _blocked();
+    if (initial != s.generation || allowed?.call() == false) throw _blocked();
     final key = '${_prefix(s)}${row['CodEmpresa']}/${row['CodSepararEstoque']}';
     if (!_allowed(row['CodEmpresa'] as int) ||
         s.user != row['CodUsuario'] ||
@@ -258,7 +262,7 @@ class PendingCartStore {
         await box.flush();
         if (await scope() != s) throw _blocked();
         await send(s.session, () {
-          if (generation() != initial) throw _blocked();
+          if (generation() != initial || allowed?.call() == false) throw _blocked();
           emitting = true;
         });
         confirmed = true;

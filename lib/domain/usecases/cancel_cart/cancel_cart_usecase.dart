@@ -1,3 +1,4 @@
+import 'package:data7_expedicao/domain/services/active_separations.dart';
 import 'package:data7_expedicao/domain/services/cart_edit_guard.dart';
 import 'package:data7_expedicao/domain/services/cart_registration.dart';
 import 'package:data7_expedicao/core/results/index.dart';
@@ -24,6 +25,7 @@ import 'package:data7_expedicao/domain/services/stock_shortage_pending_guard.dar
 typedef CartStage = ExpeditionCartRouteInternshipConsultationModel;
 
 class CancelCartUseCase {
+  final EditPermission? beginEdit;
   final int Function()? generation;
   final BasicConsultationRepository<CartStage> stages;
   final BasicRepository<SeparationItemModel> scans;
@@ -36,9 +38,11 @@ class CancelCartUseCase {
   final StockShortagePendingGuard guard;
   final bool shortageEnabled;
   final _pending = Expando<int>();
+  final _allowed = Expando<bool Function()>();
 
   final ReadCartVersion? version;
   CancelCartUseCase({
+    this.beginEdit,
     this.version,
     this.generation,
     required this.stages,
@@ -99,6 +103,7 @@ class CancelCartUseCase {
             cart.situacao != ExpeditionSituation.separando) {
           throw const StockShortageFailure('Selecione um estágio de separação aberto.');
         }
+        final allowed = beginEdit?.call(cart.codEmpresa, cart.codOrigem);
         final initial = generation?.call() ?? 0;
         final user = await _operator(cart);
         await checkPending?.call(cart.codEmpresa, cart.codOrigem);
@@ -213,6 +218,7 @@ class CancelCartUseCase {
           physicalScans: physical,
         );
         _pending[request] = initial;
+        _allowed[request] = allowed;
         return request;
       });
 
@@ -267,13 +273,15 @@ class CancelCartUseCase {
     final initial = _pending[request];
     if (initial == null) throw const StockShortageFailure('Confirme novamente o cancelamento.');
     _pending[request] = null;
-    if ((await _operator(request.stage)).codUsuario != request.operatorId || initial != (generation?.call() ?? 0)) {
+    if ((await _operator(request.stage)).codUsuario != request.operatorId ||
+        _allowed[request]?.call() == false ||
+        initial != (generation?.call() ?? 0)) {
       throw const StockShortageFailure('Operador ou conexão alterada. Confirme novamente.');
     }
     if (request.version != null && await version!(editKey(request.stage)) != request.version) {
       throw const StockShortageFailure('Carrinho alterado. Confira novamente.', code: '50092');
     }
-    if (initial != (generation?.call() ?? 0)) {
+    if (_allowed[request]?.call() == false || initial != (generation?.call() ?? 0)) {
       throw const StockShortageFailure('Conexão alterada. Confirme novamente.');
     }
     if (request.individual) {

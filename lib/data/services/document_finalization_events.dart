@@ -1,3 +1,4 @@
+import 'package:data7_expedicao/domain/services/separation_cancellation_lock.dart';
 import 'package:data7_expedicao/domain/models/separate_progress_consultation_model.dart';
 import 'package:data7_expedicao/domain/services/active_separations.dart';
 import 'dart:async';
@@ -34,7 +35,23 @@ class DocumentFinalizationEvents {
     this.recoverCancelled,
     this.server,
     ActiveSeparations? active,
-  }) : active = active ?? ActiveSeparations();
+    ReadCancellationLock? readCancellation,
+  }) : active = active ?? ActiveSeparations() {
+    if (readCancellation != null) {
+      this.active.enableLock(
+        readCancellation,
+        (company, id) {
+          if (acceptsCompany(company)) unawaited(_reviewCancelled(company, id));
+        },
+        (error, stack) => AppLogger.warning(
+          'Falha ao consultar bloqueio de cancelamento',
+          tag: 'DocumentFinalizationEvents',
+          error: error,
+          stackTrace: stack,
+        ),
+      );
+    }
+  }
   final ActiveSeparations active;
   final Future<void> Function()? recoverPending;
   final Future<void> Function(int, int)? recoverCancelled;
@@ -107,6 +124,8 @@ class DocumentFinalizationEvents {
     _publish = null;
     if (_background) return;
     events.unsubscribe('$_id-erp');
+    if (active.lock != null) events.unsubscribe('$_id-lock');
+    active.lock?.connection(false);
     _monitoring = false;
     _connected = false;
     _pending.clear();
@@ -148,6 +167,35 @@ class DocumentFinalizationEvents {
         },
       ),
     );
+    if (active.lock != null) {
+      events.subscribe(
+        'separacao.cancelamento.listen',
+        EventListenerModel(
+          id: '$_id-lock',
+          event: Event.update,
+          allEvent: true,
+          callback: (event) {
+            if (!_connected) return;
+            final data = event.data?['Data'];
+            if (data is! List || data.length != 1 || data.single is! Map) return;
+            final row = data.single as Map;
+            try {
+              active.lock!.receive(CancellationStatus.parse(row));
+            } catch (error, stack) {
+              AppLogger.warning(
+                'Aviso de bloqueio inválido',
+                tag: 'DocumentFinalizationEvents',
+                error: error,
+                stackTrace: stack,
+              );
+              final company = row['CodEmpresa'];
+              final id = row['CodSepararEstoque'];
+              if (company is int && company > 0 && id is int && id > 0) unawaited(active.lock!.refresh(company, id));
+            }
+          },
+        ),
+      );
+    }
     _monitoring = true;
   }
 
@@ -225,6 +273,7 @@ class DocumentFinalizationEvents {
     if (!changed && _connected == connected) return;
     _pending.clear();
     _connected = connected;
+    active.lock?.connection(connected);
     _published.clear();
     _generation++;
     if (!_connected) {
@@ -233,7 +282,11 @@ class DocumentFinalizationEvents {
     }
     active.revalidate = (company, id) async {
       if (!_connected) throw StateError('Servidor desconectado.');
-      await _checkDocument(company, id, _generation);
+      final initial = _generation;
+      if (active.lock != null && !await active.lock!.refresh(company, id)) return;
+      if (initial == _generation && (active.lock == null || active.needsDocument(company, id))) {
+        await _checkDocument(company, id, initial);
+      }
     };
     _monitorCancellation();
     unawaited(_recover(_generation));
@@ -243,6 +296,12 @@ class DocumentFinalizationEvents {
     // O ERP pode ter cancelado também o único percurso durante a queda.
     active.suspendEditors();
     final editors = active.editing;
+    final lock = active.lock;
+    if (lock != null) {
+      for (final (company, id) in {...editors, ...lock.pending}) {
+        unawaited(lock.refresh(company, id));
+      }
+    }
     for (final (company, id) in editors) {
       if (generation != _generation) return;
       try {

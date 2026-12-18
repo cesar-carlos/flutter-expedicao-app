@@ -243,7 +243,7 @@ class _SeparationScreenState extends State<SeparationScreen> with TickerProvider
     }
 
     if (!mounted) return;
-    if (_viewModel?.cancelled(separation) == true) return;
+    if (_viewModel?.cancelled(separation) == true || _viewModel?.temporarilyBlocked(separation) == true) return;
     context.push(AppRouter.separateItems, extra: separation.toJson());
   }
 
@@ -613,6 +613,8 @@ class _SeparationScreenState extends State<SeparationScreen> with TickerProvider
     final separation = viewModel.separations[index];
     return SeparationCard(
       separation: separation,
+      blocked: viewModel.temporarilyBlocked(separation),
+      retryLock: viewModel.lockFailed(separation) ? () => viewModel.retryLock(separation) : null,
       onSeparate: () => _onSeparationTap(separation),
       onPrint: () => unawaited(_onPrintTap(separation)),
       isPrinting: _isPrintingTicket(separation),

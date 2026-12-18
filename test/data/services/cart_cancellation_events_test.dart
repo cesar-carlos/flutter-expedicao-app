@@ -1,3 +1,4 @@
+import 'package:data7_expedicao/domain/services/separation_cancellation_lock.dart';
 import 'package:data7_expedicao/domain/models/user_system_models.dart';
 import 'package:data7_expedicao/domain/services/cart_edit_guard.dart';
 import 'package:data7_expedicao/domain/models/situation/expedition_situation_model.dart';
@@ -78,6 +79,7 @@ class _Events extends Fake implements EventService {
         'separacao.item.delete.listen',
         'separacao.finalizar.listen',
         'separar.update.listen',
+        'separacao.cancelamento.listen',
         'conferencia.carrinho.agrupar.listen',
         'conferencia.carrinho.desagrupar.listen',
         'separacao.carrinho.salvar.listen',
@@ -629,6 +631,61 @@ void main() {
       expect(monitor.acceptsCompany(2), isTrue);
       expect(monitor.active.editing, isEmpty);
       expect(pending, throwsStateError);
+    });
+
+    test('bloqueio remoto e reconexão consultam antes de liberar e preservam cancelamento terminal', () async {
+      final bus = _Events();
+      final connection = _Socket();
+      final row = {
+        'CodEmpresa': 1,
+        'CodSepararEstoque': 12,
+        'Situacao': 'SEPARANDO',
+        'Bloqueado': true,
+        'SegundosRestantes': 10,
+      };
+      var response = row;
+      var queries = 0;
+      final monitor = DocumentFinalizationEvents(
+        bus,
+        connection,
+        checks,
+        routes,
+        documents,
+        receipts,
+        readCancellation: (company, id) async {
+          queries++;
+          return CancellationStatus.parse(response);
+        },
+      );
+      monitor.start((_, _, _) {});
+      addTearDown(monitor.stop);
+      monitor.active.edit(bus, 1, 12);
+      void receive(Map<String, dynamic> status) => bus.listeners['separacao.cancelamento.listen']!.callback(
+        BasicEventModel.create(
+          data: {
+            'Data': [status],
+          },
+          eventType: Event.insert,
+        ),
+      );
+      receive(row);
+      expect(monitor.active.blocked(1, 12), isTrue);
+      final free = {...row, 'Bloqueado': false, 'SegundosRestantes': 0};
+      receive(free);
+      await Future<void>.delayed(Duration.zero);
+      expect(queries, 1);
+      expect(monitor.active.blocked(1, 12), isTrue);
+      connection.connectState(false);
+      response = free;
+      connection.connectState(true);
+      expect(monitor.active.blocked(1, 12), isTrue);
+      await Future<void>.delayed(Duration.zero);
+      expect(queries, 2);
+      expect(monitor.active.blocked(1, 12), isFalse);
+      receive({...free, 'Situacao': 'CANCELADA'});
+      receive(free);
+      expect(monitor.active.cancelled(1, 12), isTrue);
+      expect(queries, 2);
     });
 
     test('cancelamento terminal exige documento e percurso SE exatos na mesma conexão', () async {

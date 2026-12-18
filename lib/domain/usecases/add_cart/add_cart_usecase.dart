@@ -1,3 +1,4 @@
+import 'package:data7_expedicao/domain/services/active_separations.dart';
 import 'package:data7_expedicao/domain/usecases/check_separation_user_sector_link/check_separation_user_sector_link_usecase.dart';
 import 'package:data7_expedicao/domain/usecases/check_separation_user_sector_link/check_separation_user_sector_link_params.dart';
 import 'package:data7_expedicao/domain/models/situation/situation_model.dart';
@@ -30,6 +31,7 @@ import 'package:data7_expedicao/core/utils/app_logger.dart';
 import 'package:data7_expedicao/core/results/index.dart';
 
 class AddCartUseCase extends UseCase<AddCartSuccess, AddCartParams> {
+  final EditPermission? beginEdit;
   final BasicRepository<ExpeditionCartModel> _cartRepository;
   final BasicRepository<ExpeditionCartRouteModel> _cartRouteRepository;
   final BasicRepository<ExpeditionCartRouteInternshipModel> _cartRouteInternshipRepository;
@@ -44,6 +46,7 @@ class AddCartUseCase extends UseCase<AddCartSuccess, AddCartParams> {
   final _pending = <(int, int)>{};
 
   AddCartUseCase({
+    this.beginEdit,
     required this.checkLink,
     required this.opening,
     required this.progress,
@@ -88,6 +91,7 @@ class AddCartUseCase extends UseCase<AddCartSuccess, AddCartParams> {
           AddCartFailure.invalidParameters('O carrinho lido não corresponde à empresa ou ao código selecionado.'),
         );
       }
+      final allowed = beginEdit?.call(params.codEmpresa, params.codOrigem);
       final cartLookup = _findCartByCode(params.codEmpresa, params.codCarrinho);
       final routeLookup = _findRoute(params);
       final (user, cartsResult, routeResult) = await (_loadAndEnsureUserSystemModel(), cartLookup, routeLookup).wait;
@@ -133,7 +137,7 @@ class AddCartUseCase extends UseCase<AddCartSuccess, AddCartParams> {
             (user.userSystemModel?.codSetorEstoque ?? 0) < 0) {
           return failure(AddCartFailure.userNotAuthenticated());
         }
-        return await _openSeparation(params, resolvedCodCarrinhoPercurso, user);
+        return await _openSeparation(params, resolvedCodCarrinhoPercurso, user, allowed);
       }
       final internshipResult = await _findInternship(params.origem);
       final internshipFailure = _failureFrom(internshipResult);
@@ -178,13 +182,19 @@ class AddCartUseCase extends UseCase<AddCartSuccess, AddCartParams> {
     }
   }
 
-  Future<Result<AddCartSuccess>> _openSeparation(AddCartParams p, int route, AppUser user) async {
+  Future<Result<AddCartSuccess>> _openSeparation(
+    AddCartParams p,
+    int route,
+    AppUser user,
+    bool Function()? allowed,
+  ) async {
     final operatorId = user.userSystemModel!.codUsuario;
     final sector = user.userSystemModel?.codSetorEstoque;
     Future<bool> sameOperator() async {
       final session = await _userSessionService.loadUserSession();
       final current = session?.userSystemModel;
-      return session?.codLoginApp == user.codLoginApp &&
+      return allowed?.call() != false &&
+          session?.codLoginApp == user.codLoginApp &&
           session?.ativo == Situation.ativo &&
           current?.ativo == Situation.ativo &&
           current?.codEmpresa == p.codEmpresa &&

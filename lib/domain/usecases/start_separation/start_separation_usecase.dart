@@ -1,3 +1,4 @@
+import 'package:data7_expedicao/domain/services/active_separations.dart';
 import 'package:data7_expedicao/domain/repositories/i_start_separation_repository.dart';
 import 'package:data7_expedicao/domain/models/situation/situation_model.dart';
 import 'package:data7_expedicao/domain/models/expedition_origem_model.dart';
@@ -17,12 +18,14 @@ import 'package:data7_expedicao/core/results/index.dart';
 import 'package:data7_expedicao/core/utils/app_logger.dart';
 
 class StartSeparationUseCase {
+  final EditPermission? beginEdit;
   final BasicRepository<SeparateModel> _separateRepository;
   final BasicRepository<ExpeditionCartRouteModel> _cartRouteRepository;
   final IUserSessionService _userSessionService;
 
   final IStartSeparationRepository command;
   StartSeparationUseCase({
+    this.beginEdit,
     required this.command,
     required BasicRepository<SeparateModel> separateRepository,
     required BasicRepository<ExpeditionCartRouteModel> cartRouteRepository,
@@ -38,6 +41,7 @@ class StartSeparationUseCase {
         return failure(StartSeparationFailure.invalidParams('Parâmetros inválidos: ${errors.join(', ')}'));
       }
 
+      final allowed = beginEdit?.call(params.codEmpresa, params.codOrigem);
       final session = await _userSessionService.loadUserSession();
       final user = session?.userSystemModel;
       if (session == null ||
@@ -53,7 +57,8 @@ class StartSeparationUseCase {
       Future<bool> current() async {
         final now = await _userSessionService.loadUserSession();
         final operator = now?.userSystemModel;
-        return now?.codLoginApp == session.codLoginApp &&
+        return allowed?.call() != false &&
+            now?.codLoginApp == session.codLoginApp &&
             now?.ativo == Situation.ativo &&
             operator?.codEmpresa == params.codEmpresa &&
             operator?.ativo == Situation.ativo &&

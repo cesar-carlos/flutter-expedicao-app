@@ -1,3 +1,4 @@
+import 'package:data7_expedicao/domain/services/active_separations.dart';
 import 'package:data7_expedicao/domain/services/cart_registration.dart';
 import 'package:data7_expedicao/core/results/index.dart';
 import 'package:data7_expedicao/domain/models/stock_shortage.dart';
@@ -12,7 +13,14 @@ class StockShortageUseCase {
   final Set<String> _inFlight = {};
 
   final GuardCartItems? guardItems;
-  StockShortageUseCase({this.guardItems, required this.repository, required this.store, required this.newOperation});
+  final EditPermission? beginEdit;
+  StockShortageUseCase({
+    this.beginEdit,
+    this.guardItems,
+    required this.repository,
+    required this.store,
+    required this.newOperation,
+  });
 
   StockShortageCommand prepare({
     required StockShortageContext context,
@@ -69,6 +77,7 @@ class StockShortageUseCase {
     final key = '$scope/${line.key}';
     if (!_inFlight.add(key)) return Failure(const StockShortageFailure('Operação em andamento. Aguarde.'));
     try {
+      final allowed = beginEdit?.call(line.company, line.separation);
       return await editCartItems(guardItems, line.company, line.separation, () async {
         final pending = await store.read(scope, line);
         if (pending != null &&
@@ -77,7 +86,12 @@ class StockShortageUseCase {
                 pending.payload.entries.any((entry) => command.payload[entry.key] != entry.value))) {
           return Failure(const StockShortageFailure('Existe uma operação sem confirmação para esta linha.'));
         }
+        if (allowed?.call() == false) return Failure(const StockShortageFailure('Separação bloqueada pelo ERP.'));
         await store.write(scope, line, command);
+        if (allowed?.call() == false) {
+          if (pending == null) await store.remove(scope, line);
+          return Failure(const StockShortageFailure('Separação bloqueada pelo ERP.'));
+        }
         final result = await repository.execute(command);
         final failure = result.exceptionOrNull();
         if (result.isSuccess() ||

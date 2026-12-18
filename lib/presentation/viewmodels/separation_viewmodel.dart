@@ -1,3 +1,4 @@
+import 'package:data7_expedicao/domain/services/separation_cancellation_lock.dart';
 import 'package:data7_expedicao/domain/services/active_separations.dart';
 import 'dart:async';
 
@@ -62,13 +63,25 @@ class SeparationViewModel extends ChangeNotifier {
       row.situacao.code == 'CANCELADA' ||
       _active.cancelled(row.codEmpresa, row.codSepararEstoque);
 
+  bool temporarilyBlocked(SeparateConsultationModel row) => _active.temporary(row.codEmpresa, row.codSepararEstoque);
+  bool lockFailed(SeparateConsultationModel row) =>
+      _active.lock?.phase(row.codEmpresa, row.codSepararEstoque) == CancellationPhase.failed;
+  Future<void> retryLock(SeparateConsultationModel row) async {
+    await _active.lock?.refresh(row.codEmpresa, row.codSepararEstoque);
+  }
+
   void _removeCancelled() {
     if (_disposed) return;
     final count = _separations.length;
     _separations = _separations.where((row) => !cancelled(row)).toList();
-    if (count != _separations.length) {
+    if (count != _separations.length || _active.lock != null) {
       _safeNotifyListeners();
-      if (!hasData && _hasMoreData && !isLoading && !_silentResyncInFlight && _identity == _active.identity) {
+      if (count != _separations.length &&
+          !hasData &&
+          _hasMoreData &&
+          !isLoading &&
+          !_silentResyncInFlight &&
+          _identity == _active.identity) {
         unawaited(loadMoreSeparations());
       }
     }
@@ -183,7 +196,9 @@ class SeparationViewModel extends ChangeNotifier {
       _sortSeparationsNewestFirst();
       _hasMoreData = separations.length == _pageSize;
       _setState(SeparationState.loaded);
-      if (!hasData && _hasMoreData && separations.any(cancelled)) await loadMoreSeparations();
+      if (!hasData && _hasMoreData && separations.any(cancelled)) {
+        await loadMoreSeparations();
+      }
     } catch (e) {
       if (_disposed) return;
       if (_state == SeparationState.loaded && _separations.isNotEmpty) {
@@ -232,7 +247,9 @@ class SeparationViewModel extends ChangeNotifier {
       _hasMoreData = separations.length == loadedItemCount;
       _clearError();
       _setState(SeparationState.loaded);
-      if (!hasData && _hasMoreData && separations.any(cancelled)) await loadMoreSeparations();
+      if (!hasData && _hasMoreData && separations.any(cancelled)) {
+        await loadMoreSeparations();
+      }
 
       if (!_disposed && notificationCandidate != null) {
         _playNotificationIfNeeded(notificationCandidate);

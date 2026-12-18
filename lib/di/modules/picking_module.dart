@@ -63,6 +63,7 @@ void registerPickingModule(GetIt locator) {
   locator.registerLazySingleton<IStockShortagePendingStore>(() => StockShortagePendingStore());
   locator.registerLazySingleton<StockShortageUseCase>(
     () => StockShortageUseCase(
+      beginEdit: locator<ActiveSeparations>().beginEdit,
       guardItems: locator<PendingCartStore>().editItems,
       repository: locator<IStockShortageRepository>(),
       store: locator<IStockShortagePendingStore>(),
@@ -95,6 +96,7 @@ void registerPickingModule(GetIt locator) {
 
   locator.registerLazySingleton<AddItemSeparationUseCase>(
     () => AddItemSeparationUseCase(
+      beginEdit: locator<ActiveSeparations>().beginEdit,
       generation: () => locator<DocumentFinalizationEvents>().generation,
       guardItems: locator<PendingCartStore>().editItems,
       shortageGuard: locator<StockShortagePendingGuard>(),
@@ -107,6 +109,7 @@ void registerPickingModule(GetIt locator) {
 
   locator.registerLazySingleton<DeleteItemSeparationUseCase>(
     () => DeleteItemSeparationUseCase(
+      beginEdit: locator<ActiveSeparations>().beginEdit,
       generation: () => locator<DocumentFinalizationEvents>().generation,
       guardItems: locator<PendingCartStore>().editItems,
       shortageGuard: locator<StockShortagePendingGuard>(),

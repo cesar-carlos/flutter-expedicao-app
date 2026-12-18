@@ -1,3 +1,4 @@
+import 'package:data7_expedicao/domain/services/active_separations.dart';
 import 'package:data7_expedicao/domain/services/cart_edit_guard.dart';
 import 'package:data7_expedicao/domain/models/stock_shortage_quantity.dart';
 import 'package:data7_expedicao/domain/services/cart_registration.dart';
@@ -24,6 +25,7 @@ import 'package:data7_expedicao/domain/models/pagination/query_builder.dart';
 import 'package:data7_expedicao/domain/repositories/basic_repository.dart';
 
 class SaveSeparationCartUseCase {
+  final EditPermission? beginEdit;
   final int Function()? generation;
   final CheckPendingCart? checkPending;
   final ICartSaveRepository repository;
@@ -38,6 +40,7 @@ class SaveSeparationCartUseCase {
 
   final ReadCartVersion? version;
   SaveSeparationCartUseCase({
+    this.beginEdit,
     this.version,
     this.generation,
     this.checkPending,
@@ -82,6 +85,7 @@ class SaveSeparationCartUseCase {
         tag: 'SaveSeparationCartUseCase',
       );
 
+      final allowed = beginEdit?.call(params.codEmpresa, params.codSepararEstoque);
       final initial = generation?.call();
       final appUser = await _userSessionService.loadUserSession();
       if (appUser?.userSystemModel == null) {
@@ -232,7 +236,7 @@ class SaveSeparationCartUseCase {
         return Failure(SaveSeparationCartFailure(message: 'Operador alterado. Confirme novamente.'));
       }
       await shortageGuard?.ensureResolved(params.codEmpresa, params.codSepararEstoque);
-      if (initial != generation?.call()) {
+      if (allowed?.call() == false || initial != generation?.call()) {
         return Failure(
           SaveSeparationCartFailure(message: 'Sessão alterada. Recarregue o carrinho e confirme novamente.'),
         );

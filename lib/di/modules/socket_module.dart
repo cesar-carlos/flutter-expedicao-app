@@ -1,3 +1,4 @@
+import 'package:data7_expedicao/data/repositories/separation_cancellation_query.dart';
 import 'package:data7_expedicao/core/network/socket_request_helper.dart';
 import 'package:data7_expedicao/domain/services/cart_edit_guard.dart';
 import 'package:data7_expedicao/data/repositories/cart_edition_repository.dart';
@@ -58,6 +59,7 @@ void registerSocketModule(GetIt locator) {
   final active = ActiveSeparations();
   locator.registerSingleton(active);
   SocketRequestHelper.prepareMutation = active.prepareMutation;
+  SocketRequestHelper.verifyMutation = active.verifyMutation;
   locator.registerLazySingleton(() => const CartEditionRepository());
   locator.registerLazySingleton(
     () => CartEditGuard(
@@ -87,6 +89,7 @@ void registerSocketModule(GetIt locator) {
         reopened: locator<CartEditionRepository>().reopened,
         version: locator<CartEditionRepository>().version,
       ).check,
+      beginEdit: active.beginEdit,
       resolve: resolveCartOperation,
       acceptsCompany: locator<DocumentFinalizationEvents>().acceptsCompany,
       cancelledByErp: locator<DocumentFinalizationEvents>().cancelledByErp,
@@ -102,6 +105,7 @@ void registerSocketModule(GetIt locator) {
       locator<BasicConsultationRepository<SeparateConsultationModel>>(),
       locator<ISeparationFinalizationRepository>(),
       active: locator<ActiveSeparations>(),
+      readCancellation: queryCancellation,
       server: () => SocketConfig.isInitialized ? SocketConfig.socketUrl : null,
       recoverCancelled: (company, id) => locator<PendingCartStore>().recoverDocument(company, id),
       recoverPending: () async {

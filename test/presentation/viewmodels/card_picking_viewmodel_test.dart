@@ -1,3 +1,4 @@
+import 'package:data7_expedicao/domain/services/separation_cancellation_lock.dart';
 import 'package:data7_expedicao/domain/models/separate_consultation_model.dart';
 import 'package:data7_expedicao/domain/services/active_separations.dart';
 import 'package:data7_expedicao/domain/services/cart_edit_guard.dart';
@@ -491,6 +492,27 @@ void main() {
       viewModel.dispose();
       socket.dispose();
       eventRepository.dispose();
+    });
+
+    test('bloqueio ERP suspende bipagem até a releitura confirmar liberação', () async {
+      await viewModel.initializeCart(buildCart(), userModel: buildUserModel());
+      const row = {
+        'CodEmpresa': 1,
+        'CodSepararEstoque': 123,
+        'Situacao': 'SEPARANDO',
+        'Bloqueado': false,
+        'SegundosRestantes': 0,
+      };
+      final response = Completer<CancellationStatus>();
+      active.enableLock((_, _) => response.future, (_, _) {}, (_, _) {});
+      final lock = active.lock!..connection(true);
+      lock.receive(CancellationStatus.parse({...row, 'Bloqueado': true, 'SegundosRestantes': 10}));
+      expect(viewModel.isCartInSeparationStatus, isFalse);
+      final pending = lock.refresh(1, 123);
+      expect(viewModel.isCartInSeparationStatus, isFalse);
+      response.complete(CancellationStatus.parse(row));
+      expect(await pending, isTrue);
+      expect(viewModel.isCartInSeparationStatus, isTrue);
     });
 
     test('cancelamento ERP bloqueia o picking imediatamente e sobrevive à recarga antiga', () async {

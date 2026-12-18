@@ -1,3 +1,4 @@
+import 'package:data7_expedicao/domain/services/separation_cancellation_lock.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:flutter_test/flutter_test.dart';
 
@@ -57,6 +58,48 @@ void main() {
     await tester.pump();
     expect(find.text('Sessão alterada'), findsOneWidget);
     expect(find.text('Bipar', skipOffstage: false), findsNothing);
+  });
+
+  testWidgets('consulta antes de montar o scanner e mantém bloqueio após expiração sem resposta válida', (
+    tester,
+  ) async {
+    var reads = 0;
+    final active = ActiveSeparations()
+      ..enableLock(
+        (_, _) async {
+          reads++;
+          if (reads == 2) throw StateError('offline');
+          return CancellationStatus.parse({
+            ...keys,
+            'Situacao': 'SEPARANDO',
+            'Bloqueado': reads == 1,
+            'SegundosRestantes': reads == 1 ? 10 : 0,
+          });
+        },
+        (_, _) {},
+        (_, _) {},
+      );
+    active.lock!.connection(true);
+    await tester.pumpWidget(
+      MaterialApp(
+        home: SeparationAccess(
+          active: active,
+          company: 1,
+          document: 32,
+          child: const Scaffold(body: Text('Bipar')),
+        ),
+      ),
+    );
+    await tester.pump();
+    expect(find.text('Bipar', skipOffstage: false), findsNothing);
+    expect(find.textContaining('Cancelamento em andamento'), findsOneWidget);
+    await tester.pump(const Duration(seconds: 10));
+    await tester.pump();
+    expect(find.textContaining('Falha na consulta'), findsOneWidget);
+    expect(find.text('Bipar'), findsNothing);
+    await tester.tap(find.text('Consultar novamente'));
+    await tester.pump();
+    expect(find.text('Bipar'), findsOneWidget);
   });
 
   for (final event in [

@@ -1,3 +1,4 @@
+import 'package:data7_expedicao/domain/services/active_separations.dart';
 import 'package:data7_expedicao/data/repositories/start_separation_repository.dart';
 import 'package:data7_expedicao/domain/services/cart_edit_guard.dart';
 import 'package:data7_expedicao/data/datasources/pending_cart_store.dart';
@@ -185,6 +186,7 @@ void registerSeparationModule(GetIt locator) {
   );
   locator.registerLazySingleton<SaveSeparationCartUseCase>(
     () => SaveSeparationCartUseCase(
+      beginEdit: locator<ActiveSeparations>().beginEdit,
       version: locator<CartEditGuard>().version,
       generation: () => locator<DocumentFinalizationEvents>().generation,
       shortageGuard: locator<StockShortagePendingGuard>(),
@@ -202,6 +204,7 @@ void registerSeparationModule(GetIt locator) {
   locator.registerLazySingleton<ISeparationFinalizationRepository>(SeparationFinalizationRepository.new);
   locator.registerLazySingleton<SaveSeparationUseCase>(
     () => SaveSeparationUseCase(
+      beginEdit: locator<ActiveSeparations>().beginEdit,
       checkPending: locator<PendingCartStore>().ensureResolved,
       finalizations: locator<ISeparationFinalizationRepository>(),
       separateProgressRepository: locator<BasicConsultationRepository<SeparateProgressConsultationModel>>(),
@@ -212,6 +215,7 @@ void registerSeparationModule(GetIt locator) {
 
   locator.registerLazySingleton<StartSeparationUseCase>(
     () => StartSeparationUseCase(
+      beginEdit: locator<ActiveSeparations>().beginEdit,
       command: const StartSeparationRepository(),
       separateRepository: locator<BasicRepository<SeparateModel>>(),
       cartRouteRepository: locator<BasicRepository<ExpeditionCartRouteModel>>(),

@@ -157,8 +157,9 @@ class AddCartViewModel extends ChangeNotifier {
     _safeNotifyListeners();
 
     try {
+      final allowed = _active?.beginEdit(codEmpresa, codSepararEstoque);
       final routeCode = await _startSeparation();
-      if (routeCode == null) return false;
+      if (routeCode == null || allowed?.call() == false) return false;
       if (_disposed || documentBlocked || scanned == null || !identical(scanned, _scannedCart)) return false;
       final params = AddCartParams(
         codEmpresa: codEmpresa,
