@@ -656,6 +656,47 @@ void main() {
       await logout;
     });
 
+    test('reabertura após queda verifica documento mesmo com reserva ativa e libera no próximo aviso', () async {
+      final connection = _Socket();
+      final events = _Events();
+      var locked = false;
+      CancellationStatus read() => CancellationStatus.parse({
+        'CodEmpresa': 1,
+        'CodSepararEstoque': 12,
+        'Situacao': 'SEPARANDO',
+        'Bloqueado': locked,
+        'SegundosRestantes': locked ? 10 : 0,
+      });
+      final monitor = DocumentFinalizationEvents(
+        events,
+        connection,
+        checks,
+        routes,
+        documents,
+        receipts,
+        readCancellation: (_, _) async => read(),
+      );
+      monitor.start((_, _, _) {});
+      addTearDown(monitor.stop);
+      final active = monitor.active;
+      active.edit(events, 1, 12);
+      connection.connectState(false);
+      active.remove(events);
+      connection.connectState(true);
+      await Future<void>.delayed(Duration.zero);
+      active.edit(events, 1, 12);
+      locked = true;
+      final before = documents.reads;
+      await active.revalidate!(1, 12);
+      expect(documents.reads, before + 1);
+      expect(active.needsDocument(1, 12), isFalse);
+      expect(active.blocked(1, 12), isTrue);
+      locked = false;
+      active.lock!.receive(read());
+      await Future<void>.delayed(Duration.zero);
+      expect(active.blocked(1, 12), isFalse);
+    });
+
     test('erro de documento na reconexão persiste até nova consulta bem-sucedida', () async {
       final active = service.finalizations!.active;
       active.edit(service, 1, 12);

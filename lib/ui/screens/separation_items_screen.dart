@@ -611,6 +611,9 @@ class _SeparationItemsScreenState extends State<SeparationItemsScreen>
             );
             if (!context.mounted) return;
             await _handleAddedCartAutoOpen(context, viewModel, pushResult);
+          } else if (context.mounted && DialogRoutes.current(context)) {
+            // Uma abertura interrompida pode ter sido efetivada sem navegação automática.
+            await viewModel.refresh();
           }
       }
     } finally {

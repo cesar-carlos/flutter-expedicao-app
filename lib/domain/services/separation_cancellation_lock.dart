@@ -51,6 +51,7 @@ class SeparationCancellationLock {
 
   final _phases = <SeparationKey, CancellationPhase>{};
   final _timers = <SeparationKey, Timer>{};
+  final _released = <SeparationKey>{};
   final _requests = <SeparationKey, int>{};
   final _releaseReads = <SeparationKey, int>{};
   final _repeatRelease = <SeparationKey>{};
@@ -69,6 +70,7 @@ class SeparationCancellationLock {
       timer.cancel();
     }
     _timers.clear();
+    _released.clear();
     _requests.clear();
     _releaseReads.clear();
     _repeatRelease.clear();
@@ -83,6 +85,7 @@ class SeparationCancellationLock {
     if (_phases[key] == CancellationPhase.cancelled) return;
     _requests.remove(key);
     _timers.remove(key)?.cancel();
+    _released.remove(key);
     _phases[key] = CancellationPhase.cancelled;
     _invalidated[key] = ++_serial;
     changed();
@@ -95,6 +98,12 @@ class SeparationCancellationLock {
       // Uma repetição não deve reiniciar os dez segundos. Se houve outra
       // reserva, a consulta no primeiro prazo confirma e reagenda a espera.
       if (row.locked && _timers.containsKey(key)) return;
+      // Sem identificador da reserva, um aviso após liberação pode ser antigo.
+      // Suspenda a edição já e confirme o prazo atual diretamente no servidor.
+      if (row.locked && _released.contains(key)) {
+        unawaited(refresh(row.company, row.document));
+        return;
+      }
       if (!row.locked && _requests[key] != null && _releaseReads[key] == _requests[key]) {
         _repeatRelease.add(key);
         return;
@@ -117,6 +126,7 @@ class SeparationCancellationLock {
       return;
     }
     if (row.locked) {
+      _released.remove(key);
       _invalidated[key] = ++_serial;
       _phases[key] = CancellationPhase.locked;
       _timers.remove(key)?.cancel();
@@ -125,8 +135,9 @@ class SeparationCancellationLock {
         unawaited(refresh(key.$1, key.$2));
       });
       changed();
-    } else if (_phases.remove(key) != null) {
-      changed();
+    } else {
+      _released.add(key);
+      if (_phases.remove(key) != null) changed();
     }
   }
 

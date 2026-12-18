@@ -39,6 +39,7 @@ class AddCartViewModel extends ChangeNotifier {
   bool _disposed = false;
   int _successCounter = 0;
   AddCartSuccess? _lastAddSuccess;
+  bool _reviewRequired = false;
 
   AddCartViewModel({
     required this.codEmpresa,
@@ -62,9 +63,15 @@ class AddCartViewModel extends ChangeNotifier {
   int? _identity;
   bool get documentBlocked => _identity != _active?.identity || _active?.blocked(codEmpresa, codSepararEstoque) == true;
   void _onDocument() {
-    if (documentBlocked) _stopAutoAddCountdown();
+    if (documentBlocked && isCountdownActive) {
+      _stopAutoAddCountdown();
+      _scannedCart = null;
+      _errorMessage = 'Inclusão automática interrompida. Leia o carrinho novamente.';
+      _safeNotifyListeners();
+    }
   }
 
+  bool get reviewRequired => _reviewRequired;
   bool get isScanning => _isScanning;
   bool get isAdding => _isAdding;
   bool get hasCartData => _scannedCart != null;
@@ -90,7 +97,7 @@ class AddCartViewModel extends ChangeNotifier {
   Future<void> scanBarcode(String barcode) async {
     if (_disposed || documentBlocked) return;
     if (barcode.isEmpty) return;
-    if (_isScanning || _isAdding || _lastAddSuccess != null) return;
+    if (_isScanning || _isAdding || _reviewRequired || _lastAddSuccess != null) return;
 
     final allowed = beginScan();
     _isScanning = true;
@@ -145,7 +152,7 @@ class AddCartViewModel extends ChangeNotifier {
 
   Future<bool> addCartToSeparation() async {
     if (_disposed) return false;
-    if (_isScanning || _isAdding || _lastAddSuccess != null) return false;
+    if (_isScanning || _isAdding || _reviewRequired || _lastAddSuccess != null) return false;
 
     if (_scannedCart == null) {
       _setError('Nenhum carrinho foi escaneado.');
@@ -180,7 +187,19 @@ class AddCartViewModel extends ChangeNotifier {
 
       _scannedCart = null;
       final result = await _addCartUseCase.call(params);
-      if (documentBlocked) return false;
+      if (_disposed || _identity != _active?.identity || _active?.cancelled(codEmpresa, codSepararEstoque) == true) {
+        return false;
+      }
+      if (documentBlocked || allowed?.call() == false) {
+        // A resposta pode confirmar uma abertura já efetivada. Não navegue
+        // com o estágio antigo nem inicie outra abertura nesta tela.
+        _reviewRequired = true;
+        _lastAddSuccess = result.getOrNull();
+        _errorMessage = _lastAddSuccess != null
+            ? 'Carrinho ${scanned.codCarrinho} aberto no percurso $routeCode. Volte à separação e atualize a lista. Não repita a inclusão.'
+            : 'Abertura do carrinho ${scanned.codCarrinho} sem confirmação. Volte à separação e confira o percurso $routeCode antes de tentar novamente.';
+        return false;
+      }
       return await result.fold(
         (success) {
           _lastAddSuccess = success;
@@ -243,6 +262,7 @@ class AddCartViewModel extends ChangeNotifier {
   }
 
   void clearScannedData() {
+    if (_reviewRequired) return;
     _stopAutoAddCountdown();
     _scannedCart = null;
     _lastAddSuccess = null;

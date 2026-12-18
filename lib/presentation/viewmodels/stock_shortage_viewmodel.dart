@@ -32,6 +32,7 @@ class StockShortageViewModel extends ChangeNotifier {
     final login = await users.loadUserSession();
     final user = login?.userSystemModel;
     if (login == null ||
+        login.codLoginApp <= 0 ||
         login.ativo != Situation.ativo ||
         user == null ||
         user.ativo != Situation.ativo ||
@@ -46,6 +47,28 @@ class StockShortageViewModel extends ChangeNotifier {
       user: user.codUsuario,
       sector: user.codSetorEstoque ?? 0,
     );
+  }
+
+  void _restorePending(StockShortageCommand? command, _Identity identity, StockShortageLine line) {
+    if (command != null) {
+      final row = command.payload;
+      if (command.loginId == null) {
+        _invalidateContext();
+        throw const StockShortageFailure(
+          'Falta antiga sem login registrado. Confira a operação no servidor antes de prosseguir.',
+        );
+      }
+      if (command.loginId != identity.login ||
+          row['CodUsuario'] != identity.user ||
+          row['CodSetorEstoqueUsuario'] != identity.sector ||
+          line.fields.entries.any((entry) => row[entry.key] != entry.value)) {
+        _invalidateContext();
+        throw const StockShortageFailure(
+          'Pendência preservada. Use o login, a empresa e o setor originais para verificar a falta.',
+        );
+      }
+    }
+    pending = command;
   }
 
   void _invalidateContext() {
@@ -77,7 +100,7 @@ class StockShortageViewModel extends ChangeNotifier {
       final previous = await useCase.store.read(identity.scope, line);
       _check(allowed);
       _loaded = identity;
-      pending = previous;
+      _restorePending(previous, identity, line);
       if (pending != null) {
         error = 'Resultado não confirmado. Verifique a operação anterior antes de fazer outro lançamento.';
         return;
@@ -141,13 +164,16 @@ class StockShortageViewModel extends ChangeNotifier {
                   input: input,
                   reason: reason,
                   user: identity.user,
+                  login: identity.login,
                   sector: identity.sector,
                   session: session() ?? '',
                   selection: selection,
                 ));
       final result = await useCase(identity.scope, line, command);
       if (_disposed) return;
-      pending = await useCase.store.read(identity.scope, line);
+      final stored = await useCase.store.read(identity.scope, line);
+      if (_disposed) return;
+      _restorePending(stored, identity, line);
       result.fold((_) => saved = true, (failure) => error = AppFailure.forUser(failure));
       if (pending != null) error = 'Resultado não confirmado. ${error ?? ''} Reenvie a mesma operação para verificar.';
       if (!saved && pending == null) context = null;

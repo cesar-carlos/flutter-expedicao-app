@@ -14,11 +14,14 @@ void main() {
         'Operacao': 'original',
         'Total': '2.5000',
         'SessionId': 'old-session',
-      });
+      }, loginId: 42);
       await StockShortagePendingStore().write('server|1', line, command);
       await Hive.close();
       final reopened = StockShortagePendingStore();
-      expect((await reopened.read('server|1', line))!.payload, command.payload);
+      final stored = (await reopened.read('server|1', line))!;
+      expect(stored.payload, command.payload);
+      expect(stored.loginId, 42);
+      expect(stored.payload.containsKey('loginId'), isFalse);
       expect(await reopened.read('server|2', line), isNull);
       expect(await reopened.read('other-server|1', line), isNull);
       expect(await reopened.hasPending('server|1', 1, 20), isTrue);

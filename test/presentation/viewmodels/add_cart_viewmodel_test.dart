@@ -29,10 +29,14 @@ class _FakeAddCartUseCase extends Fake implements AddCartUseCase {
 
   final Result<AddCartSuccess> result;
   AddCartParams? lastParams;
+  void Function()? onOpen;
+  int calls = 0;
 
   @override
   Future<Result<AddCartSuccess>> call(AddCartParams params) async {
     lastParams = params;
+    calls++;
+    onOpen?.call();
     return result;
   }
 }
@@ -149,7 +153,14 @@ void main() {
       expect(add.lastParams, isNull);
       await vm.scanBarcode('ABC');
       expect(vm.isCountdownActive, isTrue);
-      vm.cancelAutoAdd();
+      final seconds = <int>[];
+      vm.addListener(() => seconds.add(vm.countdownSeconds));
+      active.lock!.receive(CancellationStatus.parse({...row, 'Bloqueado': true, 'SegundosRestantes': 10}));
+      expect(seconds.last, 0);
+      expect(vm.scannedCart, isNull);
+      await tester.pump(const Duration(seconds: 6));
+      expect(vm.isCountdownActive, isFalse);
+      expect(add.calls, 0);
     });
 
     test('should set error when scanBarcode finds no cart', () async {
@@ -169,11 +180,7 @@ void main() {
       expect(vm.hasCartData, isFalse);
     });
 
-    test('should pass started route code to addCart after creating the percurso', () async {
-      final scannedCart = buildCart(codCarrinho: 10, codigoBarras: 'ABC123');
-      final addCartUseCase = _FakeAddCartUseCase(
-        Success(AddCartSuccess(addedCart: scannedCart, message: 'ok', codCarrinhoPercurso: 88)),
-      );
+    _FakeStartSeparationUseCase startedSeparation() {
       final startedRoute = ExpeditionCartRouteModel(
         codEmpresa: 1,
         codCarrinhoPercurso: 88,
@@ -183,7 +190,7 @@ void main() {
         dataInicio: DateTime(2026, 1, 1),
         horaInicio: '10:00:00',
       );
-      final startSeparationUseCase = _FakeStartSeparationUseCase(
+      return _FakeStartSeparationUseCase(
         success: StartSeparationSuccess(
           createdCartRoute: startedRoute,
           updatedSeparation: SeparateModel(
@@ -202,7 +209,62 @@ void main() {
           ),
         ),
       );
+    }
 
+    for (final confirmed in [true, false]) {
+      test('resposta de abertura durante bloqueio orienta sem navegar nem reenviar, confirmada: $confirmed', () async {
+        const row = {
+          'CodEmpresa': 1,
+          'CodSepararEstoque': 2,
+          'Situacao': 'SEPARANDO',
+          'Bloqueado': false,
+          'SegundosRestantes': 0,
+        };
+        final active = ActiveSeparations()
+          ..enableLock((_, _) async => CancellationStatus.parse(row), (_, _) {}, (_, _) {});
+        final lock = active.lock!..connection(true);
+        locator.registerSingleton(active);
+        addTearDown(() => locator.unregister<ActiveSeparations>());
+        final scannedCart = buildCart(codCarrinho: 10, codigoBarras: 'ABC123');
+        final addCartUseCase = _FakeAddCartUseCase(
+          confirmed
+              ? Success(AddCartSuccess(addedCart: scannedCart, message: 'ok', codCarrinhoPercurso: 88))
+              : Failure(Exception("timeout")),
+        );
+        final startSeparationUseCase = startedSeparation();
+        final vm = AddCartViewModel(
+          codEmpresa: 1,
+          codSepararEstoque: 2,
+          addCartUseCase: addCartUseCase,
+          cartConsultationRepository: _SingleCartConsultation(scannedCart),
+          startSeparationUseCase: startSeparationUseCase,
+          audioService: _SilentAudioService(),
+        );
+
+        addTearDown(vm.dispose);
+        addCartUseCase.onOpen = () =>
+            lock.receive(CancellationStatus.parse({...row, 'Bloqueado': true, 'SegundosRestantes': 10}));
+        await vm.scanBarcode('ABC123');
+        expect(await vm.addCartToSeparation(), isFalse);
+        expect(vm.successCounter, 0);
+        expect(vm.lastAddSuccess != null, confirmed);
+        expect(vm.reviewRequired, isTrue);
+        await lock.refresh(1, 2);
+        expect(vm.errorMessage, contains(confirmed ? 'aberto no percurso 88' : 'sem confirmação'));
+        expect(vm.isCountdownActive, isFalse);
+        await vm.scanBarcode('ABC123');
+        expect(vm.hasCartData, isFalse);
+        expect(await vm.addCartToSeparation(), isFalse);
+        expect(addCartUseCase.calls, 1);
+      });
+    }
+
+    test('should pass started route code to addCart after creating the percurso', () async {
+      final scannedCart = buildCart(codCarrinho: 10, codigoBarras: 'ABC123');
+      final addCartUseCase = _FakeAddCartUseCase(
+        Success(AddCartSuccess(addedCart: scannedCart, message: 'ok', codCarrinhoPercurso: 88)),
+      );
+      final startSeparationUseCase = startedSeparation();
       final vm = AddCartViewModel(
         codEmpresa: 1,
         codSepararEstoque: 2,

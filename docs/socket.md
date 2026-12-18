@@ -140,6 +140,24 @@ de sessão permanecem na tela. A revisão de um cancelamento definitivo só é
 considerada concluída quando não há mais pendência no mesmo escopo. Se houver
 pendência, um novo aviso permite outra revisão sem repetir a gravação.
 
+Se um aviso de bloqueio chegar após uma liberação confirmada, o coletor
+suspende a edição e consulta imediatamente a reserva. Só agenda outra espera
+se o servidor confirmar o bloqueio, usando o prazo restante informado. Ao
+reabrir uma tela fechada durante a queda de conexão, consulta o documento
+pendente de validação e a reserva em paralelo. A edição exige as duas confirmações.
+
+Se houver contagem para incluir o carrinho, o bloqueio interrompe a contagem
+e limpa a leitura. Se a abertura já foi enviada, o coletor confere o recibo,
+o cadastro, o percurso e o estágio. Mostra a abertura confirmada ou orienta
+a conferir o percurso quando o resultado for incerto. O operador deve voltar
+à separação para atualizar a lista. A tela interrompida não abre outro carrinho.
+
+O coletor guarda o código de login na pendência local de falta, fora do
+comando Socket.IO. A verificação manual exige o login, o operador, a empresa,
+o setor e a linha originais no mesmo servidor. Registros antigos sem login
+permanecem armazenados e exigem conferência no servidor. O coletor não atribui
+essas pendências ao usuário que estiver conectado.
+
 Após o commit, o ERP chama o POST de notificação. O coletor também escuta
 `separar.update.listen`. O JSON textual contém `Data` com linhas de
 `separar.consulta`, sem `Session` nem `Mutation`. O leitor CRUD ignora

@@ -46,7 +46,13 @@ class _SeparationAccessState extends State<SeparationAccess> {
       }
       // A partir daqui a fase da consulta mais recente controla a abertura.
       _entering = false;
-      unawaited(lock.refresh(company, document));
+      // A tela anterior pode ter sido fechada durante a queda, antes de
+      // o monitor obter a lista de documentos abertos na reconexão.
+      if (widget.active.needsDocument(company, document) && widget.active.revalidate != null) {
+        unawaited(_retry());
+      } else {
+        unawaited(lock.refresh(company, document));
+      }
     });
   }
 

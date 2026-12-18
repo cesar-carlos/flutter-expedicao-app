@@ -309,10 +309,11 @@ class DocumentFinalizationEvents {
     active.revalidate = (company, id) async {
       if (!_connected) throw StateError('Servidor desconectado.');
       final initial = _generation;
-      if (active.lock != null && !await active.lock!.refresh(company, id)) return;
-      if (initial == _generation && (active.lock == null || active.needsDocument(company, id))) {
-        await _checkDocument(company, id, initial);
-      }
+      final lock = active.lock;
+      await Future.wait<void>([
+        if (lock != null) lock.refresh(company, id).then<void>((_) {}),
+        if (lock == null || active.needsDocument(company, id)) _checkDocument(company, id, initial),
+      ]);
     };
     _monitorCancellation();
     unawaited(_recover(_generation));

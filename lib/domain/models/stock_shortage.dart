@@ -50,7 +50,9 @@ class StockShortageCommand {
   final String event;
   final Map<String, dynamic> payload;
 
-  StockShortageCommand(this.event, Map<String, dynamic> payload) : payload = Map.unmodifiable(payload);
+  // Metadado local. Não faz parte do contrato Socket.IO.
+  final int? loginId;
+  StockShortageCommand(this.event, Map<String, dynamic> payload, {this.loginId}) : payload = Map.unmodifiable(payload);
 }
 
 /// A tentativa atual foi interrompida antes de chamar o transporte.

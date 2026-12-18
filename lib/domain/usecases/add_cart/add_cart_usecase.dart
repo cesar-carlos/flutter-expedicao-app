@@ -188,12 +188,14 @@ class AddCartUseCase extends UseCase<AddCartSuccess, AddCartParams> {
     AppUser user,
     bool Function()? allowed,
   ) async {
+    final sessionGeneration = SessionGeneration.current;
     final operatorId = user.userSystemModel!.codUsuario;
     final sector = user.userSystemModel?.codSetorEstoque;
     Future<bool> sameOperator() async {
       final session = await _userSessionService.loadUserSession();
       final current = session?.userSystemModel;
-      return allowed?.call() != false &&
+      return sessionGeneration == SessionGeneration.current &&
+          !SessionGeneration.changingServer &&
           session?.codLoginApp == user.codLoginApp &&
           session?.ativo == Situation.ativo &&
           current?.ativo == Situation.ativo &&
@@ -215,7 +217,7 @@ class AddCartUseCase extends UseCase<AddCartSuccess, AddCartParams> {
         if (result.isError()) throw result.exceptionOrNull()!;
         if (result.getOrNull() != true) return false;
       }
-      return sameOperator();
+      return await sameOperator() && allowed?.call() != false;
     }
 
     try {

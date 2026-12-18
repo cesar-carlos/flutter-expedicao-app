@@ -230,6 +230,30 @@ void main() {
     });
   }
 
+  for (final renewed in [false, true]) {
+    test('bloqueio após liberação consulta imediatamente e respeita reserva renovada: $renewed', () {
+      fakeAsync((time) {
+        final response = Completer<CancellationStatus>();
+        var reads = 0;
+        final active = monitor((_, _) async => ++reads == 2 ? response.future : CancellationStatus.parse(open));
+        final lock = active.lock!;
+        lock.receive(CancellationStatus.parse(open));
+        time.flushMicrotasks();
+        final attempt = active.beginEdit(1, 32);
+        lock.receive(CancellationStatus.parse(held));
+        expect(active.blocked(1, 32), isTrue);
+        expect(reads, 2);
+        response.complete(CancellationStatus.parse(renewed ? {...held, 'SegundosRestantes': 3} : open));
+        time.flushMicrotasks();
+        expect(active.blocked(1, 32), renewed);
+        expect(attempt(), isFalse);
+        time.elapse(const Duration(seconds: 3));
+        expect(active.blocked(1, 32), isFalse);
+        expect(reads, renewed ? 3 : 2);
+      });
+    });
+  }
+
   test('liberações durante a releitura inconclusiva agrupam uma consulta adicional', () async {
     final old = Completer<CancellationStatus>();
     var reads = 0;

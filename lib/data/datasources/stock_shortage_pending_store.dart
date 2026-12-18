@@ -27,12 +27,23 @@ class StockShortagePendingStore implements IStockShortagePendingStore {
     if (raw is! Map || raw['event'] is! String || raw['payload'] is! Map) {
       throw const StockShortageFailure('Pendência local inválida. Não envie outro lançamento para esta linha.');
     }
-    return StockShortageCommand(raw['event'] as String, Map<String, dynamic>.from(raw['payload'] as Map));
+    final login = raw['loginId'];
+    if (login != null && (login is! int || login <= 0)) {
+      throw const StockShortageFailure('Login inválido na pendência de falta. Confira o lançamento original.');
+    }
+    return StockShortageCommand(
+      raw['event'] as String,
+      Map<String, dynamic>.from(raw['payload'] as Map),
+      loginId: login as int?,
+    );
   }
 
   @override
   Future<void> write(String scope, StockShortageLine line, StockShortageCommand command) async {
-    await (await _box()).put(_key(scope, line), jsonEncode({'event': command.event, 'payload': command.payload}));
+    await (await _box()).put(
+      _key(scope, line),
+      jsonEncode({'event': command.event, 'payload': command.payload, 'loginId': ?command.loginId}),
+    );
   }
 
   @override

@@ -104,6 +104,7 @@ void main() {
       List<ExpeditionCartRouteInternshipModel>? internshipsRoute,
       List<ExpeditionInternshipModel>? internships,
       ExpeditionCartModel? cartState,
+      bool Function() Function(int, int)? beginEdit,
     }) {
       session = _FakeUserSessionService(appUserWith(userModel()));
       userRepo = _FakeUserSystemRepository();
@@ -125,6 +126,7 @@ void main() {
       opening = _Opening(consultationRepo, cartRouteInternshipRepo);
       links = _Links();
       useCase = AddCartUseCase(
+        beginEdit: beginEdit,
         checkLink: CheckSeparationUserSectorLinkUseCase(repository: links),
         opening: opening,
         progress: _Progress(),
@@ -385,6 +387,26 @@ void main() {
       expect(cartRepo.lastUpdated, isNull);
       expect(cartRouteInternshipRepo.inserted, isEmpty);
     });
+    test('bloqueio após o envio mantém a confirmação exata da abertura sem nova gravação', () async {
+      resetDeps(
+        scanned: liberadoCart(),
+        beginEdit: (_, _) =>
+            () => opening.calls == 0,
+      );
+      final result = await useCase(request);
+      expect(result.getOrNull()?.stage?.item, '00007');
+      expect(opening.calls, 1);
+    });
+    test('bloqueio antes da abertura impede a emissão', () async {
+      resetDeps(
+        scanned: liberadoCart(),
+        beginEdit: (_, _) =>
+            () => false,
+      );
+      expect((await useCase(request)).isError(), isTrue);
+      expect(opening.calls, 0);
+    });
+
     test('SE bloqueia carrinho inativo', () async {
       resetDeps(scanned: ExpeditionCartConsultationModel.fromJson({...liberadoCart().toJson(), 'Ativo': 'N'}));
       expect((await useCase(request)).isError(), isTrue);

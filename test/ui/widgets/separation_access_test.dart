@@ -161,6 +161,48 @@ void main() {
     expect(find.text('Picking'), findsOneWidget);
   });
 
+  testWidgets('reabrir após fechar offline exige releitura do documento e da reserva sem toque manual', (tester) async {
+    final free = CancellationStatus.parse({
+      ...keys,
+      'Situacao': 'SEPARANDO',
+      'Bloqueado': false,
+      'SegundosRestantes': 0,
+    });
+    final active = ActiveSeparations()..enableLock((_, _) async => free, (_, _) {}, (_, _) {});
+    final lock = active.lock!..connection(true);
+    final old = Object();
+    active.edit(old, 1, 32);
+    lock.connection(false);
+    active.suspendEditors();
+    active.remove(old);
+    lock.connection(true);
+    final document = Completer<void>();
+    var reads = 0;
+    active.revalidate = (company, id) async {
+      reads++;
+      await lock.refresh(company, id);
+      await document.future;
+      active.verified(company, id);
+    };
+    await tester.pumpWidget(
+      MaterialApp(
+        home: SeparationAccess(
+          active: active,
+          company: 1,
+          document: 32,
+          child: const Scaffold(body: Text('Bipar')),
+        ),
+      ),
+    );
+    await tester.pump();
+    expect(reads, 1);
+    expect(find.text('Bipar'), findsNothing);
+    document.complete();
+    await tester.pump();
+    await tester.pump();
+    expect(find.text('Bipar'), findsOneWidget);
+  });
+
   testWidgets('liberação confirmada abre o scanner mesmo com a consulta inicial ainda pendente', (tester) async {
     final old = Completer<CancellationStatus>();
     final free = CancellationStatus.parse({

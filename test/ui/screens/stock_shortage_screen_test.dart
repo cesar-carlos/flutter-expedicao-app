@@ -59,6 +59,43 @@ void main() {
     await tester.pumpAndSettle();
   }
 
+  for (final scenario in ['login diferente', 'setor diferente', 'legado', 'original']) {
+    test('pendência de falta após reabrir com $scenario', () async {
+      final line = shortageContext().line;
+      final store = vm.useCase.store;
+      final prior = StockShortageCommand(
+        'separacao.falta.registro',
+        {
+          ...line.fields,
+          'CodUsuario': 1,
+          'CodSetorEstoqueUsuario': scenario == 'setor diferente' ? 7 : 0,
+          'SessionId': 'anterior',
+          'Operacao': '20000000-0000-4000-8000-000000000001',
+          'Total': '3.0000',
+        },
+        loginId: scenario == 'legado'
+            ? null
+            : scenario == 'login diferente'
+            ? 9
+            : 1,
+      );
+      const scope = 'http://test:3001|1';
+      await store.write(scope, line, prior);
+      await vm.load(line, correction: false);
+      expect(repo.calls, isEmpty);
+      expect(vm.pending, scenario == 'original' ? same(prior) : isNull);
+      await vm.save(line, input: '3', reason: 'falta', selection: const {});
+      if (scenario == 'original') {
+        expect(repo.calls.single, same(prior));
+        expect(await store.read(scope, line), isNull);
+      } else {
+        expect(vm.saved, isFalse);
+        expect(repo.calls, isEmpty);
+        expect(await store.read(scope, line), same(prior));
+      }
+    });
+  }
+
   for (final scenario in ['bloqueio', 'reconexão', 'outro login', 'descarte']) {
     test('falta interrompida por $scenario durante a identificação não cria pendência nem envia', () async {
       final session = _DelayedSession();

@@ -98,9 +98,17 @@ class _AddCartScreenState extends State<AddCartScreen> {
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.stretch,
             children: [
-              Selector<AddCartViewModel, bool>(
-                selector: (_, viewModel) => viewModel.isScanning,
-                builder: (context, isScanning, _) {
+              Selector<AddCartViewModel, (bool, bool)>(
+                selector: (_, viewModel) => (viewModel.isScanning, viewModel.reviewRequired),
+                builder: (context, state, _) {
+                  final (isScanning, reviewRequired) = state;
+                  if (reviewRequired) {
+                    return FilledButton.icon(
+                      onPressed: () => context.pop(),
+                      icon: const Icon(Icons.arrow_back),
+                      label: const Text('Voltar à separação'),
+                    );
+                  }
                   return BarcodeScanner(
                     beginScan: _viewModel.beginScan,
                     onBarcodeScanned: _viewModel.scanBarcode,
@@ -176,24 +184,28 @@ class _AddCartScreenState extends State<AddCartScreen> {
                     return const SizedBox.shrink();
                   }
 
+                  final confirmed = _viewModel.lastAddSuccess != null;
+                  final colors = Theme.of(context).colorScheme;
+                  final foreground = confirmed ? colors.onPrimaryContainer : colors.onErrorContainer;
                   return Padding(
                     padding: const EdgeInsets.only(top: 16),
                     child: Container(
                       padding: const EdgeInsets.all(16),
                       decoration: BoxDecoration(
-                        color: Theme.of(context).colorScheme.errorContainer,
+                        color: confirmed ? colors.primaryContainer : colors.errorContainer,
                         borderRadius: BorderRadius.circular(12),
                       ),
                       child: Column(
                         children: [
-                          Icon(Icons.error_outline, color: Theme.of(context).colorScheme.error, size: 48),
+                          Icon(
+                            confirmed ? Icons.check_circle_outline : Icons.error_outline,
+                            color: foreground,
+                            size: 48,
+                          ),
                           const SizedBox(height: 8),
                           Text(
                             errorMessage,
-                            style: AppFonts.inter(
-                              color: Theme.of(context).colorScheme.error,
-                              fontWeight: FontWeight.w500,
-                            ),
+                            style: AppFonts.inter(color: foreground, fontWeight: FontWeight.w500),
                             textAlign: TextAlign.center,
                           ),
                         ],

@@ -27,6 +27,7 @@ class StockShortageUseCase {
     required String input,
     required String reason,
     required int user,
+    required int login,
     required int sector,
     required String session,
     required Map<String, dynamic> selection,
@@ -38,7 +39,7 @@ class StockShortageUseCase {
     if (reason.trim().isEmpty || reason.trim().length > 1000) {
       throw const StockShortageFailure('Informe o motivo, com até 1000 caracteres.');
     }
-    if (user <= 0 || sector < 0 || session.trim().isEmpty) {
+    if (login <= 0 || user <= 0 || sector < 0 || session.trim().isEmpty) {
       throw const StockShortageFailure('Operador ou sessão indisponível. Reconecte antes de registrar.');
     }
     final correction = context.correctionFields.isNotEmpty;
@@ -66,10 +67,13 @@ class StockShortageUseCase {
       'Total': total.wireValue,
       'RevisaoEsperada': context.revision,
       'Motivo': reason.trim(),
-    });
+    }, loginId: login);
   }
 
   Future<Result<Map<String, dynamic>>> call(String scope, StockShortageLine line, StockShortageCommand command) async {
+    if ((command.loginId ?? 0) <= 0) {
+      return Failure(const StockShortageFailure('Login original da falta não identificado. Confira a pendência.'));
+    }
     if (!const ['separacao.falta.registro', 'separacao.falta.correcao'].contains(command.event) ||
         line.fields.entries.any((entry) => command.payload[entry.key] != entry.value)) {
       return Failure(const StockShortageFailure('Comando pendente não corresponde à linha.'));
@@ -81,7 +85,8 @@ class StockShortageUseCase {
       return await editCartItems(guardItems, line.company, line.separation, () async {
         final pending = await store.read(scope, line);
         if (pending != null &&
-            (pending.event != command.event ||
+            (pending.loginId != command.loginId ||
+                pending.event != command.event ||
                 pending.payload.length != command.payload.length ||
                 pending.payload.entries.any((entry) => command.payload[entry.key] != entry.value))) {
           return Failure(const StockShortageFailure('Existe uma operação sem confirmação para esta linha.'));
