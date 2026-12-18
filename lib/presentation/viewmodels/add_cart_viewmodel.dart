@@ -87,6 +87,7 @@ class AddCartViewModel extends ChangeNotifier {
     if (barcode.isEmpty) return;
     if (_isScanning || _isAdding || _lastAddSuccess != null) return;
 
+    final allowed = _active?.beginEdit(codEmpresa, codSepararEstoque);
     _isScanning = true;
     _errorMessage = null;
     _scannedCart = null;
@@ -99,6 +100,7 @@ class AddCartViewModel extends ChangeNotifier {
       final query = QueryBuilder().equals('CodEmpresa', codEmpresa).equals('CodigoBarras', barcode);
 
       final carts = await _cartConsultationRepository.selectConsultation(query);
+      if (_disposed || documentBlocked || allowed?.call() == false) return;
 
       if (carts.isNotEmpty &&
           (carts.length != 1 ||
@@ -124,6 +126,7 @@ class AddCartViewModel extends ChangeNotifier {
       }
     } catch (e, stackTrace) {
       AppLogger.error('Erro ao buscar carrinho', tag: 'AddCartViewModel', error: e, stackTrace: stackTrace);
+      if (_disposed || documentBlocked || allowed?.call() == false) return;
       _scannedCart = null;
       _lastAddSuccess = null;
       _stopAutoAddCountdown();

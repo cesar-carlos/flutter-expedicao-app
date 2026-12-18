@@ -1,5 +1,7 @@
 import 'dart:async';
 
+import 'package:data7_expedicao/domain/models/situation/expedition_situation_model.dart';
+
 typedef SeparationKey = (int, int);
 typedef ReadCancellationLock = Future<CancellationStatus> Function(int company, int document);
 
@@ -23,9 +25,10 @@ class CancellationStatus {
         document is! int ||
         document <= 0 ||
         status is! String ||
-        status.trim().isEmpty ||
-        status != status.trim() ||
         status != status.toUpperCase() ||
+        status == ExpeditionSituation.naoLocalizada.code ||
+        (!ExpeditionSituation.isValidSituation(status) &&
+            !const {'EM CONFERENCIA', 'EM ANDAMENTO', 'EM EMBALAGEM', 'EM ENTREGA'}.contains(status)) ||
         locked is! bool ||
         seconds is! int ||
         seconds < 0 ||
@@ -84,6 +87,12 @@ class SeparationCancellationLock {
   void receive(CancellationStatus row) {
     final key = (row.company, row.document);
     if (!_online || _phases[key] == CancellationPhase.cancelled) return;
+    if (row.status != 'CANCELADA') {
+      // Uma repetição não deve reiniciar os dez segundos. Se houve outra
+      // reserva, a consulta no primeiro prazo confirma e reagenda a espera.
+      if (row.locked && _timers.containsKey(key)) return;
+      if (!row.locked && _requests.containsKey(key)) return;
+    }
     _requests.remove(key);
     _timers.remove(key)?.cancel();
     if (row.status == 'CANCELADA' || row.locked) {

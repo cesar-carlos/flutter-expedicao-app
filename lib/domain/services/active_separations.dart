@@ -1,4 +1,5 @@
 import 'package:data7_expedicao/domain/services/separation_cancellation_lock.dart';
+import 'package:data7_expedicao/domain/services/session_generation.dart';
 import 'package:data7_expedicao/domain/models/separate_consultation_model.dart';
 
 typedef EditPermission = bool Function() Function(int company, int document);
@@ -24,6 +25,7 @@ class ActiveSeparations {
   // O cancelamento do documento é terminal, inclusive se chegar uma página antiga.
   final _cancelled = <(int, int), SeparateConsultationModel>{};
   final _checking = <(int, int)>{};
+  final _failedChecks = <SeparationKey>{};
   final _editing = <Object, (int, int)>{};
   final _listeners = <Object, void Function()>{};
 
@@ -51,6 +53,7 @@ class ActiveSeparations {
     if (_cancelled.containsKey(key)) return;
     _cancelled[key] = row;
     _checking.remove(key);
+    _failedChecks.remove(key);
     lock?.cancel(row.codEmpresa, row.codSepararEstoque);
     _notify();
   }
@@ -85,16 +88,24 @@ class ActiveSeparations {
     }
     final company = row['CodEmpresa'];
     final id = row[route ? 'CodOrigem' : 'CodSepararEstoque'];
-    if (company is! int || id is! int) return null;
+    if (company is! int || company <= 0 || id is! int || id <= 0) {
+      throw const FormatException('Empresa ou separação inválida para a gravação.');
+    }
     return (company, id);
   }
 
   bool Function() beginEdit(int company, int document) {
     final connection = _connection;
+    final session = SessionGeneration.current;
     final previous = revision(company, document);
     final allowed = !blocked(company, document);
     return () =>
-        allowed && connection == _connection && previous == revision(company, document) && !blocked(company, document);
+        allowed &&
+        session == SessionGeneration.current &&
+        !SessionGeneration.changingServer &&
+        connection == _connection &&
+        previous == revision(company, document) &&
+        !blocked(company, document);
   }
 
   Future<bool> verifyMutation(String event, Map<String, dynamic> row) async {
@@ -120,13 +131,21 @@ class ActiveSeparations {
 
   void suspendEditors() {
     _connection++;
+    _failedChecks.clear();
     _checking.addAll(editing);
     _notify();
   }
 
   bool needsDocument(int company, int document) => _checking.contains((company, document));
 
+  bool verificationFailed(int company, int document) => _failedChecks.contains((company, document));
+
+  void failVerification(int company, int document) {
+    if (needsDocument(company, document) && _failedChecks.add((company, document))) _notify();
+  }
+
   void verified(int company, int document) {
+    _failedChecks.remove((company, document));
     if (_checking.remove((company, document))) _notify();
   }
 
@@ -143,6 +162,7 @@ class ActiveSeparations {
     revalidate = null;
     _sources.clear();
     _checking.clear();
+    _failedChecks.clear();
     _editing.clear();
     _cancelled.clear();
     _notify();

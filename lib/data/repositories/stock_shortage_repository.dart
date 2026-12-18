@@ -103,10 +103,12 @@ class StockShortageRepository implements IStockShortageRepository {
 
   @override
   Future<Result<Map<String, dynamic>>> execute(StockShortageCommand command) async {
+    var emitting = false;
     try {
       final data = _single(
         await SocketRequestHelper.mutation<Map<String, dynamic>>(
           baseEvent: command.event,
+          beforeEmit: () => emitting = true,
           entityJson: command.payload,
           fromJson: (data) => data,
           socket: socket,
@@ -125,6 +127,7 @@ class StockShortageRepository implements IStockShortageRepository {
       }
       return Success(data);
     } catch (error, stack) {
+      if (!emitting) return Failure(StockShortageNotSent((error: error, stack: stack)));
       final failure = AppFailure.fromCaught(error);
       return Failure(
         StockShortageFailure(failure.message, code: failure.code ?? 'UNCONFIRMED', cause: (error: error, stack: stack)),

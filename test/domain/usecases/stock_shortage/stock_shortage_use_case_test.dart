@@ -162,6 +162,17 @@ void main() {
     expect(result.isError(), isTrue);
     expect(repo.calls, isEmpty);
   });
+  test('bloqueio antes de emitir remove apenas a pendência criada nesta tentativa', () async {
+    final command = prepare();
+    final line = shortageContext().line;
+    repo.result = Failure(const StockShortageNotSent('bloqueio ERP'));
+    expect((await useCase('server|1', line, command)).isError(), isTrue);
+    expect(await store.hasPending('server|1', 1, 20), isFalse);
+    await store.write('server|1', line, command);
+    await useCase('server|1', line, command);
+    expect(await store.read('server|1', line), same(command));
+  });
+
   test('should release rejected revision and preserve other scope pending', () async {
     final line = shortageContext().line;
     await store.write('other|1', line, prepare());

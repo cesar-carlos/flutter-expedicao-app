@@ -95,6 +95,7 @@ class StockShortageUseCase {
         final result = await repository.execute(command);
         final failure = result.exceptionOrNull();
         if (result.isSuccess() ||
+            (pending == null && failure is StockShortageNotSent) ||
             (failure is AppFailure && const ['50090', '50091', '50092', 'NOT_FOUND'].contains(failure.code))) {
           await store.remove(scope, line);
         }

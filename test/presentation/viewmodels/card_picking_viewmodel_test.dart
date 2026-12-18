@@ -494,6 +494,29 @@ void main() {
       eventRepository.dispose();
     });
 
+    test('salvamento aguardando sincronização não continua após bloqueio e liberação', () async {
+      viewModel.dispose();
+      final save = _FailedSave('SAVE_UNCONFIRMED');
+      viewModel = createViewModel(save);
+      await viewModel.initializeCart(buildCart(), userModel: buildUserModel());
+      const row = {
+        'CodEmpresa': 1,
+        'CodSepararEstoque': 123,
+        'Situacao': 'SEPARANDO',
+        'Bloqueado': false,
+        'SegundosRestantes': 0,
+      };
+      active.enableLock((_, _) async => CancellationStatus.parse(row), (_, _) {}, (_, _) {});
+      final lock = active.lock!..connection(true);
+      final saving = viewModel.saveCart(confirm: (_, _) async => true);
+      lock.receive(CancellationStatus.parse({...row, 'Bloqueado': true, 'SegundosRestantes': 10}));
+      await lock.refresh(1, 123);
+      expect((await saving).isError(), isTrue);
+      expect(save.calls, 0);
+      expect(viewModel.isSavingCart, isFalse);
+      expect(viewModel.isCartInSeparationStatus, isTrue);
+    });
+
     test('bloqueio ERP suspende bipagem até a releitura confirmar liberação', () async {
       await viewModel.initializeCart(buildCart(), userModel: buildUserModel());
       const row = {

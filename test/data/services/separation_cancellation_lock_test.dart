@@ -1,4 +1,6 @@
 import 'dart:async';
+import 'package:data7_expedicao/data/repositories/start_separation_repository.dart';
+import 'package:data7_expedicao/domain/services/session_generation.dart';
 import 'dart:convert';
 import 'package:fake_async/fake_async.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -17,6 +19,7 @@ class _Socket {
   List<dynamic> rows = [open];
   int reads = 0;
   int writes = 0;
+  void Function()? onRead;
   void on(String event, Function callback) => handlers[event] = callback;
   void off(String event) => handlers.remove(event);
   void emit(String event, String text) {
@@ -24,6 +27,7 @@ class _Socket {
     final response = request['ResponseIn'];
     if (event == 'local separacao.cancelamento.consulta') {
       reads++;
+      onRead?.call();
       expect(request['Session'], id);
       expect(request['Where'], [
         {'key': 'CodEmpresa', 'value': 1},
@@ -66,6 +70,12 @@ void main() {
       [],
       [open, open],
       [
+        {...open, 'Situacao': 'NÃO LOCALIZADO'},
+      ],
+      [
+        {...open, 'Situacao': 'DESCONHECIDA'},
+      ],
+      [
         {...open, 'CodEmpresa': 2},
       ],
       [
@@ -91,6 +101,77 @@ void main() {
       await expectLater(queryCancellation(1, 32, socket: socket), throwsA(anything));
     }
     expect(socket.writes, 0);
+  });
+
+  test('início não contorna a consulta com identificadores inválidos', () {
+    final active = monitor((_, _) async => CancellationStatus.parse(open));
+    for (final row in [
+      {'CodEmpresa': 1},
+      {...keys, 'CodEmpresa': 0},
+      {...keys, 'CodSepararEstoque': '32'},
+    ]) {
+      expect(() => active.prepareMutation('separacao.iniciar', row), throwsFormatException);
+    }
+  });
+
+  test('resposta terminal da conexão anterior não cancela o documento da nova sessão', () async {
+    final delayed = Completer<CancellationStatus>();
+    var reads = 0;
+    final active = monitor((_, _) async => ++reads == 1 ? delayed.future : CancellationStatus.parse(open));
+    final lock = active.lock!;
+    final old = lock.refresh(1, 32);
+    lock.connection(false);
+    lock.connection(true);
+    expect(await lock.refresh(1, 32), isTrue);
+    delayed.complete(CancellationStatus.parse({...open, 'Situacao': 'CANCELADA'}));
+    expect(await old, isFalse);
+    expect(active.blocked(1, 32), isFalse);
+  });
+
+  test('início transacional consulta a reserva e não emite se bloqueado', () async {
+    final socket = _Socket()..rows = [held];
+    final active = monitor((c, d) => queryCancellation(c, d, socket: socket));
+    final previous = SocketRequestHelper.prepareMutation;
+    final previousCheck = SocketRequestHelper.verifyMutation;
+    SocketRequestHelper.prepareMutation = active.prepareMutation;
+    SocketRequestHelper.verifyMutation = active.verifyMutation;
+    addTearDown(() {
+      active.clear();
+      SocketRequestHelper.prepareMutation = previous;
+      SocketRequestHelper.verifyMutation = previousCheck;
+    });
+    await expectLater(
+      StartSeparationRepository(
+        socket: socket,
+      ).start(company: 1, document: 32, user: 7, sector: 3, validateAccess: () async => true),
+      throwsA(anything),
+    );
+    expect(socket.reads, 1);
+    expect(socket.writes, 0);
+    expect(active.blocked(1, 32), isTrue);
+  });
+
+  test('reserva duplicada não prorroga prazo e situação inválida não libera na expiração', () {
+    fakeAsync((time) {
+      var reads = 0;
+      final active = monitor((_, _) async {
+        reads++;
+        return CancellationStatus.parse({...open, 'Situacao': reads == 1 ? 'DESCONHECIDA' : 'SEPARANDO'});
+      });
+      final lock = active.lock!;
+      lock.receive(CancellationStatus.parse(held));
+      time.elapse(const Duration(seconds: 9));
+      lock.receive(CancellationStatus.parse(held));
+      time.elapse(const Duration(seconds: 1));
+      expect(reads, 1);
+      expect(lock.phase(1, 32), CancellationPhase.failed);
+      expect(active.blocked(1, 32), isTrue);
+      lock.receive(CancellationStatus.parse(open));
+      lock.receive(CancellationStatus.parse(open));
+      time.flushMicrotasks();
+      expect(reads, 2);
+      expect(active.blocked(1, 32), isFalse);
+    });
   });
 
   test('expiração de 10 s não libera sem servidor e renovação agenda nova leitura', () {
@@ -185,6 +266,11 @@ void main() {
       socket.rows = [open];
       expect(await active.lock!.refresh(1, 32), isTrue);
       expect(socket.writes, 0);
+      socket.onRead = SessionGeneration.advance;
+      await expectLater(write(), throwsA(anything));
+      expect(socket.writes, 0);
+      expect(marked, 0);
+      socket.onRead = null;
       await write();
       expect(socket.writes, 1);
       expect(marked, 1);

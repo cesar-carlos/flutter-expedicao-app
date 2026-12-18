@@ -53,6 +53,16 @@ class StockShortageCommand {
   StockShortageCommand(this.event, Map<String, dynamic> payload) : payload = Map.unmodifiable(payload);
 }
 
+/// A tentativa atual foi interrompida antes de chamar o transporte.
+class StockShortageNotSent extends StockShortageFailure {
+  const StockShortageNotSent(Object cause)
+    : super(
+        'Falta não enviada. Confira a separação antes de tentar novamente.',
+        code: 'SHORTAGE_NOT_SENT',
+        cause: cause,
+      );
+}
+
 class StockShortageFailure extends AppFailure {
   const StockShortageFailure(String message, {String code = 'INVALID_PAYLOAD', Object? cause})
     : super(message: message, code: code, exception: cause);

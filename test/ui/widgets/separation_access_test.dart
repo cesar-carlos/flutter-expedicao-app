@@ -46,6 +46,10 @@ void main() {
     active.suspendEditors();
     await tester.pump();
     expect(find.text('Bipar'), findsNothing);
+    active.failVerification(1, 32);
+    await tester.pump();
+    expect(find.textContaining('Falha na consulta'), findsOneWidget);
+    expect(find.text('Bipar'), findsNothing);
     active.revalidate = (company, document) async => active.verified(company, document);
     await tester.tap(find.text('Consultar novamente'));
     await tester.pump();

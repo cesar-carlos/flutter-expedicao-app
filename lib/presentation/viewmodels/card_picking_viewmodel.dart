@@ -326,6 +326,7 @@ class CardPickingViewModel extends ChangeNotifier {
       return Failure(AuthFailure.unauthenticated());
     }
 
+    final allowed = active?.beginEdit(_cart!.codEmpresa, _cart!.codOrigem);
     _isSavingCart = true;
     _safeNotifyListeners();
     try {
@@ -340,7 +341,7 @@ class CardPickingViewModel extends ChangeNotifier {
         return Failure(BusinessFailure(message: 'Operação cancelada.'));
       }
 
-      if (_blocked) {
+      if (allowed?.call() == false || _blocked) {
         return Failure(BusinessFailure(message: 'Confira a última leitura e reabra o carrinho antes de salvar.'));
       }
       if (hasPendingOperations) {
@@ -357,6 +358,9 @@ class CardPickingViewModel extends ChangeNotifier {
         return Failure(BusinessFailure(message: 'Resolva a operação de falta pendente antes de salvar o carrinho.'));
       }
       if (!await verifyOperator() || _blocked) return Failure(AuthFailure.unauthenticated());
+      if (allowed?.call() == false) {
+        return Failure(BusinessFailure(message: 'A separação mudou. Confira o carrinho antes de salvar.'));
+      }
       final validationResult = _cartValidationService.validateCartAccess(
         currentUserCode: _userModel!.codUsuario,
         cart: _cart!,
@@ -388,7 +392,11 @@ class CardPickingViewModel extends ChangeNotifier {
         saveParams,
         confirm: (physical, shortages) async {
           if (_disposed || !await confirm(physical, shortages)) return false;
-          return await verifyOperator() && !_blocked && !hasPendingOperations && !_isShortageScreenOpen;
+          return await verifyOperator() &&
+              allowed?.call() != false &&
+              !_blocked &&
+              !hasPendingOperations &&
+              !_isShortageScreenOpen;
         },
       );
       final failure = result.exceptionOrNull();

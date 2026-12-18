@@ -1,4 +1,5 @@
 import 'dart:convert';
+import 'package:data7_expedicao/core/network/socket_request_helper.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:data7_expedicao/core/results/index.dart';
 import 'package:data7_expedicao/data/repositories/stock_shortage_repository.dart';
@@ -40,6 +41,26 @@ Map<String, dynamic> contextRow() => {
 };
 
 void main() {
+  test('distingue bloqueio antes do envio de resposta inválida após emissão', () async {
+    final socket = ShortageSocket({});
+    final repo = StockShortageRepository(socket: socket);
+    final command = StockShortageCommand('separacao.falta.registro', {'CodEmpresa': 1, 'CodSepararEstoque': 20});
+    final previous = SocketRequestHelper.prepareMutation;
+    final verify = SocketRequestHelper.verifyMutation;
+    addTearDown(() {
+      SocketRequestHelper.prepareMutation = previous;
+      SocketRequestHelper.verifyMutation = verify;
+    });
+    SocketRequestHelper.prepareMutation = (_, _) => () {};
+    SocketRequestHelper.verifyMutation = (_, _) async => false;
+    expect((await repo.execute(command)).exceptionOrNull(), isA<StockShortageNotSent>());
+    expect(socket.sent, isNull);
+    SocketRequestHelper.verifyMutation = (_, _) async => true;
+    final result = await repo.execute(command);
+    expect(result.isError(), isTrue);
+    expect(result.exceptionOrNull(), isNot(isA<StockShortageNotSent>()));
+    expect(socket.sent, isNotNull);
+  });
   for (final reason in [null, 'Observação salva\nOutra linha', 42]) {
     test('valida e preserva motivo retornado: $reason', () async {
       final repo = StockShortageRepository(

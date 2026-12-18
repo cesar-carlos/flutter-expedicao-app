@@ -108,6 +108,24 @@ bloqueada e o operador pode usar **Consultar novamente**. Nenhuma gravação é
 reenviada. Consultas, histórico e resolução de pendências por UUID permanecem
 disponíveis. A situação `CANCELADA` prevalece sobre liberações atrasadas.
 
+O início transacional por `separacao.iniciar` passa pela mesma consulta
+preventiva que a bipagem e o salvamento. Se uma leitura de código de barras
+atravessar um bloqueio, o operador deve bipar novamente. A resposta anterior
+não inicia a contagem para incluir o carrinho. A troca de operador, empresa ou
+login invalida ações em andamento antes da persistência da nova sessão.
+
+Avisos repetidos de bloqueio não reiniciam o prazo. Se uma nova reserva estiver
+ativa, a consulta no primeiro vencimento agenda a próxima leitura. Uma situação
+desconhecida ou `NÃO LOCALIZADO` impede a liberação. Na reconexão, uma falha
+na consulta do documento mantém o scanner suspenso e mostra a opção de nova
+consulta. Um cancelamento definitivo recebido na mesma conexão prevalece ainda
+que a consulta tenha começado antes do aviso mais recente. Respostas de outra
+conexão são descartadas.
+
+Se a consulta impedir o envio de uma falta de estoque, o coletor retira apenas
+a pendência criada nessa tentativa. Preserva uma pendência anterior do mesmo
+UUID e as tentativas cujo envio já começou e ficou sem resposta confirmada.
+
 Após o commit, o ERP chama o POST de notificação. O coletor também escuta
 `separar.update.listen`. O JSON textual contém `Data` com linhas de
 `separar.consulta`, sem `Session` nem `Mutation`. O leitor CRUD ignora

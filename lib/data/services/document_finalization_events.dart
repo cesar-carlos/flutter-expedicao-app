@@ -199,10 +199,15 @@ class DocumentFinalizationEvents {
     _monitoring = true;
   }
 
+  final _reviews = <(int, int, int)>{};
+
   Future<void> _reviewCancelled(int company, int id) async {
+    final key = (_generation, company, id);
+    if (!_reviews.add(key)) return;
     try {
       await recoverCancelled?.call(company, id);
     } catch (error, stack) {
+      _reviews.remove(key);
       AppLogger.warning(
         'Pendência preservada após cancelamento pelo ERP',
         tag: 'DocumentFinalizationEvents',
@@ -273,6 +278,7 @@ class DocumentFinalizationEvents {
     if (!changed && _connected == connected) return;
     _pending.clear();
     _connected = connected;
+    _reviews.clear();
     active.lock?.connection(connected);
     _published.clear();
     _generation++;
@@ -307,6 +313,7 @@ class DocumentFinalizationEvents {
       try {
         await _checkDocument(company, id, generation);
       } catch (error, stack) {
+        if (generation == _generation) active.failVerification(company, id);
         AppLogger.warning(
           'Falha ao revalidar documento em edição',
           tag: 'DocumentFinalizationEvents',

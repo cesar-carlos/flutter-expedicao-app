@@ -23,10 +23,20 @@ class UserSessionService implements IUserSessionService {
 
   void Function(int?, {int? company, int? login})? _onOperatorChanged;
 
+  (int?, int?, int?)? _operator;
+  int _revision = 0;
+
+  void _notifyOperator(AppUser? user) {
+    final identity = (user?.userSystemModel?.codUsuario, user?.userSystemModel?.codEmpresa, user?.codLoginApp);
+    _operator = user == null ? null : identity;
+    _onOperatorChanged?.call(identity.$1, company: identity.$2, login: identity.$3);
+  }
+
   Future<void> monitorOperator(void Function(int?, {int? company, int? login}) listener) async {
     _onOperatorChanged = listener;
+    final revision = _revision;
     final user = await hasActiveSession() ? await loadUserSession() : null;
-    listener(user?.userSystemModel?.codUsuario, company: user?.userSystemModel?.codEmpresa, login: user?.codLoginApp);
+    if (revision == _revision) _notifyOperator(user);
   }
 
   static const String _appUserKey = 'current_app_user';
@@ -35,6 +45,10 @@ class UserSessionService implements IUserSessionService {
   @override
   Future<void> saveUserSession(AppUser appUser) {
     final generation = SessionGeneration.current;
+    final revision = ++_revision;
+    final next = (appUser.userSystemModel?.codUsuario, appUser.userSystemModel?.codEmpresa, appUser.codLoginApp);
+    // Invalida o operador anterior antes de esperar pela fila de persistência.
+    if (_operator != null && _operator != next) _notifyOperator(null);
     return _serialize(() async {
       final prefs = await _preferences();
       SessionGeneration.check(generation);
@@ -50,17 +64,13 @@ class UserSessionService implements IUserSessionService {
         await _remove(prefs);
         rethrow;
       }
-      _onOperatorChanged?.call(
-        appUser.userSystemModel?.codUsuario,
-        company: appUser.userSystemModel?.codEmpresa,
-        login: appUser.codLoginApp,
-      );
+      if (revision == _revision) _notifyOperator(appUser);
     });
   }
 
   Future<void> _remove(SharedPreferences prefs) async {
     final removed = await Future.wait([prefs.remove(_isLoggedInKey), prefs.remove(_appUserKey)]);
-    _onOperatorChanged?.call(null);
+    if (_operator != null) _notifyOperator(null);
     if (removed.contains(false)) throw StateError('Falha ao remover a sessão.');
   }
 
@@ -151,6 +161,8 @@ class UserSessionService implements IUserSessionService {
   @override
   Future<void> clearUserSession() async {
     SessionGeneration.advance();
+    _revision++;
+    _notifyOperator(null);
     final restored = !QueueOperator.hasTicket;
     final revoked = QueueOperator.logout();
     await _serialize(() async => _remove(await _preferences()));

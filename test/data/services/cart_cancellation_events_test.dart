@@ -623,14 +623,52 @@ void main() {
         'CodSepararEstoque': 12,
       })!;
       monitor.active.edit(service, 1, 12);
-      await session.saveUserSession(
+      final saving = monitor.active.prepareMutation('separacao.carrinho.salvar', {
+        'CodEmpresa': 1,
+        'CodSepararEstoque': 12,
+      })!;
+      final changing = session.saveUserSession(
         user.copyWith(userSystemModel: UserSystemModel.fromJson({...user.userSystemModel!.toMap(), 'CodEmpresa': 2})),
       );
+      expect(saving, throwsStateError);
+      expect(pending, throwsStateError);
+      await changing;
       expect(monitor.generation, greaterThan(previous));
       expect(monitor.acceptsCompany(1), isFalse);
       expect(monitor.acceptsCompany(2), isTrue);
       expect(monitor.active.editing, isEmpty);
       expect(pending, throwsStateError);
+    });
+
+    test('logout invalida o salvamento antes de remover as preferências', () async {
+      SharedPreferences.setMockInitialValues({});
+      final session = UserSessionService();
+      final monitor = service.finalizations!;
+      await session.monitorOperator(monitor.setOperator);
+      await session.saveUserSession(FakeUserSessionService.defaultLoggedInAppUser());
+      final pending = monitor.active.prepareMutation('separacao.carrinho.salvar', {
+        'CodEmpresa': 1,
+        'CodSepararEstoque': 12,
+      })!;
+      final logout = session.clearUserSession();
+      expect(pending, throwsStateError);
+      expect(monitor.acceptsEvents, isFalse);
+      await logout;
+    });
+
+    test('erro de documento na reconexão persiste até nova consulta bem-sucedida', () async {
+      final active = service.finalizations!.active;
+      active.edit(service, 1, 12);
+      documents.beforeRead = () => throw StateError('falha');
+      socket.connectState(false);
+      socket.connectState(true);
+      await Future<void>.delayed(Duration.zero);
+      expect(active.verificationFailed(1, 12), isTrue);
+      expect(active.blocked(1, 12), isTrue);
+      documents.beforeRead = null;
+      await active.revalidate!(1, 12);
+      expect(active.verificationFailed(1, 12), isFalse);
+      expect(active.blocked(1, 12), isFalse);
     });
 
     test('bloqueio remoto e reconexão consultam antes de liberar e preservam cancelamento terminal', () async {
@@ -645,6 +683,7 @@ void main() {
       };
       var response = row;
       var queries = 0;
+      var reviews = 0;
       final monitor = DocumentFinalizationEvents(
         bus,
         connection,
@@ -652,6 +691,9 @@ void main() {
         routes,
         documents,
         receipts,
+        recoverCancelled: (_, _) async {
+          reviews++;
+        },
         readCancellation: (company, id) async {
           queries++;
           return CancellationStatus.parse(response);
@@ -683,7 +725,19 @@ void main() {
       expect(queries, 2);
       expect(monitor.active.blocked(1, 12), isFalse);
       receive({...free, 'Situacao': 'CANCELADA'});
+      receive({...free, 'Situacao': 'CANCELADA'});
+      bus.listeners['separar.update.listen']!.callback(
+        BasicEventModel.create(
+          data: {
+            'Data': [
+              {...documents.row.toJson(), 'Situacao': 'CANCELADA'},
+            ],
+          },
+          eventType: Event.update,
+        ),
+      );
       receive(free);
+      expect(reviews, 1);
       expect(monitor.active.cancelled(1, 12), isTrue);
       expect(queries, 2);
     });

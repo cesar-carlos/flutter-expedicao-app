@@ -150,7 +150,9 @@ class _SeparationAccessState extends State<SeparationAccess> {
                         ? 'Separação cancelada pelo ERP. Volte à lista.'
                         : phase == CancellationPhase.locked
                         ? 'Cancelamento em andamento no ERP. Aguarde a confirmação do servidor.'
-                        : _failed || phase == CancellationPhase.failed
+                        : _failed ||
+                              phase == CancellationPhase.failed ||
+                              widget.active.verificationFailed(widget.company, widget.document)
                         ? 'Falha na consulta. Confira a conexão.'
                         : 'Aguardando validação da separação.',
                     textAlign: TextAlign.center,

@@ -1,5 +1,9 @@
 import 'dart:async';
 
+import 'package:data7_expedicao/di/locator.dart';
+import 'package:data7_expedicao/domain/services/active_separations.dart';
+import 'package:data7_expedicao/domain/services/separation_cancellation_lock.dart';
+
 import 'package:flutter_test/flutter_test.dart';
 import 'package:data7_expedicao/core/results/index.dart';
 import 'package:data7_expedicao/core/services/audio_service.dart';
@@ -106,6 +110,48 @@ void main() {
   }
 
   group('AddCartViewModel', () {
+    testWidgets('consulta de bipagem anterior ao bloqueio não inicia inclusão após liberação', (tester) async {
+      const row = {
+        'CodEmpresa': 1,
+        'CodSepararEstoque': 2,
+        'Situacao': 'AGUARDANDO',
+        'Bloqueado': false,
+        'SegundosRestantes': 0,
+      };
+      final active = ActiveSeparations()
+        ..enableLock((_, _) async => CancellationStatus.parse(row), (_, _) {}, (_, _) {});
+      active.lock!.connection(true);
+      locator.registerSingleton(active);
+      addTearDown(() => locator.unregister<ActiveSeparations>());
+      final delayed = Completer<List<ExpeditionCartConsultationModel>>();
+      final cart = buildCart(codCarrinho: 10, codigoBarras: 'ABC');
+      final add = _FakeAddCartUseCase(Failure(Exception('inesperado')));
+      final vm = AddCartViewModel(
+        codEmpresa: 1,
+        codSepararEstoque: 2,
+        addCartUseCase: add,
+        cartConsultationRepository: _SequencedCartConsultation([
+          delayed.future,
+          Future.value([cart]),
+        ]),
+        startSeparationUseCase: _FakeStartSeparationUseCase(),
+        audioService: _SilentAudioService(),
+      );
+      addTearDown(vm.dispose);
+      final scan = vm.scanBarcode('ABC');
+      active.lock!.receive(CancellationStatus.parse({...row, 'Bloqueado': true, 'SegundosRestantes': 10}));
+      await active.lock!.refresh(1, 2);
+      delayed.complete([cart]);
+      await scan;
+      expect(vm.hasCartData, isFalse);
+      expect(vm.isCountdownActive, isFalse);
+      await tester.pump(const Duration(seconds: 6));
+      expect(add.lastParams, isNull);
+      await vm.scanBarcode('ABC');
+      expect(vm.isCountdownActive, isTrue);
+      vm.cancelAutoAdd();
+    });
+
     test('should set error when scanBarcode finds no cart', () async {
       final vm = AddCartViewModel(
         codEmpresa: 1,
