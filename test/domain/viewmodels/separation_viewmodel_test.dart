@@ -1,4 +1,7 @@
 import 'dart:async';
+import 'package:data7_expedicao/di/locator.dart';
+import 'package:data7_expedicao/domain/services/active_separations.dart';
+import 'package:data7_expedicao/domain/services/separation_cancellation_lock.dart';
 
 import 'package:fake_async/fake_async.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -102,6 +105,46 @@ void main() {
 
     tearDown(() {
       viewModel.dispose();
+    });
+
+    test('consulta da lista anterior não interfere após troca de operador', () async {
+      final active = ActiveSeparations();
+      locator.registerSingleton<ActiveSeparations>(active);
+      addTearDown(() => locator.unregister<ActiveSeparations>());
+      final previous = SeparationViewModel.withDependencies(
+        mockRepository,
+        mockFiltersStorage,
+        mockSectorRepository,
+        mockEventRepository,
+        mockAudioService,
+        mockNotificationService,
+      );
+      addTearDown(previous.dispose);
+      var reads = 0;
+      active.enableLock(
+        (company, id) async {
+          reads++;
+          return CancellationStatus.parse({
+            'CodEmpresa': company,
+            'CodSepararEstoque': id,
+            'Situacao': 'SEPARANDO',
+            'Bloqueado': false,
+            'SegundosRestantes': 0,
+          });
+        },
+        (_, _) {},
+        (_, _) {},
+      );
+      active.lock!.connection(true);
+      final row = buildSeparation(codSepararEstoque: 32, codSetoresEstoque: [1]);
+      await previous.retryLock(row);
+      expect(reads, 1);
+      active.clear();
+      active.lock!.connection(true);
+      active.lock!.checkDocument(1, 32, 'SEPARADO');
+      await previous.retryLock(row);
+      expect(reads, 1);
+      expect(active.blocked(1, 32), isTrue);
     });
 
     test('should initialize with correct initial state', () {

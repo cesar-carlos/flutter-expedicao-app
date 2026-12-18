@@ -541,6 +541,7 @@ class DocumentFinalizationEvents {
         final document = rows.single;
         if (document.codEmpresa == key.company && document.codSepararEstoque == key.separation) {
           active.accept(document);
+          active.lock?.checkDocument(key.company, key.separation, document.situacao.code);
           if (active.cancelled(key.company, key.separation)) return null;
         }
         final route = paths.single;

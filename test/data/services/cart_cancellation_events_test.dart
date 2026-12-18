@@ -549,6 +549,24 @@ void main() {
       });
     }
 
+    test('finalização remota suspende edição e preserva publicação e recibo', () async {
+      final monitor = service.finalizations!;
+      final active = monitor.active;
+      active.enableLock((_, _) async => throw StateError('consulta inesperada'), (_, _) {}, (_, _) {});
+      active.lock!.connection(true);
+      final allowed = active.beginEdit(1, 12);
+      expect(allowed(), isTrue);
+      receipts.row = SeparationFinalization.parse(automatic);
+      emitSe(automatic);
+      await Future<void>.delayed(Duration.zero);
+      expect(active.lock!.phase(1, 12), CancellationPhase.readOnly);
+      expect(allowed(), isFalse);
+      expect(list, hasLength(1));
+      expect(detail, hasLength(1));
+      expect(await monitor.afterCart(1, 12, 6), isTrue);
+      expect(active.prepareMutation('separacao.carrinho.cancelar.resolver', {}), isNull);
+    });
+
     test('resposta, eco e F12 concorrentes confirmam a mesma leitura', () async {
       receipts.row = SeparationFinalization.parse(automatic);
       final local = service.finalizations!.afterCart(1, 12, 6);

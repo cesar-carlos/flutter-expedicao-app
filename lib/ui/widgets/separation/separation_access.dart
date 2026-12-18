@@ -98,7 +98,7 @@ class _SeparationAccessState extends State<SeparationAccess> {
   }
 
   Future<void> _retry() async {
-    if (_busy) return;
+    if (!mounted || _busy || _identity != widget.active.identity) return;
     setState(() {
       _busy = true;
       _failed = false;

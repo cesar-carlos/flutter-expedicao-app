@@ -121,6 +121,12 @@ atravessar um bloqueio, o operador deve bipar novamente. A resposta anterior
 não inicia a contagem para incluir o carrinho. A troca de operador, empresa ou
 login invalida ações em andamento antes da persistência da nova sessão.
 
+O coletor agrupa avisos repetidos enquanto consulta a reserva. Se a resposta
+divergir do último aviso em situação ou bloqueio, a edição permanece suspensa
+até a leitura adicional. Repetições confirmadas dispensam outra consulta.
+A releitura após finalização remota restringe a edição sem cancelar o prazo
+da reserva. A opção de consultar novamente exige a mesma sessão da tela.
+
 Avisos repetidos de bloqueio não reiniciam o prazo. Se uma nova reserva estiver
 ativa, a consulta no primeiro vencimento agenda a próxima leitura. Uma situação
 desconhecida ou `NÃO LOCALIZADO` impede a liberação. Na reconexão, uma falha

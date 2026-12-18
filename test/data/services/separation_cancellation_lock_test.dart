@@ -305,6 +305,90 @@ void main() {
     });
   }
 
+  test('liberação antiga não abre edição entre dois avisos, mesmo por um instante', () async {
+    final responses = [Completer<CancellationStatus>(), Completer<CancellationStatus>()];
+    var reads = 0;
+    final active = monitor((_, _) => responses[reads++].future);
+    final lock = active.lock!;
+    final closed = CancellationStatus.parse({...open, 'Situacao': 'SEPARADO'});
+    active.observe(lock, () => expect(active.blocked(1, 32), isTrue));
+    lock.receive(CancellationStatus.parse(open));
+    lock.receive(closed);
+    expect(reads, 1);
+    responses.first.complete(CancellationStatus.parse(open));
+    await Future<void>.delayed(Duration.zero);
+    expect(reads, 2);
+    expect(active.beginEdit(1, 32)(), isFalse);
+    responses.last.complete(closed);
+    await Future<void>.delayed(Duration.zero);
+    expect(lock.phase(1, 32), CancellationPhase.readOnly);
+  });
+
+  test('releitura fechada preserva vencimento original e consulta a reserva renovada', () {
+    fakeAsync((time) {
+      var reads = 0;
+      final active = monitor(
+        (_, _) async => CancellationStatus.parse(
+          ++reads == 1 ? {...held, 'SegundosRestantes': 2} : {...open, 'Situacao': 'CONFERIDO'},
+        ),
+      );
+      final lock = active.lock!;
+      lock.receive(CancellationStatus.parse(held));
+      time.elapse(const Duration(seconds: 7));
+      lock.checkDocument(1, 32, 'SEPARADO');
+      lock.receive(CancellationStatus.parse(held));
+      expect(lock.phase(1, 32), CancellationPhase.readOnly);
+      time.elapse(const Duration(seconds: 3));
+      expect(reads, 1);
+      expect(lock.phase(1, 32), CancellationPhase.locked);
+      time.elapse(const Duration(seconds: 2));
+      expect(reads, 2);
+      expect(lock.phase(1, 32), CancellationPhase.readOnly);
+    });
+  });
+
+  for (final renewed in [true, false]) {
+    test('agrupa bloqueios após liberação sem consultas paralelas, renovada: $renewed', () {
+      fakeAsync((time) {
+        final pending = Completer<CancellationStatus>();
+        var reads = 0;
+        final active = monitor((_, _) async => ++reads == 2 ? pending.future : CancellationStatus.parse(open));
+        final lock = active.lock!;
+        lock.receive(CancellationStatus.parse(open));
+        time.flushMicrotasks();
+        for (var i = 0; i < 3; i++) {
+          lock.receive(CancellationStatus.parse(held));
+        }
+        expect(reads, 2);
+        expect(active.blocked(1, 32), isTrue);
+        pending.complete(CancellationStatus.parse(renewed ? held : open));
+        time.flushMicrotasks();
+        expect(reads, renewed ? 2 : 3);
+        expect(active.blocked(1, 32), renewed);
+        time.elapse(const Duration(seconds: 10));
+        expect(active.blocked(1, 32), isFalse);
+        expect(reads, 3);
+      });
+    });
+  }
+
+  test('reconexão descarta consulta agrupada antiga e sua continuação', () async {
+    var reads = 0;
+    final previous = Completer<CancellationStatus>();
+    final active = monitor((_, _) async => ++reads == 1 ? previous.future : CancellationStatus.parse(held));
+    final lock = active.lock!;
+    lock.receive(CancellationStatus.parse(open));
+    lock.receive(CancellationStatus.parse(open));
+    lock.connection(false);
+    lock.connection(true);
+    expect(await lock.refresh(1, 32), isFalse);
+    previous.complete(CancellationStatus.parse(open));
+    await Future<void>.delayed(Duration.zero);
+    expect(reads, 2);
+    expect(lock.phase(1, 32), CancellationPhase.locked);
+    active.clear();
+  });
+
   test('liberações durante a releitura inconclusiva agrupam uma consulta adicional', () async {
     final old = Completer<CancellationStatus>();
     var reads = 0;
