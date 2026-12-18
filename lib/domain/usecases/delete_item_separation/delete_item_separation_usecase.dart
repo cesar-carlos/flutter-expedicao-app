@@ -15,6 +15,7 @@ import 'package:data7_expedicao/domain/repositories/basic_repository.dart';
 import 'package:data7_expedicao/domain/services/i_user_session_service.dart';
 
 class DeleteItemSeparationUseCase {
+  final int Function()? generation;
   final GuardCartItems? guardItems;
   final StockShortagePendingGuard? shortageGuard;
   static const String _deleteFailedCode = 'DELETE_FAILED';
@@ -26,6 +27,7 @@ class DeleteItemSeparationUseCase {
   final IUserSessionService _userSessionService;
 
   DeleteItemSeparationUseCase({
+    this.generation,
     this.guardItems,
     this.shortageGuard,
     required BasicRepository<SeparateItemModel> separateItemRepository,
@@ -39,8 +41,13 @@ class DeleteItemSeparationUseCase {
 
   Future<Result<DeleteItemSeparationSuccess>> call(DeleteItemSeparationParams params) async {
     try {
-      final validationResult = await _validateRequest(params);
-      if (validationResult != null) return validationResult;
+      final initial = generation?.call();
+      if (!params.isValid) return failure(ValidationFailure.fromErrors(params.validationErrors));
+      final session = await _userSessionService.loadUserSession();
+      final operator = session?.userSystemModel;
+      if (operator == null || (operator.codEmpresa != null && operator.codEmpresa != params.codEmpresa)) {
+        return failure(AuthFailure.unauthenticated());
+      }
 
       await shortageGuard?.ensureResolved(params.codEmpresa, params.codSepararEstoque);
       final separationItem = await _findSeparationItem(params);
@@ -71,12 +78,16 @@ class DeleteItemSeparationUseCase {
         return failure(BusinessFailure.invalidState('Separação não está em situação de separando'));
       }
 
-      return await editCartItems(
-        guardItems,
-        params.codEmpresa,
-        params.codSepararEstoque,
-        () => _deleteScan(separationItem, separateItem),
-      );
+      return await editCartItems(guardItems, params.codEmpresa, params.codSepararEstoque, () async {
+        final current = await _userSessionService.loadUserSession();
+        if (initial != generation?.call() ||
+            current?.codLoginApp != session?.codLoginApp ||
+            current?.userSystemModel?.codUsuario != operator.codUsuario ||
+            current?.userSystemModel?.codEmpresa != operator.codEmpresa) {
+          return failure(AuthFailure.unauthenticated());
+        }
+        return _deleteScan(separationItem, separateItem);
+      });
     } on AppFailure catch (e) {
       return failure(e);
     } on DataError catch (e) {
@@ -87,20 +98,6 @@ class DeleteItemSeparationUseCase {
       // Bug H: catch generico para `Error`s (NullCheckOperator, etc.)
       return failure(UnknownFailure(message: 'Erro inesperado: $e'));
     }
-  }
-
-  Future<Result<DeleteItemSeparationSuccess>?> _validateRequest(DeleteItemSeparationParams params) async {
-    if (!params.isValid) {
-      final errors = params.validationErrors;
-      return failure(ValidationFailure.fromErrors(errors));
-    }
-
-    final appUser = await _userSessionService.loadUserSession();
-    if (appUser?.userSystemModel == null) {
-      return failure(AuthFailure.unauthenticated());
-    }
-
-    return null;
   }
 
   Future<Result<DeleteItemSeparationSuccess>> _deleteScan(SeparationItemModel scan, SeparateItemModel line) async {

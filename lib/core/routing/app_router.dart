@@ -355,11 +355,16 @@ class AppRouter {
                   isReadOnly: isReadOnly,
                 );
 
-                if (parsedViewModel == null) {
-                  return screen;
-                }
-
-                return ChangeNotifierProvider.value(value: parsedViewModel, child: screen);
+                final products = parsedViewModel == null
+                    ? screen
+                    : ChangeNotifierProvider.value(value: parsedViewModel, child: screen);
+                if (cart.origem.code != 'SE') return products;
+                return SeparationAccess(
+                  active: locator<ActiveSeparations>(),
+                  company: cart.codEmpresa,
+                  document: cart.codOrigem,
+                  child: products,
+                );
               },
             ),
 

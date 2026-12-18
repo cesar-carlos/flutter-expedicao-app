@@ -1,3 +1,4 @@
+import 'package:data7_expedicao/domain/services/active_separations.dart';
 import 'package:data7_expedicao/domain/models/cart_cancellation.dart';
 import 'package:data7_expedicao/domain/models/stock_shortage_quantity.dart';
 import 'package:data7_expedicao/domain/usecases/cancel_cart/cancel_cart_usecase.dart';
@@ -85,6 +86,14 @@ class SeparatedProductsViewModel extends ChangeNotifier {
   final CancelCartUseCase? _cancel;
   final CartEditGuard? _editGuard;
   final ISocketConnectionPort? _socket;
+  final ActiveSeparations? _documents;
+  late final int? _identity;
+  bool get _documentBlocked {
+    final cart = _cartRouteInternshipConsultation;
+    return _identity != _documents?.identity ||
+        (cart != null && cart.origem.code == 'SE' && _documents?.blocked(cart.codEmpresa, cart.codOrigem) == true);
+  }
+
   bool _verified = false;
   int _revision = 0;
   void _connectionChanged() {
@@ -113,13 +122,17 @@ class SeparatedProductsViewModel extends ChangeNotifier {
     this._cancel,
     this._editGuard,
     this._socket,
+    this._documents,
   ]) {
+    _identity = _documents?.identity;
+    _documents?.observe(this, _safeNotifyListeners);
     _socket?.addListener(_connectionChanged);
   }
 
   @override
   void dispose() {
     _disposed = true;
+    _documents?.remove(this);
     _socket?.removeListener(_connectionChanged);
     stopCartEventMonitoring();
     super.dispose();
@@ -142,6 +155,9 @@ class SeparatedProductsViewModel extends ChangeNotifier {
       _hasError = false;
       _errorMessage = null;
       _cartRouteInternshipConsultation = cart;
+      if (cart.origem.code == 'SE' && _identity == _documents?.identity) {
+        _documents?.edit(this, cart.codEmpresa, cart.codOrigem);
+      }
       _isReadOnly = isReadOnly;
       _cartStatusChanged = false;
       _safeNotifyListeners();
@@ -251,6 +267,7 @@ class SeparatedProductsViewModel extends ChangeNotifier {
   bool isItemBeingCancelled(String itemId) => _isCancelling && _cancellingItemId == itemId;
 
   bool get canCancelItems =>
+      !_documentBlocked &&
       (_editGuard == null || _verified) &&
       !_isReadOnly &&
       _cartRouteInternshipConsultation?.situacao == ExpeditionSituation.separando;
@@ -313,6 +330,7 @@ class SeparatedProductsViewModel extends ChangeNotifier {
       }
       final params = DeleteItemSeparationParams(item);
       final result = await _deleteItemSeparationUseCase.call(params);
+      if (_disposed || _documentBlocked) return false;
 
       return await result.fold(
         (success) async {

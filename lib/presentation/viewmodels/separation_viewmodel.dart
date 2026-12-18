@@ -66,7 +66,12 @@ class SeparationViewModel extends ChangeNotifier {
     if (_disposed) return;
     final count = _separations.length;
     _separations = _separations.where((row) => !cancelled(row)).toList();
-    if (count != _separations.length) _safeNotifyListeners();
+    if (count != _separations.length) {
+      _safeNotifyListeners();
+      if (!hasData && _hasMoreData && !isLoading && !_silentResyncInFlight && _identity == _active.identity) {
+        unawaited(loadMoreSeparations());
+      }
+    }
   }
 
   void _initControllers() {
@@ -178,6 +183,7 @@ class SeparationViewModel extends ChangeNotifier {
       _sortSeparationsNewestFirst();
       _hasMoreData = separations.length == _pageSize;
       _setState(SeparationState.loaded);
+      if (!hasData && _hasMoreData && separations.any(cancelled)) await loadMoreSeparations();
     } catch (e) {
       if (_disposed) return;
       if (_state == SeparationState.loaded && _separations.isNotEmpty) {
@@ -222,10 +228,11 @@ class SeparationViewModel extends ChangeNotifier {
 
       _separations = filteredSeparations;
       _sortSeparationsNewestFirst();
-      _currentPage = filteredSeparations.isEmpty ? 0 : ((filteredSeparations.length - 1) ~/ _pageSize);
+      _currentPage = separations.isEmpty ? 0 : ((separations.length - 1) ~/ _pageSize);
       _hasMoreData = separations.length == loadedItemCount;
       _clearError();
       _setState(SeparationState.loaded);
+      if (!hasData && _hasMoreData && separations.any(cancelled)) await loadMoreSeparations();
 
       if (!_disposed && notificationCandidate != null) {
         _playNotificationIfNeeded(notificationCandidate);
@@ -331,23 +338,31 @@ class SeparationViewModel extends ChangeNotifier {
       _isLoadingMore = true;
       _safeNotifyListeners();
 
-      _currentPage++;
-      final queryBuilder = _buildQueryWithFilters(_currentPage);
-
-      final moreSeparations = await _repository.selectConsultation(queryBuilder);
-      if (_disposed || _identity != _active.identity) return;
-      for (final row in moreSeparations) {
-        _active.accept(row);
-      }
-      final filteredSeparations = _filtersController.applyExactSetorFilter(moreSeparations);
-
-      if (moreSeparations.isNotEmpty) {
-        _separations.addAll(filteredSeparations);
+      // O deslocamento pertence às páginas brutas, inclusive quando todos
+      // os documentos da página foram cancelados.
+      final seen = <String>{};
+      do {
+        final next = _currentPage + 1;
+        final rows = await _repository.selectConsultation(_buildQueryWithFilters(next));
+        if (_disposed || _identity != _active.identity) return;
+        final keys = rows.map(_separationKey).toSet();
+        if (rows.isNotEmpty && keys.every(seen.contains)) {
+          throw StateError('Página de separações repetida.');
+        }
+        seen.addAll(keys);
+        for (final row in rows) {
+          _active.accept(row);
+        }
+        final visible = _filtersController.applyExactSetorFilter(rows.where((row) => !cancelled(row)).toList());
+        final merged = {
+          for (final row in [..._separations, ...visible]) _separationKey(row): row,
+        };
+        _separations = merged.values.toList();
         _sortSeparationsNewestFirst();
-        _hasMoreData = moreSeparations.length == _pageSize;
-      } else {
-        _hasMoreData = false;
-      }
+        _currentPage = next;
+        _hasMoreData = rows.length == _pageSize;
+        if (visible.isNotEmpty || !rows.any(cancelled)) break;
+      } while (_hasMoreData);
 
       _isLoadingMore = false;
       _safeNotifyListeners();
@@ -362,7 +377,7 @@ class SeparationViewModel extends ChangeNotifier {
         error: e,
         stackTrace: s,
       );
-      _currentPage--;
+      if (!hasData) _setError('Não foi possível carregar a próxima página. Atualize a lista.');
       _isLoadingMore = false;
       _safeNotifyListeners();
     }

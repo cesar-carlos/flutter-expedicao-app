@@ -95,6 +95,40 @@ void main() {
     await folder.delete(recursive: true);
   });
 
+  test('confirmação persistida exige identidade válida e não repete o resolver após cancelamento ERP', () async {
+    final box = await Hive.openBox<String>('pending_se_carts');
+    final key = '${Uri.encodeComponent(scope.server)}/7/1/17';
+    final snapshot = {
+      ...row,
+      'confirmed': true,
+      'CodCarrinho': 9,
+      'CodCarrinhoPercurso': 5,
+      'ItemCarrinhoPercurso': '00001',
+      'cancel': false,
+      'VersaoEdicao': 'A' * 64,
+      'Operacao': 'inválida',
+    };
+    var decisions = 0;
+    final store = PendingCartStore(
+      () async => scope,
+      (record, {required confirmed}) async => false,
+      generation: () => scope.generation,
+      resolve: (record, session) async {
+        decisions++;
+        return true;
+      },
+      cancelledByErp: (company, id, route) async => true,
+    );
+    await box.put(key, jsonEncode(snapshot));
+    await store.recover();
+    expect(box.containsKey(key), isTrue);
+    await box.put(key, jsonEncode({...snapshot, 'Operacao': '1b37ae03-588c-4e79-be98-7de14217b8a5'}));
+    await store.recover();
+    expect(box.isEmpty, isTrue);
+    expect(decisions, 0);
+    expect(jsonDecode(Hive.box<String>('archived_se_carts').values.single)['Aplicada'], isTrue);
+  });
+
   test('aviso de agrupamento invalida a revisão da reconexão antes de aguardar a sessão', () async {
     final waiting = Completer<CartScope>();
     final reading = Completer<void>();
@@ -205,6 +239,58 @@ void main() {
         expect(socket.events.where((e) => !e.endsWith('.resolver')), hasLength(2));
         expect(socket.commands[0]['Operacao'], socket.commands[1]['Operacao']);
         expect(socket.commands[2]['Operacao'], isNot(socket.commands[0]['Operacao']));
+      });
+
+      test('arquiva UUID após perda da resposta e cancelamento ERP, cancel=$cancel applied=$applied', () async {
+        final socket = _ResolverSocket(scope.session);
+        var company = 1;
+        var terminal = false;
+        PendingCartStore create() => PendingCartStore(
+          () async => scope,
+          (row, {required confirmed}) async => throw StateError('estágio sem edição'),
+          generation: () => scope.generation,
+          acceptsCompany: (value) => company == value,
+          resolve: (row, session) => resolveCartOperation(row, session, socket: socket),
+          cancelledByErp: (company, id, route) async => terminal && (company, id, route) == (1, 17, 5),
+        );
+        final snapshot = {
+          ...row,
+          'cancel': cancel,
+          'CodCarrinho': 9,
+          'CodCarrinhoPercurso': 5,
+          'ItemCarrinhoPercurso': '00001',
+          'Operacao': '1b37ae03-588c-4e79-be98-7de14217b8a5',
+          'VersaoEdicao': 'A' * 64,
+          'items': [],
+        };
+        await expectLater(
+          create().run(snapshot, (session, emit) async {
+            emit();
+            sends++;
+            throw StateError('sem resposta');
+          }, (valid) => expect(valid, isFalse)),
+          throwsStateError,
+        );
+        await Hive.close();
+        Hive.init(folder.path);
+        final restored = create();
+        company = 2;
+        socket.result = {'Aplicada': applied};
+        await restored.recover();
+        expect(socket.events, hasLength(1));
+        company = 1;
+        await restored.recover();
+        final pending = Hive.box<String>('pending_se_carts');
+        expect(pending.length, 1);
+        terminal = true;
+        await restored.recover();
+        expect(pending.isEmpty, isTrue);
+        final saved = jsonDecode(Hive.box<String>('archived_se_carts').values.single);
+        expect(saved['Operacao'], snapshot['Operacao']);
+        expect(saved['Aplicada'], applied);
+        expect(saved['SituacaoDocumento'], 'CANCELADA');
+        expect(sends, 1);
+        expect(socket.events.every((event) => event.endsWith('.resolver')), isTrue);
       });
 
       test('should resolve persisted UUID before review after restart cancel=$cancel applied=$applied', () async {

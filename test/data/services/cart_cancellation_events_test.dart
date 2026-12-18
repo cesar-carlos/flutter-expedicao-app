@@ -1,3 +1,4 @@
+import 'package:data7_expedicao/domain/models/user_system_models.dart';
 import 'package:data7_expedicao/domain/services/cart_edit_guard.dart';
 import 'package:data7_expedicao/domain/models/situation/expedition_situation_model.dart';
 import 'package:shared_preferences/shared_preferences.dart';
@@ -605,6 +606,41 @@ void main() {
       await Future<void>.delayed(Duration.zero);
       expect(list, hasLength(1));
       expect(receipts.reads, 2);
+    });
+
+    test('mesmo código de usuário em outra empresa invalida a bipagem e a edição anteriores', () async {
+      SharedPreferences.setMockInitialValues({});
+      final session = UserSessionService();
+      final monitor = service.finalizations!;
+      final user = FakeUserSessionService.defaultLoggedInAppUser();
+      await session.monitorOperator(monitor.setOperator);
+      await session.saveUserSession(user);
+      final previous = monitor.generation;
+      final pending = monitor.active.prepareMutation('separacao.item.insert', {
+        'CodEmpresa': 1,
+        'CodSepararEstoque': 12,
+      })!;
+      monitor.active.edit(service, 1, 12);
+      await session.saveUserSession(
+        user.copyWith(userSystemModel: UserSystemModel.fromJson({...user.userSystemModel!.toMap(), 'CodEmpresa': 2})),
+      );
+      expect(monitor.generation, greaterThan(previous));
+      expect(monitor.acceptsCompany(1), isFalse);
+      expect(monitor.acceptsCompany(2), isTrue);
+      expect(monitor.active.editing, isEmpty);
+      expect(pending, throwsStateError);
+    });
+
+    test('cancelamento terminal exige documento e percurso SE exatos na mesma conexão', () async {
+      final monitor = service.finalizations!;
+      routes.row = ExpeditionCartRouteModel.fromJson({...context, 'Situacao': 'CANCELADA'});
+      expect(await monitor.cancelledByErp(1, 12, 6), isFalse);
+      documents.row = SeparateConsultationModel.fromJson({...documents.row.toJson(), 'Situacao': 'CANCELADA'});
+      expect(await monitor.cancelledByErp(1, 12, 7), isFalse);
+      expect(await monitor.cancelledByErp(2, 12, 6), isFalse);
+      expect(await monitor.cancelledByErp(1, 12, 6), isTrue);
+      documents.beforeRead = () => socket.connectState(false);
+      expect(await monitor.cancelledByErp(1, 12, 6), isFalse);
     });
 
     test('sessão restaurada inicia recuperação sem tela e logout interrompe novas consultas', () async {

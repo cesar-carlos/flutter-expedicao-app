@@ -161,6 +161,32 @@ void main() {
       expect(viewModel.separations.first.codSepararEstoque, 2);
     });
 
+    test('avança pelas páginas canceladas e preserva o deslocamento bruto na reconexão', () async {
+      final cancelled = List.generate(
+        40,
+        (i) => SeparateConsultationModel.fromJson({
+          ...buildSeparation(codSepararEstoque: 100 - i, codSetoresEstoque: [1]).toJson(),
+          'Situacao': 'CANCELADA',
+        }),
+      );
+      final last = buildSeparation(codSepararEstoque: 1, codSetoresEstoque: [1]);
+      var calls = 0;
+      when(mockRepository.selectConsultation(any)).thenAnswer(
+        (_) async => switch (calls++) {
+          0 => cancelled.take(20).toList(),
+          1 => cancelled.skip(20).toList(),
+          2 => [last],
+          _ => [...cancelled, last],
+        },
+      );
+      await viewModel.loadSeparations();
+      expect(viewModel.separations, [last]);
+      expect(viewModel.currentPage, 2);
+      await viewModel.resyncVisibleSeparationsSilently();
+      expect(viewModel.currentPage, 2);
+      expect(viewModel.hasMoreData, isFalse);
+    });
+
     test('resyncVisibleSeparationsSilently refreshes the loaded paginated range', () async {
       final page0 = List.generate(20, (i) => buildSeparation(codSepararEstoque: 100 - i, codSetoresEstoque: const [1]));
       final page1Extra = buildSeparation(codSepararEstoque: 1, codSetoresEstoque: const [1]);
@@ -582,6 +608,30 @@ void main() {
         expect(viewModel.separations, hasLength(2));
         expect(viewModel.separations.first.codSepararEstoque, second.codSepararEstoque);
         expect(selectCalls, 1);
+      });
+
+      test('aviso que esvazia a lista carrega a próxima página sem depender de rolagem', () async {
+        final page = List.generate(20, (i) => buildSeparation(codSepararEstoque: 100 - i, codSetoresEstoque: [1]));
+        final last = buildSeparation(codSepararEstoque: 1, codSetoresEstoque: [1]);
+        var calls = 0;
+        when(mockRepository.selectConsultation(any)).thenAnswer((_) async => calls++ == 0 ? page : [last]);
+        await viewModel.loadSeparations();
+        viewModel.startEventMonitoring();
+        final listener =
+            verify(mockEventRepository.addUpdateListener(captureAny)).captured.single as EventListenerModel;
+        listener.callback(
+          BasicEventModel.create(
+            data: {
+              'Data': [
+                for (final row in page) {...row.toJson(), 'Situacao': 'CANCELADA'},
+              ],
+            },
+            eventType: Event.update,
+          ),
+        );
+        await Future<void>.delayed(Duration.zero);
+        expect(viewModel.separations, [last]);
+        expect(calls, 2);
       });
 
       test('cancelamento ERP remove só empresa e documento exatos e vence consulta atrasada', () async {

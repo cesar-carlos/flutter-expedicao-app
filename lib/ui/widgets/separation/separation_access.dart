@@ -1,3 +1,4 @@
+import 'package:data7_expedicao/ui/widgets/common/dialog_routes.dart';
 import 'package:material_ui/material_ui.dart';
 
 import 'package:data7_expedicao/core/utils/app_logger.dart';
@@ -24,6 +25,7 @@ class SeparationAccess extends StatefulWidget {
 
 class _SeparationAccessState extends State<SeparationAccess> {
   late final int _identity;
+  final _ended = ValueNotifier(false);
   bool _busy = false;
   bool _failed = false;
 
@@ -48,12 +50,16 @@ class _SeparationAccessState extends State<SeparationAccess> {
   }
 
   void _changed() {
+    if (_identity != widget.active.identity || widget.active.cancelled(widget.company, widget.document)) {
+      _ended.value = true;
+    }
     if (mounted) setState(() {});
   }
 
   @override
   void dispose() {
     widget.active.remove(this);
+    _ended.dispose();
     super.dispose();
   }
 
@@ -85,7 +91,10 @@ class _SeparationAccessState extends State<SeparationAccess> {
         if (!cancelled)
           ExcludeFocus(
             excluding: blocked,
-            child: Offstage(offstage: blocked, child: widget.child),
+            child: Offstage(
+              offstage: blocked,
+              child: DocumentDialogs(ended: _ended, child: widget.child),
+            ),
           ),
         if (blocked)
           Scaffold(

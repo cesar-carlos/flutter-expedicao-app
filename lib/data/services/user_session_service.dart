@@ -21,12 +21,12 @@ class UserSessionService implements IUserSessionService {
     return operation;
   }
 
-  void Function(int?)? _onOperatorChanged;
+  void Function(int?, {int? company, int? login})? _onOperatorChanged;
 
-  Future<void> monitorOperator(void Function(int?) listener) async {
+  Future<void> monitorOperator(void Function(int?, {int? company, int? login}) listener) async {
     _onOperatorChanged = listener;
     final user = await hasActiveSession() ? await loadUserSession() : null;
-    listener(user?.userSystemModel?.codUsuario);
+    listener(user?.userSystemModel?.codUsuario, company: user?.userSystemModel?.codEmpresa, login: user?.codLoginApp);
   }
 
   static const String _appUserKey = 'current_app_user';
@@ -50,7 +50,11 @@ class UserSessionService implements IUserSessionService {
         await _remove(prefs);
         rethrow;
       }
-      _onOperatorChanged?.call(appUser.userSystemModel?.codUsuario);
+      _onOperatorChanged?.call(
+        appUser.userSystemModel?.codUsuario,
+        company: appUser.userSystemModel?.codEmpresa,
+        login: appUser.codLoginApp,
+      );
     });
   }
 
@@ -110,7 +114,11 @@ class UserSessionService implements IUserSessionService {
     final generation = SessionGeneration.current;
     final saved = await loadUserSession();
     SessionGeneration.check(generation);
-    if (saved == null || saved.codLoginApp != appUser.codLoginApp || saved.codUsuario != appUser.codUsuario) {
+    if (saved == null ||
+        saved.codLoginApp != appUser.codLoginApp ||
+        saved.codUsuario != appUser.codUsuario ||
+        (saved.userSystemModel?.codEmpresa != null &&
+            saved.userSystemModel?.codEmpresa != appUser.userSystemModel?.codEmpresa)) {
       throw StateError('Operador da sessão divergente.');
     }
     await saveUserSession(appUser);

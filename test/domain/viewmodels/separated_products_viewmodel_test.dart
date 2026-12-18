@@ -1,3 +1,5 @@
+import 'package:data7_expedicao/domain/models/separate_consultation_model.dart';
+import 'package:data7_expedicao/domain/services/active_separations.dart';
 import 'package:data7_expedicao/domain/models/separation_item_summary_consultation_model.dart';
 import 'package:flutter_test/flutter_test.dart';
 
@@ -187,6 +189,38 @@ void main() {
       );
       eventRepository = FakeSeparateCartInternshipEventRepository();
       viewModel = SeparatedProductsViewModel.withDependencies(repository, buildDeleteUseCase(), eventRepository);
+    });
+
+    test('bloqueia produtos separados após cancelamento ERP mesmo com estágio antigo na recarga', () async {
+      final active = ActiveSeparations();
+      final vm = SeparatedProductsViewModel.withDependencies(
+        repository,
+        buildDeleteUseCase(),
+        eventRepository,
+        null,
+        null,
+        null,
+        active,
+      );
+      addTearDown(vm.dispose);
+      await vm.loadSeparatedProducts(buildCart());
+      expect(vm.canCancelItems, isTrue);
+      active.suspendEditors();
+      expect(vm.canCancelItems, isFalse);
+      active.verified(1, 123);
+      expect(vm.canCancelItems, isTrue);
+      active.accept(
+        SeparateConsultationModel.fromJson({
+          'CodEmpresa': 1,
+          'CodSepararEstoque': 123,
+          'Situacao': 'CANCELADA',
+          'DataEmissao': '2026-12-15',
+          'Origem': 'CP',
+        }),
+      );
+      await vm.refresh();
+      expect(vm.canCancelItems, isFalse);
+      expect(await vm.deleteItem(buildSeparatedItem()), isFalse);
     });
 
     tearDown(() {

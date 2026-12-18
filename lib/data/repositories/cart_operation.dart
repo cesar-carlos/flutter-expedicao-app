@@ -26,8 +26,7 @@ bool matchesCartReceipt(Map<String, dynamic> row, Map<String, dynamic> expected)
       return actual == entry.value && (entry.value is! int || actual is int);
     });
 
-/// Decide a tentativa sob a trava do servidor, sem repetir o fechamento.
-Future<bool> resolveCartOperation(Map<String, dynamic> pending, String session, {Object? socket}) async {
+Map<String, dynamic> cartOperationIdentity(Map<String, dynamic> pending) {
   final operation = pending['Operacao'];
   final item = pending['ItemCarrinhoPercurso'];
   final cancel = pending['cancel'];
@@ -43,11 +42,17 @@ Future<bool> resolveCartOperation(Map<String, dynamic> pending, String session, 
       !RegExp(r'^[A-F0-9]{64}$').hasMatch(pending['VersaoEdicao'] as String)) {
     throw DataFailure(message: 'Identificação da tentativa de fechamento inválida.');
   }
-  final identity = <String, dynamic>{
+  return <String, dynamic>{
     for (final key in codes) key: pending[key],
     'ItemCarrinhoPercurso': item,
     'Operacao': operation,
   };
+}
+
+/// Decide a tentativa sob a trava do servidor, sem repetir o fechamento.
+Future<bool> resolveCartOperation(Map<String, dynamic> pending, String session, {Object? socket}) async {
+  final identity = cartOperationIdentity(pending);
+  final cancel = pending['cancel'] as bool;
   final rows = await SocketRequestHelper.mutation<Map<String, dynamic>>(
     baseEvent: 'separacao.carrinho.${cancel ? "cancelar" : "salvar"}.resolver',
     expectedSession: session,

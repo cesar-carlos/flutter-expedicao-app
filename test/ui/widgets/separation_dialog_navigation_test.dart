@@ -1,3 +1,6 @@
+import 'package:data7_expedicao/domain/services/active_separations.dart';
+import 'package:data7_expedicao/domain/models/separate_consultation_model.dart';
+import 'package:data7_expedicao/ui/widgets/separation/separation_access.dart';
 import 'dart:async';
 
 import 'package:flutter_test/flutter_test.dart';
@@ -31,6 +34,56 @@ import 'package:data7_expedicao/ui/widgets/separate_items/cart_item_card/cart_ca
 import 'common/emergency_fakes.dart';
 
 void main() {
+  for (final duringSave in [true, false]) {
+    testWidgets('ERP fecha só a espera ou confirmação do picking durante aviso, salvando=$duringSave', (tester) async {
+      _simulateConnectedSession();
+      final active = ActiveSeparations();
+      final warnings = TestWarnings();
+      final router = await _createRouter(tester, TestSession(), warnings, active: active);
+      unawaited(router.push<void>('/picking'));
+      await tester.pumpAndSettle();
+      final vm = _Picking(_Outcome.success);
+      final controller = PickingFlowController(
+        viewModel: vm,
+        dialogManager: _createManager(tester.element(find.text('Edição'))),
+        audioService: _Audio(),
+        keyboardController: _Keyboard(),
+      );
+      addTearDown(controller.dispose);
+      final finished = controller.finishPicking();
+      await _advanceDialogs(tester);
+      if (duringSave) {
+        await tester.tap(find.text('Confirmar Finalização'));
+        await _advanceDialogs(tester);
+        expect(find.text('Salvando carrinho...'), findsOneWidget);
+      } else {
+        expect(find.text('Confirmar Finalização'), findsOneWidget);
+      }
+      warnings.send('Aviso');
+      await _advanceDialogs(tester);
+      active.accept(
+        SeparateConsultationModel.fromJson({
+          'CodEmpresa': 1,
+          'CodSepararEstoque': 32,
+          'Situacao': 'CANCELADA',
+          'DataEmissao': '2026-12-15',
+          'Origem': 'OB',
+        }),
+      );
+      await _advanceDialogs(tester);
+      expect(find.text('Entendi').hitTestable(), findsOneWidget);
+      await tester.tap(find.text('Entendi'));
+      await _advanceDialogs(tester);
+      expect(find.text('Salvando carrinho...'), findsNothing);
+      expect(find.text('Confirmar Finalização'), findsNothing);
+      expect(find.textContaining('cancelada pelo ERP'), findsOneWidget);
+      vm.reply.complete();
+      await _advanceDialogs(tester);
+      await finished;
+      expect(find.textContaining('cancelada pelo ERP'), findsOneWidget);
+      expect(vm.saves, 1);
+    });
+  }
   for (final removed in [true, false]) {
     testWidgets('bloqueia salvamento durante avisos por ${removed ? "carrinho removido" : "troca de operador"}', (
       tester,
@@ -371,6 +424,7 @@ Future<GoRouter> _createRouter(
   WidgetTester tester,
   TestSession socket,
   TestWarnings warnings, {
+  ActiveSeparations? active,
   ValueNotifier<bool>? error,
 }) async {
   final model = ServidorEmergenciaViewModel(service: warnings, socket: socket)..initialize();
@@ -388,13 +442,18 @@ Future<GoRouter> _createRouter(
       ),
       GoRoute(
         path: '/picking',
-        builder: (_, _) => Scaffold(
-          body: error == null
-              ? const Text('Edição')
-              : ValueListenableBuilder<bool>(
-                  valueListenable: error,
-                  builder: (_, failed, _) => failed ? const Center(child: Text('Erro')) : const Text('Edição'),
-                ),
+        builder: (_, _) => SeparationAccess(
+          active: active ?? ActiveSeparations(),
+          company: 1,
+          document: 32,
+          child: Scaffold(
+            body: error == null
+                ? const Text('Edição')
+                : ValueListenableBuilder<bool>(
+                    valueListenable: error,
+                    builder: (_, failed, _) => failed ? const Center(child: Text('Erro')) : const Text('Edição'),
+                  ),
+          ),
         ),
       ),
     ],

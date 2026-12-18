@@ -49,6 +49,7 @@ void registerPickingModule(GetIt locator) {
       locator<CancelCartUseCase>(),
       locator<CartEditGuard>(),
       locator<ISocketConnectionPort>(),
+      locator<ActiveSeparations>(),
     ),
   );
   locator.registerLazySingleton<StockShortagePendingGuard>(
@@ -106,6 +107,7 @@ void registerPickingModule(GetIt locator) {
 
   locator.registerLazySingleton<DeleteItemSeparationUseCase>(
     () => DeleteItemSeparationUseCase(
+      generation: () => locator<DocumentFinalizationEvents>().generation,
       guardItems: locator<PendingCartStore>().editItems,
       shortageGuard: locator<StockShortagePendingGuard>(),
       separateItemRepository: locator<BasicRepository<SeparateItemModel>>(),

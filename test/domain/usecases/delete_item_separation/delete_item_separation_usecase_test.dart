@@ -197,6 +197,25 @@ void main() {
       expect(separateItemRepo.rows.firstWhere((row) => row.item == '00002').quantidadeSeparacao, 8.0);
     });
 
+    test('troca de sessão sob a trava impede exclusão da leitura já validada', () async {
+      var generation = 1;
+      final scans = InMemorySeparationItemRepository([_separationRow()]);
+      final useCase = DeleteItemSeparationUseCase(
+        generation: () => generation,
+        guardItems: <T>(company, document, edit) async {
+          generation++;
+          return edit();
+        },
+        separateItemRepository: ServerBalanceRepository([_separateItemRow()], 8),
+        separationItemRepository: scans,
+        separateRepository: InMemorySeparateModelRepository([_headerSeparando()]),
+        userSessionService: FakeUserSessionService(),
+      );
+      final result = await useCase(validParams);
+      expect(result.exceptionOrNull(), isA<AuthFailure>());
+      expect(scans.rows, hasLength(1));
+    });
+
     test('pendência de carrinho impede exclusão', () async {
       final separationRepo = InMemorySeparationItemRepository([_separationRow()]);
       final separateItemRepo = ServerBalanceRepository([_separateItemRow()], 8);

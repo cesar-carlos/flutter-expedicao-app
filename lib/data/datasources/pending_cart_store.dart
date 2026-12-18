@@ -2,6 +2,8 @@ import 'dart:convert';
 
 import 'package:hive/hive.dart';
 
+import 'package:data7_expedicao/data/repositories/cart_operation.dart';
+
 import 'package:data7_expedicao/core/utils/app_logger.dart';
 import 'package:data7_expedicao/core/results/index.dart';
 
@@ -10,9 +12,19 @@ typedef PendingCheck = Future<bool> Function(Map<String, dynamic> record, {requi
 
 /// Uma pendência por documento e operador. Nunca guarda uma função de reenvio.
 class PendingCartStore {
-  PendingCartStore(this.scope, this.check, {required this.generation, this.resolve});
+  PendingCartStore(
+    this.scope,
+    this.check, {
+    required this.generation,
+    this.resolve,
+    this.acceptsCompany,
+    this.cancelledByErp,
+  });
   final Future<bool> Function(Map<String, dynamic>, String)? resolve;
   final int Function() generation;
+  final bool Function(int)? acceptsCompany;
+  final Future<bool> Function(int, int, int)? cancelledByErp;
+  bool _allowed(int company) => acceptsCompany?.call(company) ?? true;
   final Future<CartScope> Function() scope;
   final PendingCheck check;
   final _edits = <String, int>{};
@@ -125,16 +137,49 @@ class PendingCartStore {
   }
 
   Future<bool> _review(Map<String, dynamic> row, CartScope s, bool confirmed, {void Function(bool)? onDecision}) async {
-    if (await scope() != s) return false;
+    if (await scope() != s || !_allowed(row['CodEmpresa'] as int)) return false;
     if (!confirmed && row.containsKey('Operacao')) {
       final decide = resolve;
       if (decide == null) throw _blocked();
       final applied = await decide(row, s.session);
       if (await scope() != s) return false;
       onDecision?.call(applied);
-      return check({...row, 'Aplicada': applied}, confirmed: applied);
+      row = {...row, 'Aplicada': applied};
+      confirmed = applied;
     }
-    return check(row, confirmed: confirmed);
+    final terminal = cancelledByErp;
+    if (terminal == null || !row.containsKey('Operacao')) return check(row, confirmed: confirmed);
+    // Uma confirmação persistida não passa pelo resolver. Valide a mesma
+    // identidade antes de considerar o arquivamento de uma tentativa.
+    cartOperationIdentity(row);
+    // Se a edição já desapareceu, a revisão normal pode falhar até na leitura da versão.
+    try {
+      if (await check(row, confirmed: confirmed)) return true;
+    } catch (error, stack) {
+      AppLogger.warning(
+        'Revisão incompleta. Verificando cancelamento do documento',
+        tag: 'PendingCartStore',
+        error: error,
+        stackTrace: stack,
+      );
+    }
+    if (await scope() != s) return false;
+    final company = row['CodEmpresa'] as int;
+    final id = row['CodSepararEstoque'] as int;
+    final route = row['CodCarrinhoPercurso'] as int;
+    final key = '${_prefix(s)}$company/$id';
+    if (!await terminal(company, id, route) || await scope() != s || _queued.containsKey(key)) return false;
+    // Preserva a foto e a decisão sem converter o cancelamento em sucesso do comando.
+    final history = await Hive.openBox<String>('archived_se_carts');
+    if (await scope() != s || _queued.containsKey(key)) return false;
+    await history.put(
+      '$key/${row['Operacao']}',
+      jsonEncode({...row, 'Aplicada': confirmed, 'SituacaoDocumento': 'CANCELADA'}),
+    );
+    await history.flush();
+    final box = await _box();
+    if (await scope() == s && !_queued.containsKey(key)) await box.delete(key);
+    return false;
   }
 
   Future<void> _recover(Box<String> box, String key, CartScope s) async {
@@ -148,6 +193,7 @@ class PendingCartStore {
       if (raw == null) return;
       final row = jsonDecode(raw) as Map<String, dynamic>;
       if (row['CodCarrinho'] is int) _runningCarts[key] = row['CodCarrinho'];
+      if (!_allowed(row['CodEmpresa'] as int)) return;
       if (row['CodUsuario'] != s.user ||
           key != '${_prefix(s)}${row['CodEmpresa']}/${row['CodSepararEstoque']}' ||
           await scope() != s) {
@@ -169,7 +215,7 @@ class PendingCartStore {
     if (_running.containsKey(key) || box.containsKey(key)) throw _blocked();
     _edits[key] = (_edits[key] ?? 0) + 1;
     try {
-      if (await scope() != s) throw _blocked();
+      if (await scope() != s || !_allowed(company)) throw _blocked();
       return await edit();
     } finally {
       final remaining = _edits[key]! - 1;
@@ -190,7 +236,12 @@ class PendingCartStore {
     final s = await scope();
     if (initial != s.generation) throw _blocked();
     final key = '${_prefix(s)}${row['CodEmpresa']}/${row['CodSepararEstoque']}';
-    if (s.user != row['CodUsuario'] || _running.containsKey(key) || _edits.containsKey(key)) throw _blocked();
+    if (!_allowed(row['CodEmpresa'] as int) ||
+        s.user != row['CodUsuario'] ||
+        _running.containsKey(key) ||
+        _edits.containsKey(key)) {
+      throw _blocked();
+    }
     _running[key] = s;
     if (row['CodCarrinho'] is int) _runningCarts[key] = row['CodCarrinho'];
     try {

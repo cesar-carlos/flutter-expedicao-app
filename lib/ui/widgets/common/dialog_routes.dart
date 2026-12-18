@@ -2,6 +2,16 @@ import 'dart:async';
 
 import 'package:material_ui/material_ui.dart';
 
+/// Vincula as rotas locais à vida do documento, inclusive no navegador raiz.
+class DocumentDialogs extends InheritedWidget {
+  const DocumentDialogs({super.key, required this.ended, required super.child});
+  final ValueNotifier<bool> ended;
+  static ValueNotifier<bool>? of(BuildContext context) =>
+      context.getInheritedWidgetOfExactType<DocumentDialogs>()?.ended;
+  @override
+  bool updateShouldNotify(DocumentDialogs oldWidget) => oldWidget.ended != ended;
+}
+
 /// Guarda a rota exata mesmo antes do primeiro quadro do diálogo.
 class DialogHandle {
   DialogRoute<void>? _route;
@@ -15,6 +25,8 @@ class DialogHandle {
     bool notice = false,
   }) async {
     if (isShowing) return;
+    final ended = notice ? null : DocumentDialogs.of(context);
+    if (ended?.value == true) return;
     final navigator = Navigator.of(context, rootNavigator: true);
     final route = DialogRoute<void>(
       context: context,
@@ -23,11 +35,17 @@ class DialogHandle {
       builder: (context) => PopScope(canPop: dismissible, child: builder(context)),
     );
     _route = route;
+    void dismiss() {
+      if (identical(_route, route)) dispose();
+    }
+
+    ended?.addListener(dismiss);
     if (notice) DialogRoutes._notices[navigator] ??= <DialogRoute<void>>{};
     if (notice) DialogRoutes._notices[navigator]!.add(route);
     try {
       await navigator.push(route);
     } finally {
+      ended?.removeListener(dismiss);
       if (notice) {
         unawaited(
           route.completed.then<void>((_) {
@@ -89,10 +107,12 @@ abstract final class DialogRoutes {
       await ready(context);
     }
     if (!context.mounted || !navigator.mounted || !current(context)) return null;
-    if (valid == null) {
+    final ended = DocumentDialogs.of(context);
+    if (valid == null && ended == null) {
       return showDialog<T>(context: context, builder: builder, barrierDismissible: barrierDismissible);
     }
-    if (!valid()) return null;
+    bool allowed() => ended?.value != true && (valid?.call() ?? true);
+    if (!allowed()) return null;
     final route = DialogRoute<T>(
       context: context,
       themes: InheritedTheme.capture(from: context, to: navigator.context),
@@ -100,16 +120,18 @@ abstract final class DialogRoutes {
       builder: builder,
     );
     void check() {
-      if (context.mounted && valid()) return;
+      if (context.mounted && allowed()) return;
       scheduleMicrotask(() {
         if (route.isActive) navigator.removeRoute(route);
       });
     }
 
+    ended?.addListener(check);
     changes?.addListener(check);
     try {
       return await navigator.push(route);
     } finally {
+      ended?.removeListener(check);
       changes?.removeListener(check);
     }
   }

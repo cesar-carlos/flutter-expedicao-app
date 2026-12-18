@@ -620,7 +620,9 @@ class _SeparationScreenState extends State<SeparationScreen> with TickerProvider
   }
 
   Widget _buildLoadingMoreIndicator(SeparationViewModel viewModel) {
-    if (!viewModel.isLoadingMore) return const SizedBox.shrink();
+    if (!viewModel.isLoadingMore) {
+      return TextButton(onPressed: viewModel.loadMoreSeparations, child: const Text('Carregar mais separações'));
+    }
 
     return const Padding(
       padding: EdgeInsets.all(16),

@@ -31,11 +31,13 @@ class DocumentFinalizationEvents {
     this.documents,
     this.separations, {
     this.recoverPending,
+    this.recoverCancelled,
     this.server,
     ActiveSeparations? active,
   }) : active = active ?? ActiveSeparations();
   final ActiveSeparations active;
   final Future<void> Function()? recoverPending;
+  final Future<void> Function(int, int)? recoverCancelled;
   final ISeparationFinalizationRepository separations;
 
   final EventService events;
@@ -64,9 +66,14 @@ class DocumentFinalizationEvents {
   final String? Function()? server;
   bool _background = false;
   int? _operator;
+  int? _company;
+  int? _login;
+  bool acceptsCompany(int company) => _company == null || _company == company;
 
   // O ciclo da sessão continua mesmo sem telas inscritas nos eventos.
-  void setOperator(int? operator) {
+  void setOperator(int? operator, {int? company, int? login}) {
+    _company = company;
+    _login = login;
     if (!_background && _publish == null) socket.addListener(_connectionChanged);
     _background = true;
     _operator = operator != null && operator > 0 ? operator : null;
@@ -122,7 +129,13 @@ class DocumentFinalizationEvents {
           for (final row in rows) {
             if (row is! Map || row['Situacao'] != 'CANCELADA') continue;
             try {
-              active.accept(SeparateConsultationModel.fromJson(Map<String, dynamic>.from(row)));
+              final document = SeparateConsultationModel.fromJson(Map<String, dynamic>.from(row));
+              active.accept(document);
+              final company = document.codEmpresa;
+              final id = document.codSepararEstoque;
+              if (active.cancelled(company, id) && acceptsCompany(company)) {
+                unawaited(_reviewCancelled(company, id));
+              }
             } catch (error, stack) {
               AppLogger.warning(
                 'Cancelamento inválido na consulta de separação',
@@ -136,6 +149,49 @@ class DocumentFinalizationEvents {
       ),
     );
     _monitoring = true;
+  }
+
+  Future<void> _reviewCancelled(int company, int id) async {
+    try {
+      await recoverCancelled?.call(company, id);
+    } catch (error, stack) {
+      AppLogger.warning(
+        'Pendência preservada após cancelamento pelo ERP',
+        tag: 'DocumentFinalizationEvents',
+        error: error,
+        stackTrace: stack,
+      );
+    }
+  }
+
+  /// O aviso isolado não comprova o desfecho de uma tentativa por UUID.
+  Future<bool> cancelledByErp(int company, int id, int route) async {
+    final initial = _generation;
+    if (!_connected || !acceptsCompany(company)) return false;
+    final document = (await documents.selectConsultation(
+      QueryBuilder()
+        ..equals('CodEmpresa', company)
+        ..equals('CodSepararEstoque', id),
+    )).single;
+    if (initial != _generation ||
+        document.codEmpresa != company ||
+        document.codSepararEstoque != id ||
+        document.situacao.code != 'CANCELADA') {
+      return false;
+    }
+    active.accept(document);
+    final path = (await routes.select(
+      QueryBuilder()
+        ..equals('CodEmpresa', company)
+        ..equals('CodCarrinhoPercurso', route),
+    )).single;
+    return initial == _generation &&
+        _connected &&
+        path.codEmpresa == company &&
+        path.codCarrinhoPercurso == route &&
+        path.origem.code == 'SE' &&
+        path.codOrigem == id &&
+        path.situacao == ExpeditionCartSituation.cancelada;
   }
 
   Future<void> _checkDocument(int company, int id, int generation) async {
@@ -153,7 +209,7 @@ class DocumentFinalizationEvents {
   }
 
   void _connectionChanged() {
-    final context = _background ? '${server?.call()}|$_operator' : socket.userId;
+    final context = _background ? '${server?.call()}|$_company|$_login|$_operator' : socket.userId;
     final connected = socket.isConnected && (!_background || _operator != null);
     final changed = _user != context;
     if (changed) {

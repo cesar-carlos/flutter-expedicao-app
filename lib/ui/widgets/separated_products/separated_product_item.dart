@@ -1,3 +1,4 @@
+import 'package:data7_expedicao/ui/widgets/common/dialog_routes.dart';
 import 'package:data7_expedicao/core/config/stock_shortage_feature.dart';
 import 'dart:async';
 
@@ -303,10 +304,10 @@ class SeparatedProductItem extends StatelessWidget {
     }
 
     unawaited(
-      showDialog<void>(context: context, builder: (dialogContext) => _buildDeleteDialog(dialogContext)).catchError((
-        Object e,
-        StackTrace s,
-      ) {
+      DialogRoutes.show<void>(
+        context: context,
+        builder: (dialogContext) => _buildDeleteDialog(dialogContext),
+      ).catchError((Object e, StackTrace s) {
         AppLogger.warning('Falha ao exibir dialog de exclusão', tag: 'SeparatedProductItem', error: e, stackTrace: s);
       }),
     );
@@ -319,7 +320,7 @@ class SeparatedProductItem extends StatelessWidget {
       item,
       confirmMark: (mark) async {
         if (!context.mounted) return false;
-        return await showDialog<bool>(
+        return await DialogRoutes.show<bool>(
               context: context,
               builder: (dialog) => AlertDialog(
                 scrollable: true,
@@ -328,8 +329,8 @@ class SeparatedProductItem extends StatelessWidget {
                   '${item.nomeProduto}\nFalta: ${mark.total.wireValue.replaceAll(".", ",")} ${mark.row.codUnidadeMedida}\nA quantidade física será mantida.',
                 ),
                 actions: [
-                  TextButton(onPressed: () => Navigator.pop(dialog, false), child: const Text('Manter')),
-                  FilledButton(onPressed: () => Navigator.pop(dialog, true), child: const Text('Cancelar falta')),
+                  TextButton(onPressed: () => DialogRoutes.close(dialog, false), child: const Text('Manter')),
+                  FilledButton(onPressed: () => DialogRoutes.close(dialog, true), child: const Text('Cancelar falta')),
                 ],
               ),
             ) ??
@@ -393,7 +394,7 @@ class SeparatedProductItem extends StatelessWidget {
 
   List<Widget> _buildDialogActions(BuildContext context, ColorScheme colorScheme) {
     return [
-      TextButton(onPressed: () => Navigator.of(context).pop(), child: const Text('Não')),
+      TextButton(onPressed: () => DialogRoutes.close(context), child: const Text('Não')),
       FilledButton.tonal(
         onPressed: () {
           unawaited(
@@ -416,10 +417,11 @@ class SeparatedProductItem extends StatelessWidget {
   Future<void> _handleDeleteConfirmation(BuildContext dialogContext) async {
     final messenger = ScaffoldMessenger.of(dialogContext);
     final errorColor = Theme.of(dialogContext).colorScheme.error;
-    Navigator.of(dialogContext).pop();
+    if (!DialogRoutes.close(dialogContext)) return;
 
     final success = await viewModel!.deleteItem(item);
 
+    if (!messenger.mounted) return;
     if (success) {
       messenger.showSnackBar(
         const SnackBar(content: Text('Item excluído com sucesso!'), backgroundColor: AppColors.success),

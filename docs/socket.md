@@ -97,11 +97,26 @@ esse envelope. Cada linha `CANCELADA` encerra a edição somente para o par
 `CodEmpresa` e `CodSepararEstoque`. Cancelar um carrinho isolado não cancela
 o documento.
 
-A lista remove a linha e ignora páginas antigas. As telas de itens, inclusão,
-bipagem e falta mostram o cancelamento e permitem voltar. O coletor verifica
-gravações antes de emitir, inclusive as que aguardaram conexão. Operações
-já enviadas permanecem sujeitas à reconciliação normal por UUID. O aviso
-não prova o resultado de uma gravação nem apaga pendências ou histórico.
+A lista remove a linha e ignora páginas antigas. Se o cancelamento esvaziar
+a página, a busca continua pelo deslocamento das linhas recebidas do servidor.
+As telas de itens, inclusão, bipagem, falta e produtos separados ou pendentes
+bloqueiam a edição. O cancelamento fecha as confirmações e esperas locais do
+documento, preservando avisos de emergência e de sessão.
+
+O coletor confere as gravações antes de emitir, inclusive as que aguardaram
+conexão. A exclusão de uma leitura revalida login, empresa, usuário e geração
+da sessão após obter a trava. A troca de empresa invalida a edição mesmo
+quando o código de usuário se repete.
+
+O aviso do ERP dispara a revisão da pendência do documento. Para tentativas
+por UUID sem confirmação, o coletor consulta `.resolver` antes da releitura.
+Se a revisão normal não puder concluir, exige a decisão do UUID ou o recibo
+já confirmado e relê o documento e o percurso SE original. Ambos devem estar
+`CANCELADA` na mesma empresa e sessão, com vínculo exato. Nesse caso, grava
+a foto e a decisão em `archived_se_carts` no Hive antes de retirar a tentativa
+de `pending_se_carts`. Esse arquivamento não informa sucesso local nem reenvia
+o comando. Se faltar uma prova, a pendência permanece. Tentativas legadas sem
+UUID continuam sujeitas à revisão original.
 
 Ao reconectar, o coletor relê o documento em edição antes de liberar ações,
 mesmo sem percurso ativo. Em caso de falha, use **Consultar novamente**.

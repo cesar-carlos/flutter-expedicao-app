@@ -88,6 +88,8 @@ void registerSocketModule(GetIt locator) {
         version: locator<CartEditionRepository>().version,
       ).check,
       resolve: resolveCartOperation,
+      acceptsCompany: locator<DocumentFinalizationEvents>().acceptsCompany,
+      cancelledByErp: locator<DocumentFinalizationEvents>().cancelledByErp,
       generation: () => locator<DocumentFinalizationEvents>().generation,
     ),
   );
@@ -101,6 +103,7 @@ void registerSocketModule(GetIt locator) {
       locator<ISeparationFinalizationRepository>(),
       active: locator<ActiveSeparations>(),
       server: () => SocketConfig.isInitialized ? SocketConfig.socketUrl : null,
+      recoverCancelled: (company, id) => locator<PendingCartStore>().recoverDocument(company, id),
       recoverPending: () async {
         try {
           locator<CartCancellationEvents>().monitorGrouping();
