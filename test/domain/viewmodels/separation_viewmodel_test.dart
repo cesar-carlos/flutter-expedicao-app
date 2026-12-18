@@ -584,6 +584,30 @@ void main() {
         expect(selectCalls, 1);
       });
 
+      test('cancelamento ERP remove só empresa e documento exatos e vence consulta atrasada', () async {
+        final first = buildSeparation(codEmpresa: 1, codSepararEstoque: 42, codSetoresEstoque: [1]);
+        final other = buildSeparation(codEmpresa: 2, codSepararEstoque: 42, codSetoresEstoque: [1]);
+        when(mockRepository.selectConsultation(any)).thenAnswer((_) async => [first, other]);
+        await viewModel.loadSeparations();
+        viewModel.startEventMonitoring();
+        final listener =
+            verify(mockEventRepository.addUpdateListener(captureAny)).captured.single as EventListenerModel;
+        void send(Map<String, dynamic> row) => listener.callback(
+          BasicEventModel.create(
+            data: {
+              'Data': [row],
+            },
+            eventType: Event.update,
+          ),
+        );
+        send({...first.toJson(), 'Situacao': 'CANCELADA'});
+        expect(viewModel.separations.single.codEmpresa, 2);
+        send(first.toJson());
+        await viewModel.refresh();
+        expect(viewModel.separations.single.codEmpresa, 2);
+        expect(viewModel.cancelled(first), isTrue);
+      });
+
       test('should merge global broadcasts by company and code without resetting pagination', () async {
         final pages = List.generate(40, (i) => buildSeparation(codSepararEstoque: 100 - i, codSetoresEstoque: [1]));
         var calls = 0;

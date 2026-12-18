@@ -78,11 +78,40 @@ class SeparationItemsViewModel extends ChangeNotifier {
   }
 
   ActiveSeparations? _active;
+  late final int? _identity;
+
+  bool get documentBlocked {
+    final row = _separation;
+    return _identity != _active?.identity ||
+        row != null &&
+            (row.situacao.code == 'CANCELADA' || _active?.blocked(row.codEmpresa, row.codSepararEstoque) == true);
+  }
+
+  void _setDocument(SeparateConsultationModel row) {
+    if (_identity != _active?.identity) return;
+    _active?.edit(this, row.codEmpresa, row.codSepararEstoque);
+    _active?.accept(row);
+    _separation = _active?.current(row) ?? row;
+  }
+
+  void _documentChanged() {
+    final row = _separation;
+    if (_disposed || row == null) return;
+    final current = _active!.current(row);
+    if (!identical(current, row)) {
+      _separation = current;
+      unawaited(resyncVisibleDataSilently());
+    }
+    _safeNotifyListeners();
+  }
 
   void _initControllers() {
     if (locator.isRegistered<ActiveSeparations>()) {
-      _active = locator<ActiveSeparations>()..watch(this, () => [?_separation]);
+      _active = locator<ActiveSeparations>()
+        ..watch(this, () => [?_separation])
+        ..observe(this, _documentChanged);
     }
+    _identity = _active?.identity;
     _itemsFiltersController = SeparationItemsFiltersController(storage: _filtersStorage);
     _cartsFiltersController = SeparationCartsFiltersController(storage: _filtersStorage);
   }
@@ -182,7 +211,7 @@ class SeparationItemsViewModel extends ChangeNotifier {
       _setState(SeparateItemsState.loading);
       _clearError();
 
-      _separation = separation;
+      _setDocument(separation);
 
       final queryBuilder = QueryBuilder()
         ..equals('CodEmpresa', separation.codEmpresa.toString())
@@ -279,7 +308,7 @@ class SeparationItemsViewModel extends ChangeNotifier {
     if (_isRefreshing || _disposed) return;
     _isRefreshing = true;
     try {
-      if (fresh != null) _separation = fresh;
+      if (fresh != null) _setDocument(fresh);
 
       if (_separation != null) {
         final sep = _separation!;
@@ -345,7 +374,7 @@ class SeparationItemsViewModel extends ChangeNotifier {
 
   void updateSeparation(SeparateConsultationModel separation) {
     if (_disposed) return;
-    _separation = separation;
+    _setDocument(separation);
     _safeNotifyListeners();
   }
 
@@ -573,7 +602,7 @@ class SeparationItemsViewModel extends ChangeNotifier {
   }
 
   Future<bool> cancelCart(CartStage cart, Future<bool> Function(CartCancellation) confirm) async {
-    if (_disposed || _isCancelling) return false;
+    if (_disposed || documentBlocked || _isCancelling) return false;
     _isCancelling = true;
     _cancellingCartId = cart.codCarrinho;
     _lastCancelError = null;
@@ -581,7 +610,7 @@ class SeparationItemsViewModel extends ChangeNotifier {
     try {
       final cancel = locator<CancelCartUseCase>();
       final request = (await cancel.prepare(cart)).getOrThrow();
-      if (_disposed || !await confirm(request) || _disposed) return false;
+      if (_disposed || documentBlocked || !await confirm(request) || _disposed || documentBlocked) return false;
       final result = await cancel(request);
       final error = result.exceptionOrNull();
       if (error != null) _lastCancelError = AppFailure.forUser(error);

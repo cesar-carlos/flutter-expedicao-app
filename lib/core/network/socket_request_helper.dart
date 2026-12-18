@@ -17,6 +17,7 @@ import 'package:data7_expedicao/domain/models/pagination/query_builder.dart';
 /// Helper para encapsular o padrao socket-completer-on usado em ~30
 /// repositorios.
 class SocketRequestHelper {
+  static void Function()? Function(String event, Map<String, dynamic> row)? prepareMutation;
   static const Duration _defaultTimeout = Duration(seconds: 30);
   static const _uuid = Uuid();
   static const String lostConnectionMessage = 'Conexão com o servidor foi perdida. Tente novamente.';
@@ -137,6 +138,7 @@ class SocketRequestHelper {
     Duration? timeout,
     dynamic socket,
   }) async {
+    final checkMutation = prepareMutation?.call(baseEvent, entityJson);
     return _execute<T>(
       baseEvent: baseEvent,
       buildPayload: (sessionId, responseId) {
@@ -148,7 +150,10 @@ class SocketRequestHelper {
       },
       expectedSession: expectedSession,
       validateAccess: validateAccess,
-      beforeEmit: beforeEmit,
+      beforeEmit: () {
+        checkMutation?.call();
+        beforeEmit?.call();
+      },
       extractList: extractMutationList,
       fromJson: fromJson,
       timeout: timeout,

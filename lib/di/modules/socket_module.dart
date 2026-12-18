@@ -1,3 +1,4 @@
+import 'package:data7_expedicao/core/network/socket_request_helper.dart';
 import 'package:data7_expedicao/domain/services/cart_edit_guard.dart';
 import 'package:data7_expedicao/data/repositories/cart_edition_repository.dart';
 import 'package:data7_expedicao/core/network/socket_config.dart';
@@ -54,7 +55,9 @@ void registerSocketModule(GetIt locator) {
     ),
   );
 
-  locator.registerLazySingleton(ActiveSeparations.new);
+  final active = ActiveSeparations();
+  locator.registerSingleton(active);
+  SocketRequestHelper.prepareMutation = active.prepareMutation;
   locator.registerLazySingleton(() => const CartEditionRepository());
   locator.registerLazySingleton(
     () => CartEditGuard(

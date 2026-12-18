@@ -243,6 +243,7 @@ class _SeparationScreenState extends State<SeparationScreen> with TickerProvider
     }
 
     if (!mounted) return;
+    if (_viewModel?.cancelled(separation) == true) return;
     context.push(AppRouter.separateItems, extra: separation.toJson());
   }
 
@@ -434,6 +435,10 @@ class _SeparationScreenState extends State<SeparationScreen> with TickerProvider
         case NextSeparationNotFound(:final codSepararEstoque):
           _showErrorModal('Separação Não Encontrada', 'A separação $codSepararEstoque não foi encontrada.');
         case NextSeparationReady(:final separation):
+          if (_viewModel?.cancelled(separation) == true) {
+            _showInfoModal('Separação cancelada', 'O ERP cancelou esta separação.');
+            return;
+          }
           await context.push(AppRouter.separateItems, extra: separation.toJson());
       }
     } catch (e, stackTrace) {

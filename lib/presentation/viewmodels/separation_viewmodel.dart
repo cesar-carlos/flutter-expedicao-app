@@ -54,12 +54,26 @@ class SeparationViewModel extends ChangeNotifier {
   late final SeparationEventCoordinator _eventCoordinator;
   late final SeparationFiltersController _filtersController;
 
-  ActiveSeparations? _active;
+  late final ActiveSeparations _active;
+  late final int _identity;
+
+  bool cancelled(SeparateConsultationModel row) =>
+      _identity != _active.identity ||
+      row.situacao.code == 'CANCELADA' ||
+      _active.cancelled(row.codEmpresa, row.codSepararEstoque);
+
+  void _removeCancelled() {
+    if (_disposed) return;
+    final count = _separations.length;
+    _separations = _separations.where((row) => !cancelled(row)).toList();
+    if (count != _separations.length) _safeNotifyListeners();
+  }
 
   void _initControllers() {
-    if (locator.isRegistered<ActiveSeparations>()) {
-      _active = locator<ActiveSeparations>()..watch(this, () => _separations);
-    }
+    _active = locator.isRegistered<ActiveSeparations>() ? locator<ActiveSeparations>() : ActiveSeparations();
+    _identity = _active.identity;
+    _active.watch(this, () => _separations);
+    _active.observe(this, _removeCancelled);
     _filtersController = SeparationFiltersController(storage: _filtersStorage);
     _eventCoordinator = SeparationEventCoordinator(
       eventRepository: _eventRepository,
@@ -152,9 +166,14 @@ class SeparationViewModel extends ChangeNotifier {
       final queryBuilder = _buildQueryWithFilters(0);
 
       final separations = await _repository.selectConsultation(queryBuilder);
-      final filteredSeparations = _filtersController.applyExactSetorFilter(separations);
+      if (_disposed || _identity != _active.identity) return;
+      for (final row in separations) {
+        _active.accept(row);
+      }
+      final filteredSeparations = _filtersController.applyExactSetorFilter(
+        separations.where((row) => !cancelled(row)).toList(),
+      );
 
-      if (_disposed) return;
       _separations = filteredSeparations;
       _sortSeparationsNewestFirst();
       _hasMoreData = separations.length == _pageSize;
@@ -189,10 +208,14 @@ class SeparationViewModel extends ChangeNotifier {
       final loadedItemCount = (_currentPage + 1) * _pageSize;
       final queryBuilder = _buildQueryWithFilters(0, limitOverride: loadedItemCount);
       final separations = await _repository.selectConsultation(queryBuilder);
-      if (_disposed) return;
-
       final previousKeys = {for (final separation in _separations) _separationKey(separation)};
-      final filteredSeparations = _filtersController.applyExactSetorFilter(separations);
+      if (_disposed || _identity != _active.identity) return;
+      for (final row in separations) {
+        _active.accept(row);
+      }
+      final filteredSeparations = _filtersController.applyExactSetorFilter(
+        separations.where((row) => !cancelled(row)).toList(),
+      );
       final notificationCandidate = !_isScreenVisible
           ? _selectNewSeparationNotificationCandidate(previousKeys, filteredSeparations)
           : null;
@@ -312,9 +335,11 @@ class SeparationViewModel extends ChangeNotifier {
       final queryBuilder = _buildQueryWithFilters(_currentPage);
 
       final moreSeparations = await _repository.selectConsultation(queryBuilder);
+      if (_disposed || _identity != _active.identity) return;
+      for (final row in moreSeparations) {
+        _active.accept(row);
+      }
       final filteredSeparations = _filtersController.applyExactSetorFilter(moreSeparations);
-
-      if (_disposed) return;
 
       if (moreSeparations.isNotEmpty) {
         _separations.addAll(filteredSeparations);
@@ -362,7 +387,7 @@ class SeparationViewModel extends ChangeNotifier {
 
   @override
   void dispose() {
-    _active?.remove(this);
+    _active.remove(this);
     _notificationDebounce?.cancel();
     _disposed = true;
     super.dispose();
@@ -400,6 +425,7 @@ class SeparationViewModel extends ChangeNotifier {
   /// Maior [codSepararEstoque] primeiro (últimas separações no topo).
   /// Também aplicado após carregar/atualizar lista — o socket nem sempre respeita ORDER BY.
   void _sortSeparationsNewestFirst() {
+    _separations = _separations.where((row) => !cancelled(row)).toList();
     _separations.sort((a, b) {
       final byCod = b.codSepararEstoque.compareTo(a.codSepararEstoque);
       if (byCod != 0) return byCod;
@@ -428,8 +454,13 @@ class SeparationViewModel extends ChangeNotifier {
   SeparationFiltersModel get currentFilters => _filtersController.current;
 
   void _applyListenSnapshot(List<SeparateConsultationModel> rows) {
-    if (_disposed) return;
+    if (_disposed || _identity != _active.identity) return;
 
+    for (final row in rows) {
+      _active.accept(row);
+    }
+    rows = rows.where((row) => !cancelled(row)).toList();
+    if (rows.isEmpty) return;
     final previousKeys = {for (final separation in _separations) _separationKey(separation)};
     final filteredSeparations = _filtersController.applyExactSetorFilter(
       rows.where(_filtersController.shouldInclude).toList(),
@@ -470,8 +501,10 @@ class SeparationViewModel extends ChangeNotifier {
   }
 
   void _handleSeparationEvent(Event eventType, SeparateConsultationModel separationData) {
-    if (_disposed) return;
+    if (_disposed || _identity != _active.identity) return;
 
+    _active.accept(separationData);
+    if (cancelled(separationData)) return;
     var hasChanges = false;
     switch (eventType) {
       case Event.insert:

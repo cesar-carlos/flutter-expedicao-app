@@ -1,3 +1,5 @@
+import 'package:data7_expedicao/domain/services/active_separations.dart';
+import 'package:data7_expedicao/ui/widgets/separation/separation_access.dart';
 import 'package:data7_expedicao/core/config/stock_shortage_feature.dart';
 import 'package:data7_expedicao/domain/models/stock_shortage.dart';
 import 'package:data7_expedicao/presentation/viewmodels/stock_shortage_viewmodel.dart';
@@ -201,12 +203,17 @@ class AppRouter {
                     'CodCarrinhoPercurso': args['route'] as int,
                     'ItemCarrinhoPercurso': args['stage'] as String,
                   };
-                  return StockShortageScreen(
-                    viewModel: locator<StockShortageViewModel>(),
-                    line: line,
-                    selection: selection,
-                    correction: args['correction'] == true,
-                    productName: args['name'] as String,
+                  return SeparationAccess(
+                    active: locator<ActiveSeparations>(),
+                    company: line.company,
+                    document: line.separation,
+                    child: StockShortageScreen(
+                      viewModel: locator<StockShortageViewModel>(),
+                      line: line,
+                      selection: selection,
+                      correction: args['correction'] == true,
+                      productName: args['name'] as String,
+                    ),
                   );
                 } catch (error, stack) {
                   return _invalidArguments(
@@ -253,9 +260,14 @@ class AppRouter {
                   );
                 }
 
-                return ChangeNotifierProvider(
-                  create: (_) => locator<SeparationItemsViewModel>(),
-                  child: SeparationItemsScreen(separation: separation),
+                return SeparationAccess(
+                  active: locator<ActiveSeparations>(),
+                  company: separation.codEmpresa,
+                  document: separation.codSepararEstoque,
+                  child: ChangeNotifierProvider(
+                    create: (_) => locator<SeparationItemsViewModel>(),
+                    child: SeparationItemsScreen(separation: separation),
+                  ),
                 );
               },
             ),
@@ -295,9 +307,16 @@ class AppRouter {
                   return _invalidArguments(state, 'Dados do usuário inválidos. Volte ao início e reabra a operação.');
                 }
 
-                return ChangeNotifierProvider(
+                final picking = ChangeNotifierProvider(
                   create: (_) => locator<CardPickingViewModel>(),
                   child: CardPickingScreen(cart: cart, userModel: userModel as UserSystemModel?),
+                );
+                if (cart.origem.code != 'SE') return picking;
+                return SeparationAccess(
+                  active: locator<ActiveSeparations>(),
+                  company: cart.codEmpresa,
+                  document: cart.codOrigem,
+                  child: picking,
                 );
               },
             ),
@@ -362,9 +381,14 @@ class AppRouter {
                   );
                 }
 
-                return ChangeNotifierProvider(
-                  create: (_) => AddCartViewModel(codEmpresa: codEmpresa, codSepararEstoque: codSepararEstoque),
-                  child: AddCartScreen(codEmpresa: codEmpresa, codSepararEstoque: codSepararEstoque),
+                return SeparationAccess(
+                  active: locator<ActiveSeparations>(),
+                  company: codEmpresa,
+                  document: codSepararEstoque,
+                  child: ChangeNotifierProvider(
+                    create: (_) => AddCartViewModel(codEmpresa: codEmpresa, codSepararEstoque: codSepararEstoque),
+                    child: AddCartScreen(codEmpresa: codEmpresa, codSepararEstoque: codSepararEstoque),
+                  ),
                 );
               },
             ),

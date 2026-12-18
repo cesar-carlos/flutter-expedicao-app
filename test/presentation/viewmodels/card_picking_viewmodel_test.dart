@@ -1,3 +1,5 @@
+import 'package:data7_expedicao/domain/models/separate_consultation_model.dart';
+import 'package:data7_expedicao/domain/services/active_separations.dart';
 import 'package:data7_expedicao/domain/services/cart_edit_guard.dart';
 import 'package:data7_expedicao/domain/repositories/i_cart_save_repository.dart';
 import 'package:flutter/foundation.dart';
@@ -445,8 +447,11 @@ void main() {
     late CardPickingViewModel viewModel;
     late _Socket socket;
 
+    late ActiveSeparations active;
     CardPickingViewModel createViewModel(SaveSeparationCartUseCase save) {
+      active = ActiveSeparations();
       return CardPickingViewModel.withDependencies(
+        active: active,
         socket: socket,
         repository: repository,
         sectorStockRepository: sectorStockRepository,
@@ -486,6 +491,25 @@ void main() {
       viewModel.dispose();
       socket.dispose();
       eventRepository.dispose();
+    });
+
+    test('cancelamento ERP bloqueia o picking imediatamente e sobrevive à recarga antiga', () async {
+      await viewModel.initializeCart(buildCart(), userModel: buildUserModel());
+      void cancel(int company) => active.accept(
+        SeparateConsultationModel.fromJson({
+          'CodEmpresa': company,
+          'CodSepararEstoque': 123,
+          'DataEmissao': '2026-12-12',
+          'Origem': 'OB',
+          'Situacao': 'CANCELADA',
+        }),
+      );
+      cancel(2);
+      expect(viewModel.isCartInSeparationStatus, isTrue);
+      cancel(1);
+      expect(viewModel.isCartInSeparationStatus, isFalse);
+      await viewModel.refresh();
+      expect(viewModel.isCartInSeparationStatus, isFalse);
     });
 
     for (final code in ['SAVE_UNCONFIRMED', '50090', '50091', '50092', 'SAVE_CANCELLED']) {

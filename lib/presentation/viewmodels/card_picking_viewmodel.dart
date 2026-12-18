@@ -1,3 +1,4 @@
+import 'package:data7_expedicao/domain/services/active_separations.dart';
 import 'package:data7_expedicao/domain/services/cart_edit_guard.dart';
 import 'package:data7_expedicao/domain/models/stock_shortage_quantity.dart';
 import 'package:data7_expedicao/domain/services/i_stock_shortage_pending_store.dart';
@@ -227,10 +228,37 @@ class CardPickingViewModel extends ChangeNotifier {
   // execucoes em paralelo (que poderia causar double-update no servidor
   // ou rollbacks inconsistentes em caso de falha).
   final CartEditGuard? editGuard;
+  final ActiveSeparations? active;
+  late final int? _identity;
+  bool get documentCancelled {
+    final cart = _cart;
+    return cart != null && cart.origem.code == 'SE' && active?.cancelled(cart.codEmpresa, cart.codOrigem) == true;
+  }
+
+  bool get documentBlocked {
+    final cart = _cart;
+    return cart != null && cart.origem.code == 'SE' && active?.blocked(cart.codEmpresa, cart.codOrigem) == true;
+  }
+
+  void _documentChanged() {
+    if (_identity != active?.identity) {
+      invalidateOperator();
+      return;
+    }
+    if (documentCancelled) {
+      _stageVerified = false;
+      _stageRevision++;
+      _resyncDebounce?.cancel();
+      _silentResyncQueued = false;
+    }
+    _safeNotifyListeners();
+  }
+
   bool _stageVerified = false;
   int _stageRevision = 0;
   int _loadGeneration = 0;
   bool get _blocked =>
+      documentBlocked ||
       _operatorChanged ||
       _requiresCartReload ||
       (editGuard != null && (!_stageVerified || _cart?.situacao.code != 'SEPARANDO'));
@@ -428,6 +456,7 @@ class CardPickingViewModel extends ChangeNotifier {
     required BasicRepository<ExpeditionSectorStockModel> sectorStockRepository,
     required IFiltersStorageService filtersStorage,
     this.editGuard,
+    this.active,
     required AddItemSeparationUseCase addItemSeparationUseCase,
     required SaveSeparationCartUseCase saveSeparationCartUseCase,
     required IUserSessionService userSessionService,
@@ -468,6 +497,8 @@ class CardPickingViewModel extends ChangeNotifier {
       filtersController: _filtersController,
     );
     _addItemCoordinator = _buildAddItemCoordinator();
+    _identity = active?.identity;
+    active?.observe(this, _documentChanged);
     _socket?.addListener(_onSocketStateChanged);
   }
 
@@ -513,6 +544,7 @@ class CardPickingViewModel extends ChangeNotifier {
   @override
   void dispose() {
     _disposed = true;
+    active?.remove(this);
     _socket?.removeListener(_onSocketStateChanged);
     _resyncDebounce?.cancel();
     _cartEventController.dispose();
@@ -550,6 +582,7 @@ class CardPickingViewModel extends ChangeNotifier {
       _errorMessage = null;
       _stageVerified = false;
       _cart = cart;
+      if (cart.origem.code == 'SE') active?.edit(this, cart.codEmpresa, cart.codOrigem);
       _userModel = userModel;
       _cartStatusChanged = false;
       _requiresCartReload = false;

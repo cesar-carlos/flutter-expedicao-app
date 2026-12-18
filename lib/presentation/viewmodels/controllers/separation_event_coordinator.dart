@@ -87,12 +87,7 @@ class SeparationEventCoordinator {
 
     try {
       _eventRepository.addConsultationListener(
-        EventListenerModel(
-          id: _consultationListenerId,
-          event: Event.insert,
-          callback: _onRawListEvent,
-          allEvent: true,
-        ),
+        EventListenerModel(id: _consultationListenerId, event: Event.insert, callback: _onRawListEvent, allEvent: true),
       );
       _consultationListenerRegistered = true;
     } catch (e, s) {
@@ -105,12 +100,7 @@ class SeparationEventCoordinator {
 
     try {
       _eventRepository.addUpdateListener(
-        EventListenerModel(
-          id: _updateListListenerId,
-          event: Event.update,
-          callback: _onRawListEvent,
-          allEvent: true,
-        ),
+        EventListenerModel(id: _updateListListenerId, event: Event.update, callback: _onRawListEvent, allEvent: true),
       );
       _updateListListenerRegistered = true;
     } catch (e, s) {
@@ -168,6 +158,7 @@ class SeparationEventCoordinator {
       if (event.data is Map<String, dynamic>) {
         final dataMap = event.data as Map<String, dynamic>;
 
+        if (dataMap['Data'] is List && !dataMap.containsKey('Mutation')) return;
         if (dataMap.containsKey('Mutation') && dataMap['Mutation'] is List) {
           final mutations = dataMap['Mutation'] as List;
 

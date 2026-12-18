@@ -88,6 +88,26 @@ preserva `currentPage` e `hasMoreData` e evita nova consulta por evento.
 sem `Session`. Os listeners gerais de CRUD e da lista usam `allEvent: true`.
 O cancelamento integral tem tratamento próprio.
 
+### Cancelamento da separação pelo ERP
+
+Após o commit, o ERP chama o POST de notificação. O coletor apenas escuta
+`separar.update.listen`. O JSON textual contém `Data` com linhas de
+`separar.consulta`, sem `Session` nem `Mutation`. O leitor CRUD ignora
+esse envelope. Cada linha `CANCELADA` encerra a edição somente para o par
+`CodEmpresa` e `CodSepararEstoque`. Cancelar um carrinho isolado não cancela
+o documento.
+
+A lista remove a linha e ignora páginas antigas. As telas de itens, inclusão,
+bipagem e falta mostram o cancelamento e permitem voltar. O coletor verifica
+gravações antes de emitir, inclusive as que aguardaram conexão. Operações
+já enviadas permanecem sujeitas à reconciliação normal por UUID. O aviso
+não prova o resultado de uma gravação nem apaga pendências ou histórico.
+
+Ao reconectar, o coletor relê o documento em edição antes de liberar ações,
+mesmo sem percurso ativo. Em caso de falha, use **Consultar novamente**.
+A consulta exige a chave exata. O bloqueio por cancelamento prevalece sobre
+leituras atrasadas e é descartado na troca de servidor ou operador.
+
 A geração de conferência pelo banco ao finalizar uma separação não emite
 `conferir.insert.listen` ou `conferir.item.insert.listen`. Também não há
 `conferir.consulta.listen` periódico. Atualize a lista com uma consulta

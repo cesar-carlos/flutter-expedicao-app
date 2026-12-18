@@ -1,3 +1,4 @@
+import 'package:data7_expedicao/domain/services/active_separations.dart';
 import 'package:data7_expedicao/domain/services/cart_edit_guard.dart';
 import 'package:data7_expedicao/data/datasources/pending_cart_store.dart';
 import 'package:data7_expedicao/data/services/document_finalization_events.dart';
@@ -116,6 +117,7 @@ void registerPickingModule(GetIt locator) {
 
   locator.registerFactory<CardPickingViewModel>(
     () => CardPickingViewModel.withDependencies(
+      active: locator<ActiveSeparations>(),
       editGuard: locator<CartEditGuard>(),
       shortageStore: locator<IStockShortagePendingStore>(),
       shortageConfig: locator<IAppConfigService>(),

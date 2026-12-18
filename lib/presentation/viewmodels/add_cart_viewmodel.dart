@@ -1,3 +1,4 @@
+import 'package:data7_expedicao/domain/services/active_separations.dart';
 import 'package:data7_expedicao/domain/models/situation/situation_model.dart';
 import 'dart:async';
 
@@ -50,13 +51,26 @@ class AddCartViewModel extends ChangeNotifier {
        _cartConsultationRepository =
            cartConsultationRepository ?? locator<BasicConsultationRepository<ExpeditionCartConsultationModel>>(),
        _startSeparationUseCase = startSeparationUseCase ?? locator<StartSeparationUseCase>(),
-       _audioService = audioService ?? locator<AudioService>();
+       _audioService = audioService ?? locator<AudioService>() {
+    if (locator.isRegistered<ActiveSeparations>()) {
+      _identity = locator<ActiveSeparations>().identity;
+      _active = locator<ActiveSeparations>()..observe(this, _onDocument);
+    }
+  }
+
+  ActiveSeparations? _active;
+  int? _identity;
+  bool get documentBlocked => _identity != _active?.identity || _active?.blocked(codEmpresa, codSepararEstoque) == true;
+  void _onDocument() {
+    if (documentBlocked) _stopAutoAddCountdown();
+  }
 
   bool get isScanning => _isScanning;
   bool get isAdding => _isAdding;
   bool get hasCartData => _scannedCart != null;
   bool get hasError => _errorMessage != null;
   bool get canAddCart =>
+      !documentBlocked &&
       _lastAddSuccess == null &&
       _scannedCart?.ativo == Situation.ativo &&
       _scannedCart?.situacao == ExpeditionCartSituation.liberado;
@@ -69,7 +83,7 @@ class AddCartViewModel extends ChangeNotifier {
   String? get errorMessage => _errorMessage;
 
   Future<void> scanBarcode(String barcode) async {
-    if (_disposed) return;
+    if (_disposed || documentBlocked) return;
     if (barcode.isEmpty) return;
     if (_isScanning || _isAdding || _lastAddSuccess != null) return;
 
@@ -145,7 +159,7 @@ class AddCartViewModel extends ChangeNotifier {
     try {
       final routeCode = await _startSeparation();
       if (routeCode == null) return false;
-      if (_disposed || scanned == null || !identical(scanned, _scannedCart)) return false;
+      if (_disposed || documentBlocked || scanned == null || !identical(scanned, _scannedCart)) return false;
       final params = AddCartParams(
         codEmpresa: codEmpresa,
         origem: ExpeditionOrigem.separacaoEstoque,
@@ -157,6 +171,7 @@ class AddCartViewModel extends ChangeNotifier {
 
       _scannedCart = null;
       final result = await _addCartUseCase.call(params);
+      if (documentBlocked) return false;
       return await result.fold(
         (success) {
           _lastAddSuccess = success;
@@ -197,6 +212,7 @@ class AddCartViewModel extends ChangeNotifier {
       );
 
       final result = await _startSeparationUseCase.call(params);
+      if (documentBlocked) return null;
       return await result.fold((success) => success.codCarrinhoPercurso, (failure) {
         final message =
             failure is StartSeparationFailure && failure.type == StartSeparationFailureType.separationAlreadyStarted
@@ -299,6 +315,7 @@ class AddCartViewModel extends ChangeNotifier {
 
   @override
   void dispose() {
+    _active?.remove(this);
     _disposed = true;
     _stopAutoAddCountdown();
     super.dispose();

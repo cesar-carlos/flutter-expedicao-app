@@ -99,9 +99,57 @@ class DocumentFinalizationEvents {
     events.unsubscribe('$_id-se');
     _publish = null;
     if (_background) return;
+    events.unsubscribe('$_id-erp');
+    _monitoring = false;
     _connected = false;
     _pending.clear();
     _generation++;
+  }
+
+  bool _monitoring = false;
+  void _monitorCancellation() {
+    if (_monitoring) return;
+    events.subscribe(
+      'separar.update.listen',
+      EventListenerModel(
+        id: '$_id-erp',
+        allEvent: true,
+        event: Event.update,
+        callback: (event) {
+          if (!_connected) return;
+          final rows = event.data?['Data'];
+          if (rows is! List) return;
+          for (final row in rows) {
+            if (row is! Map || row['Situacao'] != 'CANCELADA') continue;
+            try {
+              active.accept(SeparateConsultationModel.fromJson(Map<String, dynamic>.from(row)));
+            } catch (error, stack) {
+              AppLogger.warning(
+                'Cancelamento inválido na consulta de separação',
+                tag: 'DocumentFinalizationEvents',
+                error: error,
+                stackTrace: stack,
+              );
+            }
+          }
+        },
+      ),
+    );
+    _monitoring = true;
+  }
+
+  Future<void> _checkDocument(int company, int id, int generation) async {
+    final fresh = (await documents.selectConsultation(
+      QueryBuilder()
+        ..equals('CodEmpresa', company)
+        ..equals('CodSepararEstoque', id),
+    )).single;
+    if (generation != _generation) return;
+    if (fresh.codEmpresa != company || fresh.codSepararEstoque != id || fresh.situacao.code == 'NÃO LOCALIZADO') {
+      throw StateError('Documento divergente na reconexão.');
+    }
+    active.accept(fresh);
+    active.verified(company, id);
   }
 
   void _connectionChanged() {
@@ -123,10 +171,36 @@ class DocumentFinalizationEvents {
     _connected = connected;
     _published.clear();
     _generation++;
-    if (_connected) unawaited(_recover(_generation));
+    if (!_connected) {
+      active.suspendEditors();
+      return;
+    }
+    active.revalidate = (company, id) async {
+      if (!_connected) throw StateError('Servidor desconectado.');
+      await _checkDocument(company, id, _generation);
+    };
+    _monitorCancellation();
+    unawaited(_recover(_generation));
   }
 
   Future<void> _recover(int generation) async {
+    // O ERP pode ter cancelado também o único percurso durante a queda.
+    active.suspendEditors();
+    final editors = active.editing;
+    for (final (company, id) in editors) {
+      if (generation != _generation) return;
+      try {
+        await _checkDocument(company, id, generation);
+      } catch (error, stack) {
+        AppLogger.warning(
+          'Falha ao revalidar documento em edição',
+          tag: 'DocumentFinalizationEvents',
+          error: error,
+          stackTrace: stack,
+        );
+      }
+    }
+    if (generation != _generation) return;
     final recent = _known.entries.toList().reversed;
     try {
       if (recoverPending != null) await recoverPending!();
@@ -145,13 +219,22 @@ class DocumentFinalizationEvents {
       final company = document.codEmpresa;
       final id = document.codSepararEstoque;
       try {
-        final route = (await routes.select(
+        if (active.cancelled(company, id)) continue;
+        final paths = (await routes.select(
           QueryBuilder()
             ..equals('CodEmpresa', company)
             ..equals('Origem', 'SE')
             ..equals('CodOrigem', id)
             ..allRows(orderField: 'CodCarrinhoPercurso'),
-        )).where((path) => path.situacao != ExpeditionCartSituation.cancelada).single;
+        )).where((path) => path.situacao != ExpeditionCartSituation.cancelada);
+        if (generation != _generation) return;
+        if (paths.length != 1 && !editors.contains((company, id))) {
+          await _checkDocument(company, id, generation);
+          if (generation != _generation) return;
+          if (active.cancelled(company, id)) continue;
+        }
+        if (paths.isEmpty) continue;
+        final route = paths.single;
         if (generation != _generation) return;
         if (route.codEmpresa != company ||
             route.origem.code != 'SE' ||
@@ -312,6 +395,10 @@ class DocumentFinalizationEvents {
         ).wait;
         if (!current()) return null;
         final document = rows.single;
+        if (document.codEmpresa == key.company && document.codSepararEstoque == key.separation) {
+          active.accept(document);
+          if (active.cancelled(key.company, key.separation)) return null;
+        }
         final route = paths.single;
         if (document.codEmpresa != key.company ||
             document.codSepararEstoque != key.separation ||

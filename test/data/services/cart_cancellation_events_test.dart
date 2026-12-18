@@ -76,6 +76,7 @@ class _Events extends Fake implements EventService {
         'separacao.falta.correcao.listen',
         'separacao.item.delete.listen',
         'separacao.finalizar.listen',
+        'separar.update.listen',
         'conferencia.carrinho.agrupar.listen',
         'conferencia.carrinho.desagrupar.listen',
         'separacao.carrinho.salvar.listen',
@@ -666,8 +667,11 @@ void main() {
       expect(calls, 3);
       monitor.setOperator(2);
       expect(calls, 3);
+      monitor.active.accept(SeparateConsultationModel.fromJson({...documents.row.toJson(), 'Situacao': 'CANCELADA'}));
+      expect(monitor.active.cancelled(1, 12), isTrue);
       server = 'two';
       backgroundSocket.connectState(true);
+      expect(monitor.active.cancelled(1, 12), isFalse);
       expect(calls, 4);
       monitor.setOperator(null);
       backgroundSocket.connectState(false);
@@ -1249,6 +1253,69 @@ void main() {
         expect(list, hasLength(other == 'CANCELADA' ? 1 : 0));
       });
     }
+
+    test('ERP cancela somente a chave de Data sem Session, ignorando Mutation de carrinho', () {
+      final active = service.finalizations!.active;
+      final row = {...documents.row.toJson(), 'Situacao': 'CANCELADA'};
+      final listener = events.listeners['separar.update.listen']!;
+      listener.callback(
+        BasicEventModel.create(
+          data: {
+            'Mutation': [row],
+          },
+          eventType: Event.update,
+        ),
+      );
+      expect(active.cancelled(1, 12), isFalse);
+      listener.callback(
+        BasicEventModel.create(
+          data: {
+            'Data': [{}, row, row],
+          },
+          eventType: Event.update,
+        ),
+      );
+      expect(active.cancelled(1, 12), isTrue);
+      expect(active.cancelled(2, 12), isFalse);
+      expect(active.cancelled(1, 13), isFalse);
+      expect(active.current(documents.row).situacao.code, 'CANCELADA');
+    });
+
+    for (final editing in [true, false]) {
+      test('reconexão recupera cancelamento ERP sem percurso ativo, edição $editing', () async {
+        final active = service.finalizations!.active;
+        final original = documents.row;
+        active.watch(service, () => [original]);
+        if (editing) active.edit(service, 1, 12);
+        socket.connectState(false);
+        expect(active.blocked(1, 12), editing);
+        documents.row = SeparateConsultationModel.fromJson({...original.toJson(), 'Situacao': 'CANCELADA'});
+        routes.row = ExpeditionCartRouteModel.fromJson({...context, 'Situacao': 'CANCELADA'});
+        socket.connectState(true);
+        await Future<void>.delayed(Duration.zero);
+        expect(active.cancelled(1, 12), isTrue);
+        expect(list, isEmpty);
+      });
+    }
+
+    test('releitura divergente mantém bloqueio até consulta exata sem inferir cancelamento pelo percurso', () async {
+      final active = service.finalizations!.active;
+      active.edit(service, 1, 12);
+      socket.connectState(false);
+      final original = documents.row;
+      documents.row = SeparateConsultationModel.fromJson({
+        ...original.toJson(),
+        'CodEmpresa': 2,
+        'Situacao': 'CANCELADA',
+      });
+      socket.connectState(true);
+      await Future<void>.delayed(Duration.zero);
+      expect(active.blocked(1, 12), isTrue);
+      expect(active.cancelled(1, 12), isFalse);
+      documents.row = original;
+      await active.revalidate!(1, 12);
+      expect(active.blocked(1, 12), isFalse);
+    });
 
     test('reconecta documento ativo sem aviso fora dos 16 recentes e exige V26', () async {
       final monitor = service.finalizations!;
