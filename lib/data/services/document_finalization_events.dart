@@ -54,7 +54,7 @@ class DocumentFinalizationEvents {
   }
   final ActiveSeparations active;
   final Future<void> Function()? recoverPending;
-  final Future<void> Function(int, int)? recoverCancelled;
+  final Future<bool> Function(int, int)? recoverCancelled;
   final ISeparationFinalizationRepository separations;
 
   final EventService events;
@@ -180,7 +180,12 @@ class DocumentFinalizationEvents {
             if (data is! List || data.length != 1 || data.single is! Map) return;
             final row = data.single as Map;
             try {
-              active.lock!.receive(CancellationStatus.parse(row));
+              final status = CancellationStatus.parse(row);
+              if (status.status == 'CANCELADA' && active.cancelled(status.company, status.document)) {
+                if (acceptsCompany(status.company)) unawaited(_reviewCancelled(status.company, status.document));
+                return;
+              }
+              active.lock!.receive(status);
             } catch (error, stack) {
               AppLogger.warning(
                 'Aviso de bloqueio inválido',
@@ -200,20 +205,35 @@ class DocumentFinalizationEvents {
   }
 
   final _reviews = <(int, int, int)>{};
+  final _reviewing = <(int, int, int), bool>{};
 
   Future<void> _reviewCancelled(int company, int id) async {
+    final recover = recoverCancelled;
     final key = (_generation, company, id);
-    if (!_reviews.add(key)) return;
+    if (recover == null || _reviews.contains(key)) return;
+    if (_reviewing.containsKey(key)) {
+      _reviewing[key] = true;
+      return;
+    }
     try {
-      await recoverCancelled?.call(company, id);
-    } catch (error, stack) {
-      _reviews.remove(key);
-      AppLogger.warning(
-        'Pendência preservada após cancelamento pelo ERP',
-        tag: 'DocumentFinalizationEvents',
-        error: error,
-        stackTrace: stack,
-      );
+      do {
+        _reviewing[key] = false;
+        try {
+          if (await recover(company, id)) {
+            if (key.$1 == _generation) _reviews.add(key);
+            return;
+          }
+        } catch (error, stack) {
+          AppLogger.warning(
+            'Pendência preservada após cancelamento pelo ERP',
+            tag: 'DocumentFinalizationEvents',
+            error: error,
+            stackTrace: stack,
+          );
+        }
+      } while (key.$1 == _generation && _reviewing[key] == true);
+    } finally {
+      _reviewing.remove(key);
     }
   }
 

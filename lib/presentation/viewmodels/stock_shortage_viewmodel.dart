@@ -2,9 +2,12 @@ import 'package:flutter/foundation.dart';
 
 import 'package:data7_expedicao/core/results/index.dart';
 import 'package:data7_expedicao/domain/models/stock_shortage.dart';
+import 'package:data7_expedicao/domain/models/situation/situation_model.dart';
 import 'package:data7_expedicao/domain/services/i_app_config_service.dart';
 import 'package:data7_expedicao/domain/services/i_user_session_service.dart';
 import 'package:data7_expedicao/domain/usecases/stock_shortage/stock_shortage_use_case.dart';
+
+typedef _Identity = ({String scope, int login, int company, int user, int sector});
 
 class StockShortageViewModel extends ChangeNotifier {
   final StockShortageUseCase useCase;
@@ -19,38 +22,73 @@ class StockShortageViewModel extends ChangeNotifier {
   bool saved = false;
   bool isCorrection = false;
   String? error;
-  String? _scope;
-  int _user = 0;
-  int _sector = 0;
+  _Identity? _loaded;
   bool _disposed = false;
   void _notify() {
     if (!_disposed) notifyListeners();
   }
 
-  Future<String> _identity() async {
-    final user = (await users.loadUserSession())?.userSystemModel;
-    if (user == null) throw const StockShortageFailure('Selecione o operador antes de informar falta.');
-    _user = user.codUsuario;
-    _sector = user.codSetorEstoque ?? 0;
-    return '${config.getApiConfig().fullUrl}|$_user';
+  Future<_Identity> _identity(StockShortageLine line) async {
+    final login = await users.loadUserSession();
+    final user = login?.userSystemModel;
+    if (login == null ||
+        login.ativo != Situation.ativo ||
+        user == null ||
+        user.ativo != Situation.ativo ||
+        user.codUsuario <= 0 ||
+        user.codEmpresa != line.company) {
+      throw const StockShortageFailure('Confira a empresa e o operador antes de informar falta.');
+    }
+    return (
+      scope: '${config.getApiConfig().fullUrl}|${user.codUsuario}',
+      login: login.codLoginApp,
+      company: line.company,
+      user: user.codUsuario,
+      sector: user.codSetorEstoque ?? 0,
+    );
+  }
+
+  void _invalidateContext() {
+    _loaded = null;
+    context = null;
+    // A pendência persistida será lida novamente no escopo do operador.
+    pending = null;
+  }
+
+  void _check(bool Function()? allowed) {
+    if (_disposed || allowed?.call() == false) {
+      _invalidateContext();
+      throw const StockShortageFailure('A separação mudou. Recarregue o contexto antes de continuar.');
+    }
   }
 
   Future<void> load(StockShortageLine line, {required bool correction}) async {
-    if (busy) return;
+    if (busy || _disposed) return;
+    final allowed = useCase.beginEdit?.call(line.company, line.separation);
+    _invalidateContext();
     busy = true;
     error = null;
-    context = null;
     saved = false;
     isCorrection = correction;
     _notify();
     try {
-      _scope = await _identity();
-      pending = await useCase.store.read(_scope!, line);
+      final identity = await _identity(line);
+      _check(allowed);
+      final previous = await useCase.store.read(identity.scope, line);
+      _check(allowed);
+      _loaded = identity;
+      pending = previous;
       if (pending != null) {
         error = 'Resultado não confirmado. Verifique a operação anterior antes de fazer outro lançamento.';
         return;
       }
-      var result = await useCase.repository.context(line, user: _user, sector: _sector, correction: correction);
+      var result = await useCase.repository.context(
+        line,
+        user: identity.user,
+        sector: identity.sector,
+        correction: correction,
+      );
+      _check(allowed);
       final failure = result.exceptionOrNull();
       final message = failure is AppFailure ? failure.userMessage.toLowerCase() : '';
       final existingOccurrence =
@@ -63,8 +101,9 @@ class StockShortageViewModel extends ChangeNotifier {
       if (!correction &&
           (existingOccurrence || (result.getOrNull()?.shortage.scaledValue ?? BigInt.zero) > BigInt.zero)) {
         isCorrection = true;
-        result = await useCase.repository.context(line, user: _user, sector: _sector, correction: true);
+        result = await useCase.repository.context(line, user: identity.user, sector: identity.sector, correction: true);
       }
+      _check(allowed);
       result.fold((value) => context = value, (failure) => error = AppFailure.forUser(failure));
     } catch (failure) {
       error = AppFailure.forUser(failure);
@@ -80,12 +119,16 @@ class StockShortageViewModel extends ChangeNotifier {
     required String reason,
     required Map<String, dynamic> selection,
   }) async {
-    if (busy || saved) return;
+    if (busy || saved || _disposed) return;
+    final allowed = useCase.beginEdit?.call(line.company, line.separation);
     busy = true;
     error = null;
     _notify();
     try {
-      if (_scope == null || await _identity() != _scope) {
+      final identity = await _identity(line);
+      _check(allowed);
+      if (identity != _loaded) {
+        _invalidateContext();
         throw const StockShortageFailure('Operador ou servidor mudou. Reabra a tela no destino original.');
       }
       final current = context;
@@ -97,13 +140,14 @@ class StockShortageViewModel extends ChangeNotifier {
                   context: current,
                   input: input,
                   reason: reason,
-                  user: _user,
-                  sector: _sector,
+                  user: identity.user,
+                  sector: identity.sector,
                   session: session() ?? '',
                   selection: selection,
                 ));
-      final result = await useCase(_scope!, line, command);
-      pending = await useCase.store.read(_scope!, line);
+      final result = await useCase(identity.scope, line, command);
+      if (_disposed) return;
+      pending = await useCase.store.read(identity.scope, line);
       result.fold((_) => saved = true, (failure) => error = AppFailure.forUser(failure));
       if (pending != null) error = 'Resultado não confirmado. ${error ?? ''} Reenvie a mesma operação para verificar.';
       if (!saved && pending == null) context = null;

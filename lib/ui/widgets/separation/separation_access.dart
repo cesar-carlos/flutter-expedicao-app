@@ -40,12 +40,13 @@ class _SeparationAccessState extends State<SeparationAccess> {
     _opened = false;
     final company = widget.company;
     final document = widget.document;
-    scheduleMicrotask(() async {
+    scheduleMicrotask(() {
       if (!mounted || _identity != widget.active.identity || company != widget.company || document != widget.document) {
         return;
       }
-      await lock.refresh(company, document);
-      if (mounted && company == widget.company && document == widget.document) setState(() => _entering = false);
+      // A partir daqui a fase da consulta mais recente controla a abertura.
+      _entering = false;
+      unawaited(lock.refresh(company, document));
     });
   }
 
@@ -79,12 +80,7 @@ class _SeparationAccessState extends State<SeparationAccess> {
   }
 
   void _changed() {
-    final phase = widget.active.lock?.phase(widget.company, widget.document);
-    _ended.value =
-        _identity != widget.active.identity ||
-        widget.active.cancelled(widget.company, widget.document) ||
-        phase == CancellationPhase.locked ||
-        phase == CancellationPhase.failed;
+    _ended.value = _identity != widget.active.identity || widget.active.blocked(widget.company, widget.document);
     if (mounted) setState(() {});
   }
 

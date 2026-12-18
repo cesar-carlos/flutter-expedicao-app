@@ -101,7 +101,11 @@ class _AddCartScreenState extends State<AddCartScreen> {
               Selector<AddCartViewModel, bool>(
                 selector: (_, viewModel) => viewModel.isScanning,
                 builder: (context, isScanning, _) {
-                  return BarcodeScanner(onBarcodeScanned: _viewModel.scanBarcode, isLoading: isScanning);
+                  return BarcodeScanner(
+                    beginScan: _viewModel.beginScan,
+                    onBarcodeScanned: _viewModel.scanBarcode,
+                    isLoading: isScanning,
+                  );
                 },
               ),
               const SizedBox(height: 24),

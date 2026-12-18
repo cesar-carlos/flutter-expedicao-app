@@ -1,3 +1,7 @@
+import 'dart:async';
+import 'package:data7_expedicao/domain/models/user/app_user.dart';
+import 'package:data7_expedicao/domain/services/active_separations.dart';
+import 'package:data7_expedicao/domain/services/separation_cancellation_lock.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:data7_expedicao/core/results/index.dart';
@@ -10,6 +14,13 @@ import 'package:data7_expedicao/ui/screens/stock_shortage_screen.dart';
 import '../../support/fake_user_session_service.dart';
 import '../../domain/usecases/stock_shortage/stock_shortage_use_case_test.dart'
     show MemoryPendingStore, FakeShortageRepository, shortageContext;
+
+class _DelayedSession extends FakeUserSessionService {
+  final waiting = Completer<AppUser?>();
+  int reads = 0;
+  @override
+  Future<AppUser?> loadUserSession() => ++reads == 1 ? super.loadUserSession() : waiting.future;
+}
 
 class _Config extends Fake implements IAppConfigService {
   @override
@@ -46,6 +57,71 @@ void main() {
       ),
     );
     await tester.pumpAndSettle();
+  }
+
+  for (final scenario in ['bloqueio', 'reconexão', 'outro login', 'descarte']) {
+    test('falta interrompida por $scenario durante a identificação não cria pendência nem envia', () async {
+      final session = _DelayedSession();
+      const row = {
+        'CodEmpresa': 1,
+        'CodSepararEstoque': 20,
+        'Situacao': 'SEPARANDO',
+        'Bloqueado': false,
+        'SegundosRestantes': 0,
+      };
+      final active = ActiveSeparations()
+        ..enableLock((_, _) async => CancellationStatus.parse(row), (_, _) {}, (_, _) {});
+      final lock = active.lock!..connection(true);
+      final store = MemoryPendingStore();
+      final model = StockShortageViewModel(
+        useCase: StockShortageUseCase(
+          repository: repo,
+          store: store,
+          beginEdit: active.beginEdit,
+          newOperation: () => '20000000-0000-4000-8000-000000000001',
+        ),
+        users: session,
+        config: _Config(),
+        session: () => 'session',
+      );
+      final line = shortageContext().line;
+      await model.load(line, correction: false);
+      expect(model.context, isNotNull);
+      final saving = model.save(
+        line,
+        input: '3',
+        reason: 'Falta',
+        selection: const {'CodCarrinho': 5, 'CodCarrinhoPercurso': 6, 'ItemCarrinhoPercurso': '00001'},
+      );
+      var user = FakeUserSessionService.defaultLoggedInAppUser();
+      switch (scenario) {
+        case 'bloqueio':
+          lock.receive(CancellationStatus.parse({...row, 'Bloqueado': true, 'SegundosRestantes': 10}));
+          await lock.refresh(1, 20);
+        case 'reconexão':
+          active.suspendEditors();
+          active.verified(1, 20);
+        case 'outro login':
+          user = user.copyWith(codLoginApp: user.codLoginApp + 1);
+        case 'descarte':
+          model.dispose();
+      }
+      session.waiting.complete(user);
+      await saving;
+      expect(repo.calls, isEmpty);
+      expect(store.values, isEmpty);
+      expect(model.saved, isFalse);
+      if (scenario != 'descarte') {
+        expect(model.error, isNotEmpty);
+        expect(model.context, isNull);
+        if (scenario == 'bloqueio') {
+          await model.load(line, correction: false);
+          expect(model.context, isNotNull);
+          expect(repo.calls, isEmpty);
+        }
+        model.dispose();
+      }
+    });
   }
 
   testWidgets('restaura observação salva ao reabrir e permite corrigir o texto', (tester) async {

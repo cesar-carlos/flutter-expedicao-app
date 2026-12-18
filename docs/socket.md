@@ -126,6 +126,20 @@ Se a consulta impedir o envio de uma falta de estoque, o coletor retira apenas
 a pendência criada nessa tentativa. Preserva uma pendência anterior do mesmo
 UUID e as tentativas cujo envio já começou e ficou sem resposta confirmada.
 
+A proteção da bipagem começa ao receber os primeiros caracteres, antes da
+espera pelo restante do código. Para registrar ou corrigir falta, o coletor
+confere a empresa, o login, o operador, o setor e o servidor e descarta a ação
+se a separação for bloqueada durante a identificação. Recarregar o contexto
+consulta as pendências do operador sem reenviar o lançamento.
+
+Uma liberação recebida durante a consulta de entrada ou expiração inicia nova
+leitura. Se outros avisos chegarem durante essa leitura e o resultado ainda
+indicar bloqueio ou falha, o coletor agrupa os avisos em uma nova consulta.
+Na reconexão, as confirmações locais são fechadas e os avisos de emergência e
+de sessão permanecem na tela. A revisão de um cancelamento definitivo só é
+considerada concluída quando não há mais pendência no mesmo escopo. Se houver
+pendência, um novo aviso permite outra revisão sem repetir a gravação.
+
 Após o commit, o ERP chama o POST de notificação. O coletor também escuta
 `separar.update.listen`. O JSON textual contém `Data` com linhas de
 `separar.consulta`, sem `Session` nem `Mutation`. O leitor CRUD ignora

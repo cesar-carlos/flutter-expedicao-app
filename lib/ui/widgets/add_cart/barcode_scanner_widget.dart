@@ -13,8 +13,9 @@ import 'package:data7_expedicao/ui/widgets/card_picking/components/scanner_prefe
 class BarcodeScanner extends StatefulWidget {
   final Function(String) onBarcodeScanned;
   final bool isLoading;
+  final bool Function() Function() beginScan;
 
-  const BarcodeScanner({super.key, required this.onBarcodeScanned, this.isLoading = false});
+  const BarcodeScanner({super.key, required this.onBarcodeScanned, required this.beginScan, this.isLoading = false});
 
   @override
   State<BarcodeScanner> createState() => _BarcodeScannerState();
@@ -71,15 +72,33 @@ class _BarcodeScannerState extends State<BarcodeScanner> {
     widget.onBarcodeScanned(trimmed);
   }
 
-  void _onScannerInput() {
-    if (_coordinator.isBroadcastActive) return;
-    if (_keyboardEnabled || _barcodeController.text.isEmpty) return;
+  bool Function()? _inputAllowed;
 
-    _scannerService.processBarcodeInputWithControlDetection(
-      _barcodeController.text,
-      (barcode) => _processScannedCode(),
-      () => _processScannedCode(),
-    );
+  void _onScannerInput() {
+    if (_barcodeController.text.isEmpty) {
+      _inputAllowed = null;
+      return;
+    }
+    // Um leitor sem Enter pode entregar o mesmo código em várias parcelas.
+    final allowed = _inputAllowed ??= widget.beginScan();
+    if (!allowed()) {
+      _barcodeController.clear();
+      return;
+    }
+    if (_coordinator.isBroadcastActive || _keyboardEnabled) return;
+    final input = _barcodeController.text;
+    void complete() {
+      if (!mounted || _keyboardEnabled || !identical(_inputAllowed, allowed) || _barcodeController.text != input) {
+        return;
+      }
+      if (!allowed()) {
+        _barcodeController.clear();
+        return;
+      }
+      _processBarcode(input.trim());
+    }
+
+    _scannerService.processBarcodeInputWithControlDetection(input, (_) => complete(), complete);
   }
 
   void _processBarcode(String text) {
@@ -95,11 +114,6 @@ class _BarcodeScannerState extends State<BarcodeScanner> {
         if (mounted) _focusNode.requestFocus();
       });
     }
-  }
-
-  void _processScannedCode() {
-    final text = _barcodeController.text.trim();
-    _processBarcode(text);
   }
 
   Future<void> _toggleKeyboard() async {
@@ -274,6 +288,10 @@ class _BarcodeScannerState extends State<BarcodeScanner> {
   }
 
   void _onScanPressed() {
+    if (_inputAllowed?.call() != true) {
+      _barcodeController.clear();
+      return;
+    }
     final text = _barcodeController.text.trim();
     _processBarcode(text);
   }

@@ -671,6 +671,63 @@ void main() {
       expect(active.blocked(1, 12), isFalse);
     });
 
+    test('aviso definitivo só é deduplicado após resolver a pendência de carrinho', () async {
+      final bus = _Events();
+      var reviews = 0;
+      final monitor = DocumentFinalizationEvents(
+        bus,
+        _Socket(),
+        checks,
+        routes,
+        documents,
+        receipts,
+        recoverCancelled: (company, doc) async {
+          expect((company, doc), (1, 12));
+          return ++reviews == 3;
+        },
+        readCancellation: (_, _) async => throw StateError('cancelamento definitivo'),
+      );
+      monitor.start((_, _, _) {});
+      addTearDown(monitor.stop);
+      void notifyErp() => bus.listeners['separar.update.listen']!.callback(
+        BasicEventModel.create(
+          data: {
+            'Data': [
+              {...documents.row.toJson(), 'Situacao': 'CANCELADA'},
+            ],
+          },
+          eventType: Event.update,
+        ),
+      );
+      void notifyLock() => bus.listeners['separacao.cancelamento.listen']!.callback(
+        BasicEventModel.create(
+          data: {
+            'Data': [
+              {
+                'CodEmpresa': 1,
+                'CodSepararEstoque': 12,
+                'Situacao': 'CANCELADA',
+                'Bloqueado': false,
+                'SegundosRestantes': 0,
+              },
+            ],
+          },
+          eventType: Event.update,
+        ),
+      );
+      notifyLock();
+      notifyErp();
+      notifyErp();
+      await Future<void>.delayed(Duration.zero);
+      expect(reviews, 2);
+      notifyLock();
+      await Future<void>.delayed(Duration.zero);
+      notifyErp();
+      notifyLock();
+      expect(reviews, 3);
+      expect(monitor.active.cancelled(1, 12), isTrue);
+    });
+
     test('bloqueio remoto e reconexão consultam antes de liberar e preservam cancelamento terminal', () async {
       final bus = _Events();
       final connection = _Socket();
@@ -693,6 +750,7 @@ void main() {
         receipts,
         recoverCancelled: (_, _) async {
           reviews++;
+          return true;
         },
         readCancellation: (company, id) async {
           queries++;

@@ -52,6 +52,8 @@ class SeparationCancellationLock {
   final _phases = <SeparationKey, CancellationPhase>{};
   final _timers = <SeparationKey, Timer>{};
   final _requests = <SeparationKey, int>{};
+  final _releaseReads = <SeparationKey, int>{};
+  final _repeatRelease = <SeparationKey>{};
   final _invalidated = <SeparationKey, int>{};
   int _serial = 0;
   int _connection = 0;
@@ -68,6 +70,8 @@ class SeparationCancellationLock {
     }
     _timers.clear();
     _requests.clear();
+    _releaseReads.clear();
+    _repeatRelease.clear();
     if (reset) {
       _invalidated.clear();
       _phases.clear();
@@ -91,7 +95,10 @@ class SeparationCancellationLock {
       // Uma repetição não deve reiniciar os dez segundos. Se houve outra
       // reserva, a consulta no primeiro prazo confirma e reagenda a espera.
       if (row.locked && _timers.containsKey(key)) return;
-      if (!row.locked && _requests.containsKey(key)) return;
+      if (!row.locked && _requests[key] != null && _releaseReads[key] == _requests[key]) {
+        _repeatRelease.add(key);
+        return;
+      }
     }
     _requests.remove(key);
     _timers.remove(key)?.cancel();
@@ -99,7 +106,7 @@ class SeparationCancellationLock {
       _apply(key, row);
     } else {
       // A liberação pode pertencer a outra janela de cancelamento.
-      unawaited(refresh(row.company, row.document));
+      unawaited(_refresh(row.company, row.document, afterRelease: true));
     }
   }
 
@@ -123,13 +130,20 @@ class SeparationCancellationLock {
     }
   }
 
-  Future<bool> refresh(int company, int document, {bool beforeWrite = false}) async {
+  Future<bool> refresh(int company, int document, {bool beforeWrite = false}) =>
+      _refresh(company, document, beforeWrite: beforeWrite);
+
+  Future<bool> _refresh(int company, int document, {bool beforeWrite = false, bool afterRelease = false}) async {
     final key = (company, document);
     if (_phases[key] == CancellationPhase.cancelled || (beforeWrite && _phases.containsKey(key))) return false;
     final serial = ++_serial;
     final connection = _connection;
     final epoch = revision(company, document);
-    if (!beforeWrite) _requests[key] = serial;
+    if (!beforeWrite) {
+      _requests[key] = serial;
+      _repeatRelease.remove(key);
+      if (afterRelease) _releaseReads[key] = serial;
+    }
     bool current() =>
         connection == _connection && (beforeWrite ? epoch == revision(company, document) : _requests[key] == serial);
     _timers.remove(key)?.cancel();
@@ -158,7 +172,14 @@ class SeparationCancellationLock {
       }
       return false;
     } finally {
-      if (_requests[key] == serial) _requests.remove(key);
+      if (_releaseReads[key] == serial) _releaseReads.remove(key);
+      if (_requests[key] == serial) {
+        _requests.remove(key);
+        // Um aviso durante a consulta pode ser mais recente que a reserva lida.
+        if (_repeatRelease.remove(key) && _phases.containsKey(key)) {
+          unawaited(_refresh(company, document, afterRelease: true));
+        }
+      }
     }
   }
 

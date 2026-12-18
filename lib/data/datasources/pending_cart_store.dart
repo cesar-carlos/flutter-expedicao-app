@@ -62,8 +62,8 @@ class PendingCartStore {
     }
   }
 
-  /// Um aviso pode chegar enquanto a revisão anterior ainda consulta o servidor.
-  Future<void> recoverDocument(int company, int document) async {
+  /// Retorna true apenas quando não resta pendência no mesmo escopo.
+  Future<bool> recoverDocument(int company, int document) async {
     final initial = generation();
     // Marque a consulta em curso antes de aguardar a sessão. A liberação
     // confere o escopo completo antes de fazer a próxima leitura.
@@ -71,18 +71,20 @@ class PendingCartStore {
       final active = entry.value;
       if (active.generation == initial && entry.key == '${_prefix(active)}$company/$document') {
         _queued[entry.key] = active;
-        return;
+        return false;
       }
     }
     final s = await scope();
     final key = '${_prefix(s)}$company/$document';
     final box = await _box();
-    if (s.generation != initial || generation() != initial || !box.containsKey(key)) return;
+    if (s.generation != initial || generation() != initial) return false;
+    if (!box.containsKey(key)) return true;
     if (_running.containsKey(key)) {
       _queued[key] = s;
-      return;
+      return false;
     }
     await _recover(box, key, s);
+    return generation() == initial && await scope() == s && !box.containsKey(key);
   }
 
   Future<void> recoverCarts(int company, Set<int> carts) async {

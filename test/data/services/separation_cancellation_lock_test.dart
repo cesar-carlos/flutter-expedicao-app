@@ -201,6 +201,49 @@ void main() {
     });
   });
 
+  for (final fails in [true, false]) {
+    test('liberação durante a consulta de expiração supera leitura antiga (falha: $fails)', () {
+      fakeAsync((time) {
+        final old = Completer<CancellationStatus>();
+        final fresh = Completer<CancellationStatus>();
+        var reads = 0;
+        final active = monitor((_, _) => ++reads == 1 ? old.future : fresh.future);
+        final lock = active.lock!;
+        lock.receive(CancellationStatus.parse(held));
+        time.elapse(const Duration(seconds: 10));
+        expect(reads, 1);
+        lock.receive(CancellationStatus.parse(open));
+        expect(reads, 2);
+        if (fails) {
+          old.completeError(StateError('consulta anterior'));
+        } else {
+          old.complete(CancellationStatus.parse(held));
+        }
+        time.flushMicrotasks();
+        expect(active.blocked(1, 32), isTrue);
+        fresh.complete(CancellationStatus.parse(open));
+        time.flushMicrotasks();
+        expect(active.blocked(1, 32), isFalse);
+        time.elapse(const Duration(seconds: 12));
+        expect(reads, 2);
+      });
+    });
+  }
+
+  test('liberações durante a releitura inconclusiva agrupam uma consulta adicional', () async {
+    final old = Completer<CancellationStatus>();
+    var reads = 0;
+    final active = monitor((_, _) async => ++reads == 1 ? old.future : CancellationStatus.parse(open));
+    for (var i = 0; i < 3; i++) {
+      active.lock!.receive(CancellationStatus.parse(open));
+    }
+    expect(reads, 1);
+    old.complete(CancellationStatus.parse(held));
+    await Future<void>.delayed(Duration.zero);
+    expect(reads, 2);
+    expect(active.blocked(1, 32), isFalse);
+  });
+
   test('liberação atrasada, resposta antiga, troca de servidor e cancelamento definitivo', () async {
     final queries = <Completer<CancellationStatus>>[];
     final active = monitor((_, _) {

@@ -1,3 +1,11 @@
+import 'dart:async';
+import 'package:data7_expedicao/core/services/barcode_broadcast_service.dart';
+import 'package:data7_expedicao/core/services/barcode_scanner_service.dart';
+import 'package:data7_expedicao/di/locator.dart';
+import 'package:data7_expedicao/domain/models/api_config.dart';
+import 'package:data7_expedicao/presentation/viewmodels/config_viewmodel.dart';
+import 'package:data7_expedicao/ui/widgets/add_cart/barcode_scanner_widget.dart';
+import 'package:data7_expedicao/ui/widgets/common/dialog_routes.dart';
 import 'package:data7_expedicao/domain/services/separation_cancellation_lock.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -7,6 +15,13 @@ import 'package:data7_expedicao/core/network/socket_request_helper.dart';
 import 'package:data7_expedicao/domain/models/separate_consultation_model.dart';
 import 'package:data7_expedicao/domain/services/active_separations.dart';
 import 'package:data7_expedicao/ui/widgets/separation/separation_access.dart';
+
+class _Config extends Fake implements ConfigViewModel {
+  @override
+  void loadConfigSilent() {}
+  @override
+  ApiConfig get currentConfig => const ApiConfig(apiUrl: 'test', apiPort: 3001);
+}
 
 class _Socket {
   String get id => 'session';
@@ -62,6 +77,121 @@ void main() {
     await tester.pump();
     expect(find.text('Sessão alterada'), findsOneWidget);
     expect(find.text('Bipar', skipOffstage: false), findsNothing);
+  });
+
+  testWidgets('bipagem parcial antes do bloqueio não volta ao liberar durante o debounce', (tester) async {
+    final scanner = BarcodeScannerService();
+    locator.registerSingleton(scanner);
+    locator.registerSingleton(BarcodeBroadcastService());
+    locator.registerSingleton<ConfigViewModel>(_Config());
+    addTearDown(() async {
+      scanner.dispose();
+      await locator.unregister<ConfigViewModel>();
+      await locator.unregister<BarcodeBroadcastService>();
+      await locator.unregister<BarcodeScannerService>();
+    });
+    const row = {...keys, 'Situacao': 'AGUARDANDO', 'Bloqueado': false, 'SegundosRestantes': 0};
+    final active = ActiveSeparations()..enableLock((_, _) async => CancellationStatus.parse(row), (_, _) {}, (_, _) {});
+    final lock = active.lock!..connection(true);
+    final scans = <String>[];
+    await tester.pumpWidget(
+      MaterialApp(
+        home: Scaffold(
+          body: BarcodeScanner(beginScan: () => active.beginEdit(1, 32), onBarcodeScanned: scans.add),
+        ),
+      ),
+    );
+    await tester.pump();
+    await tester.enterText(find.byType(TextFormField), '12345678');
+    expect(scans, isEmpty);
+    lock.receive(CancellationStatus.parse({...row, 'Bloqueado': true, 'SegundosRestantes': 10}));
+    await lock.refresh(1, 32);
+    await tester.pump(scanner.debounceTimeout);
+    expect(scans, isEmpty);
+    await tester.enterText(find.byType(TextFormField), '1234');
+    lock.receive(CancellationStatus.parse({...row, 'Bloqueado': true, 'SegundosRestantes': 10}));
+    await lock.refresh(1, 32);
+    await tester.enterText(find.byType(TextFormField), '12345678');
+    await tester.pump(scanner.debounceTimeout);
+    expect(scans, isEmpty);
+    await tester.enterText(find.byType(TextFormField), '87654321');
+    await tester.pump(scanner.debounceTimeout);
+    expect(scans, ['87654321']);
+    await tester.pumpWidget(const SizedBox.shrink());
+  });
+
+  testWidgets('reconexão fecha confirmação de salvamento e preserva o aviso de emergência', (tester) async {
+    final active = ActiveSeparations();
+    final notice = DialogHandle();
+    late BuildContext page;
+    await tester.pumpWidget(
+      MaterialApp(
+        home: SeparationAccess(
+          active: active,
+          company: 1,
+          document: 32,
+          child: Builder(
+            builder: (context) {
+              page = context;
+              return const Scaffold(body: Text('Picking'));
+            },
+          ),
+        ),
+      ),
+    );
+    final confirmation = DialogRoutes.show<bool>(
+      context: page,
+      builder: (_) => const AlertDialog(title: Text('Salvar carrinho?')),
+    );
+    await tester.pumpAndSettle();
+    expect(find.text('Salvar carrinho?'), findsOneWidget);
+    unawaited(notice.show(page, (_) => const AlertDialog(title: Text('Emergência')), notice: true));
+    await tester.pumpAndSettle();
+    active.suspendEditors();
+    active.failVerification(1, 32);
+    await tester.pumpAndSettle();
+    expect(find.text('Salvar carrinho?', skipOffstage: false), findsNothing);
+    expect(await confirmation, isNull);
+    expect(find.text('Emergência'), findsOneWidget);
+    notice.close();
+    await tester.pumpAndSettle();
+    expect(find.textContaining('Falha na consulta'), findsOneWidget);
+    active.verified(1, 32);
+    await tester.pump();
+    expect(find.text('Picking'), findsOneWidget);
+  });
+
+  testWidgets('liberação confirmada abre o scanner mesmo com a consulta inicial ainda pendente', (tester) async {
+    final old = Completer<CancellationStatus>();
+    final free = CancellationStatus.parse({
+      ...keys,
+      'Situacao': 'SEPARANDO',
+      'Bloqueado': false,
+      'SegundosRestantes': 0,
+    });
+    var reads = 0;
+    final active = ActiveSeparations()
+      ..enableLock((_, _) async => ++reads == 1 ? old.future : free, (_, _) {}, (_, _) {});
+    active.lock!.connection(true);
+    await tester.pumpWidget(
+      MaterialApp(
+        home: SeparationAccess(
+          active: active,
+          company: 1,
+          document: 32,
+          child: const Scaffold(body: Text('Bipar')),
+        ),
+      ),
+    );
+    await tester.pump();
+    expect(find.text('Bipar'), findsNothing);
+    active.lock!.receive(free);
+    await tester.pump();
+    await tester.pump();
+    expect(find.text('Bipar'), findsOneWidget);
+    old.completeError(StateError('resposta antiga'));
+    await tester.pump();
+    expect(find.text('Bipar'), findsOneWidget);
   });
 
   testWidgets('consulta antes de montar o scanner e mantém bloqueio após expiração sem resposta válida', (

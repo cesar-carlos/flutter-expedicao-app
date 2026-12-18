@@ -212,7 +212,10 @@ class _PickingCardScanState extends State<PickingCardScan> with AutomaticKeepAli
     _scanState.setRetry(() => unawaited(_resumeScanner()));
   }
 
+  int _inputRevision = 0;
+
   void _suspendScanner() {
+    _inputRevision++;
     _scanState.setRetry(null);
     _keyboardController.cancelPendingFocus();
     _retryScanner?.cancel();
@@ -315,7 +318,16 @@ class _PickingCardScanState extends State<PickingCardScan> with AutomaticKeepAli
   void _processScannerInput() {
     final text = _scanController.text.trim();
     AppLogger.debug('Processing scanner input: $text', tag: 'PickingCardScan');
-    _scanProcessor.processScannerInput(text, _handleCompleteBarcode, _waitForMoreInput);
+    final revision = _inputRevision;
+    _scanProcessor.processScannerInput(
+      text,
+      (barcode) {
+        if (revision == _inputRevision) _handleCompleteBarcode(barcode);
+      },
+      () {
+        if (revision == _inputRevision) _waitForMoreInput();
+      },
+    );
   }
 
   void _handleCompleteBarcode(String barcode) {

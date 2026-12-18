@@ -82,12 +82,17 @@ class AddCartViewModel extends ChangeNotifier {
   ExpeditionCartConsultationModel? get scannedCart => _scannedCart;
   String? get errorMessage => _errorMessage;
 
+  bool Function() beginScan() {
+    final allowed = _active?.beginEdit(codEmpresa, codSepararEstoque);
+    return () => !_disposed && !documentBlocked && allowed?.call() != false;
+  }
+
   Future<void> scanBarcode(String barcode) async {
     if (_disposed || documentBlocked) return;
     if (barcode.isEmpty) return;
     if (_isScanning || _isAdding || _lastAddSuccess != null) return;
 
-    final allowed = _active?.beginEdit(codEmpresa, codSepararEstoque);
+    final allowed = beginScan();
     _isScanning = true;
     _errorMessage = null;
     _scannedCart = null;
@@ -100,7 +105,7 @@ class AddCartViewModel extends ChangeNotifier {
       final query = QueryBuilder().equals('CodEmpresa', codEmpresa).equals('CodigoBarras', barcode);
 
       final carts = await _cartConsultationRepository.selectConsultation(query);
-      if (_disposed || documentBlocked || allowed?.call() == false) return;
+      if (!allowed()) return;
 
       if (carts.isNotEmpty &&
           (carts.length != 1 ||
@@ -126,7 +131,7 @@ class AddCartViewModel extends ChangeNotifier {
       }
     } catch (e, stackTrace) {
       AppLogger.error('Erro ao buscar carrinho', tag: 'AddCartViewModel', error: e, stackTrace: stackTrace);
-      if (_disposed || documentBlocked || allowed?.call() == false) return;
+      if (!allowed()) return;
       _scannedCart = null;
       _lastAddSuccess = null;
       _stopAutoAddCountdown();

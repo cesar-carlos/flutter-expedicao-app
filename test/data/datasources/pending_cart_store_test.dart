@@ -513,10 +513,10 @@ void main() {
     });
     await store.recoverDocument(1, 18);
     expect(reads, 0);
-    await store.recoverDocument(1, 17);
+    expect(await store.recoverDocument(1, 17), isFalse);
     expect(reads, 2);
     expect(Hive.box<String>('pending_se_carts').length, 1);
-    await store.recoverDocument(1, 17);
+    expect(await store.recoverDocument(1, 17), isTrue);
     expect(Hive.box<String>('pending_se_carts').isEmpty, isTrue);
     expect(sends, 1);
   });
