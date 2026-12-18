@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:material_ui/material_ui.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:get_it/get_it.dart';
@@ -8,6 +10,7 @@ import 'package:result_dart/result_dart.dart';
 
 import 'package:data7_expedicao/core/constants/ui_constants.dart';
 import 'package:data7_expedicao/di/locator.dart';
+import 'package:data7_expedicao/domain/services/i_user_session_service.dart';
 import 'package:data7_expedicao/domain/models/separate_consultation_model.dart';
 import 'package:data7_expedicao/domain/models/situation/situation_model.dart';
 import 'package:data7_expedicao/domain/models/user/app_user.dart';
@@ -15,6 +18,7 @@ import 'package:data7_expedicao/domain/models/user_system_models.dart';
 import 'package:data7_expedicao/domain/repositories/basic_consultation_repository.dart';
 import 'package:data7_expedicao/domain/repositories/basic_repository.dart';
 import 'package:data7_expedicao/domain/usecases/resolve_separation_user_link/resolve_separation_user_link_usecase.dart';
+import 'package:data7_expedicao/presentation/viewmodels/auth_viewmodel.dart';
 import 'package:data7_expedicao/presentation/viewmodels/separation_viewmodel.dart';
 import 'package:data7_expedicao/presentation/viewmodels/socket_viewmodel.dart';
 import 'package:data7_expedicao/ui/screens/separation_screen.dart';
@@ -49,8 +53,9 @@ void main() {
   late MockResolveSeparationUserLinkUseCase mockResolveUseCase;
 
   late SeparationViewModel viewModel;
+  late _Auth auth;
 
-  AppUser createAppUserWithSector({int codUsuario = 1, int codSetorEstoque = 10}) {
+  AppUser createAppUserWithSector({int codUsuario = 1, int? codSetorEstoque = 10}) {
     final userSystemMap = <String, dynamic>{
       'CodUsuario': codUsuario,
       'CodSetorEstoque': codSetorEstoque,
@@ -96,6 +101,7 @@ void main() {
   });
 
   setUp(() {
+    auth = _Auth()..change(createAppUserWithSector());
     mockRepository = MockBasicConsultationRepository<SeparateConsultationModel>();
     mockSectorRepository = MockBasicRepository<ExpeditionSectorStockModel>();
     mockFiltersStorage = MockFiltersStorageService();
@@ -123,6 +129,7 @@ void main() {
 
     GetIt.I.pushNewScope(
       init: (GetIt scope) {
+        scope.registerSingleton<IUserSessionService>(mockUserSessionService);
         scope.registerSingleton<UserSessionService>(mockUserSessionService);
         scope.registerSingleton<ResolveSeparationUserLinkUseCase>(mockResolveUseCase);
       },
@@ -133,6 +140,7 @@ void main() {
   });
 
   tearDown(() {
+    auth.dispose();
     viewModel.dispose();
     GetIt.I.popScope();
   });
@@ -142,6 +150,7 @@ void main() {
       MaterialApp(
         home: MultiProvider(
           providers: [
+            ChangeNotifierProvider<AuthViewModel>.value(value: auth),
             ChangeNotifierProvider<SeparationViewModel>.value(value: viewModel),
             ChangeNotifierProvider<SocketViewModel>.value(value: locator<SocketViewModel>()),
           ],
@@ -150,6 +159,60 @@ void main() {
       ),
     );
   }
+
+  FloatingActionButton nextButton(WidgetTester tester) =>
+      tester.widget<FloatingActionButton>(find.widgetWithText(FloatingActionButton, 'Próxima Separação'));
+
+  for (final sector in <int?>[null, 0, -1, 10]) {
+    testWidgets('next separation reflects sector $sector', (tester) async {
+      auth.change(createAppUserWithSector(codSetorEstoque: sector));
+      await pumpScreen(tester);
+      await tester.pumpAndSettle();
+      final button = nextButton(tester);
+      expect(button.onPressed != null, sector == 10);
+      if (sector != 10) {
+        expect(find.byIcon(Icons.lock_outline), findsOneWidget);
+        await tester.tap(find.text('Próxima Separação'));
+        await tester.pumpAndSettle();
+        verifyNever(mockUserSessionService.hasActiveSession());
+        expect(find.text('Buscando...'), findsNothing);
+        expect(find.text('Configuração Inválida'), findsNothing);
+        expect(tester.takeException(), isNull);
+      }
+    });
+  }
+
+  testWidgets('a positive sector allows only one request while loading', (tester) async {
+    final pending = Completer<bool>();
+    when(mockUserSessionService.hasActiveSession()).thenAnswer((_) => pending.future);
+    await pumpScreen(tester);
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Próxima Separação'));
+    await tester.tap(find.text('Próxima Separação'));
+    await tester.pump();
+    final loading = tester.widget<FloatingActionButton>(find.widgetWithText(FloatingActionButton, 'Buscando...'));
+    expect(loading.onPressed, isNull);
+    verify(mockUserSessionService.hasActiveSession()).called(1);
+    await tester.pumpWidget(const SizedBox.shrink());
+    pending.complete(false);
+    await tester.pump();
+  });
+
+  testWidgets('next separation follows logout and operator changes without reopening the screen', (tester) async {
+    await pumpScreen(tester);
+    await tester.pumpAndSettle();
+    final oldPress = nextButton(tester).onPressed!;
+    auth.change(null);
+    oldPress();
+    await tester.pump();
+    expect(nextButton(tester).onPressed, isNull);
+    auth.change(createAppUserWithSector(codUsuario: 2, codSetorEstoque: 0));
+    await tester.pump();
+    expect(nextButton(tester).onPressed, isNull);
+    auth.change(createAppUserWithSector(codUsuario: 3, codSetorEstoque: 7));
+    await tester.pump();
+    expect(nextButton(tester).onPressed, isNotNull);
+  });
 
   testWidgets(
     'when user has sector and separation is not linked tapping Abrir Separação shows SnackBar and does not navigate',
@@ -181,4 +244,16 @@ void main() {
     verify(mockEventRepository.removeConsultationListener(any)).called(1);
     expect(viewModel.isScreenVisible, isFalse);
   });
+}
+
+class _Auth extends Fake with ChangeNotifier implements AuthViewModel {
+  @override
+  AppUser? currentUser;
+  @override
+  bool get isAuthenticated => currentUser != null;
+
+  void change(AppUser? user) {
+    currentUser = user;
+    notifyListeners();
+  }
 }

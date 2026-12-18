@@ -23,6 +23,7 @@ import 'package:data7_expedicao/domain/usecases/resolve_separation_user_link/res
 import 'package:data7_expedicao/presentation/coordinators/next_separation_coordinator.dart';
 import 'package:data7_expedicao/presentation/coordinators/separation_print_coordinator.dart';
 import 'package:data7_expedicao/presentation/coordinators/separation_user_link_coordinator.dart';
+import 'package:data7_expedicao/presentation/viewmodels/auth_viewmodel.dart';
 import 'package:data7_expedicao/presentation/viewmodels/separation_viewmodel.dart';
 import 'package:data7_expedicao/ui/widgets/app_drawer/app_drawer.dart';
 import 'package:data7_expedicao/ui/widgets/common/custom_app_bar.dart';
@@ -47,7 +48,6 @@ class _SeparationScreenState extends State<SeparationScreen> with TickerProvider
   static const Duration _scrollAnimationDuration = Duration(milliseconds: 500);
   static const Duration _fabAnimationDuration = Duration(milliseconds: 300);
   static const double _fabPosition = 16.0;
-  static const double _fabIconSize = 20.0;
   static const double _modalIconSize = 48.0;
   static const double _loadingIndicatorSize = 20.0;
 
@@ -351,18 +351,7 @@ class _SeparationScreenState extends State<SeparationScreen> with TickerProvider
           opacity: _fabAnimation.value,
           child: IgnorePointer(
             ignoring: _showScrollToTop,
-            child: Semantics(
-              button: true,
-              label: _isLoadingNextSeparation ? 'Buscando...' : 'Próxima Separação',
-              hint: 'Busca a próxima separação atribuída ao seu setor',
-              child: FloatingActionButton.extended(
-                heroTag: "next_separation_fab",
-                onPressed: _isLoadingNextSeparation ? null : _findNextSeparation,
-                tooltip: 'Buscar próxima separação',
-                icon: _buildFabIcon(),
-                label: Text(_isLoadingNextSeparation ? 'Buscando...' : 'Próxima Separação'),
-              ),
-            ),
+            child: _NextSeparationButton(loading: _isLoadingNextSeparation, onPressed: _findNextSeparation),
           ),
         ),
       ),
@@ -390,18 +379,6 @@ class _SeparationScreenState extends State<SeparationScreen> with TickerProvider
         ),
       ),
     );
-  }
-
-  /// Ícone do FAB (spinner ou play_arrow)
-  Widget _buildFabIcon() {
-    if (_isLoadingNextSeparation) {
-      return const SizedBox(
-        width: _fabIconSize,
-        height: _fabIconSize,
-        child: CircularProgressIndicator(strokeWidth: 2),
-      );
-    }
-    return const Icon(Icons.play_arrow);
   }
 
   /// Busca a próxima separação disponível para o usuário
@@ -668,6 +645,43 @@ class _FilterIconWithBadge extends StatelessWidget {
             ),
           ),
       ],
+    );
+  }
+}
+
+class _NextSeparationButton extends StatelessWidget {
+  const _NextSeparationButton({required this.loading, required this.onPressed});
+
+  final bool loading;
+  final VoidCallback onPressed;
+
+  @override
+  Widget build(BuildContext context) {
+    final auth = context.watch<AuthViewModel>();
+    final operator = auth.currentUser;
+    final available = auth.isAuthenticated && (operator?.userSystemModel?.codSetorEstoque ?? 0) > 0;
+    final enabled = available && !loading;
+    final colors = Theme.of(context).colorScheme;
+    return FloatingActionButton.extended(
+      heroTag: 'next_separation_fab',
+      onPressed: enabled
+          ? () {
+              final current = context.read<AuthViewModel>();
+              if (current.isAuthenticated && identical(current.currentUser, operator)) onPressed();
+            }
+          : null,
+      tooltip: loading
+          ? 'Buscando...'
+          : available
+          ? 'Buscar próxima separação'
+          : 'É necessário um setor de estoque válido',
+      backgroundColor: available ? null : colors.surfaceContainerHighest,
+      foregroundColor: available ? null : colors.onSurfaceVariant,
+      disabledElevation: 0,
+      icon: loading
+          ? const SizedBox.square(dimension: 20, child: CircularProgressIndicator(strokeWidth: 2))
+          : Icon(available ? Icons.play_arrow : Icons.lock_outline),
+      label: Text(loading ? 'Buscando...' : 'Próxima Separação'),
     );
   }
 }

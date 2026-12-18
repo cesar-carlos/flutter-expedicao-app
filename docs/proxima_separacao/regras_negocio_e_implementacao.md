@@ -7,7 +7,10 @@ com códigos positivos. Sem setor válido, a busca termina antes de atribuir
 um documento. A abertura manual pela lista tem regras próprias de vínculo.
 
 A fila automática exige `CodSetorEstoque` inteiro maior que zero. O botão
-permanece visível e informa a falta de configuração ao toque. Se a conexão
+permanece visível com cadeado e desabilitado para setor nulo, zero ou
+negativo. O toque não inicia a busca nem envia uma solicitação. Ao trocar
+de operador, o botão acompanha a sessão e volta a ficar disponível com
+setor positivo e sem busca em andamento. Se a conexão
 estiver sendo restabelecida, o coletor confere novamente o operador, a empresa
 e o setor antes de emitir. Um pedido antigo não acompanha a troca de sessão.
 
