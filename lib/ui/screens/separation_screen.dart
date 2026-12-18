@@ -56,7 +56,7 @@ class _SeparationScreenState extends State<SeparationScreen> with TickerProvider
 
   // === ESTADO ===
   bool _showScrollToTop = false;
-  bool _isLoadingNextSeparation = false;
+  int? _loadingGeneration;
   final Set<String> _printingTickets = <String>{};
 
   // === ANIMAÇÃO ===
@@ -351,7 +351,7 @@ class _SeparationScreenState extends State<SeparationScreen> with TickerProvider
           opacity: _fabAnimation.value,
           child: IgnorePointer(
             ignoring: _showScrollToTop,
-            child: _NextSeparationButton(loading: _isLoadingNextSeparation, onPressed: _findNextSeparation),
+            child: _NextSeparationButton(loadingGeneration: _loadingGeneration, onPressed: _findNextSeparation),
           ),
         ),
       ),
@@ -383,9 +383,20 @@ class _SeparationScreenState extends State<SeparationScreen> with TickerProvider
 
   /// Busca a próxima separação disponível para o usuário
   Future<void> _findNextSeparation() async {
-    if (!mounted || _isLoadingNextSeparation) return;
+    if (!mounted) return;
+    final auth = context.read<AuthViewModel>();
+    final owner = auth.queueGeneration;
+    final operator = auth.currentUser;
+    bool valid() =>
+        mounted &&
+        owner == auth.queueGeneration &&
+        auth.queueReady &&
+        auth.currentUser?.codUsuario == operator?.codUsuario &&
+        auth.currentUser?.userSystemModel?.codEmpresa == operator?.userSystemModel?.codEmpresa &&
+        auth.currentUser?.userSystemModel?.codSetorEstoque == operator?.userSystemModel?.codSetorEstoque;
+    if (!valid() || _loadingGeneration == owner) return;
 
-    setState(() => _isLoadingNextSeparation = true);
+    setState(() => _loadingGeneration = owner);
 
     try {
       final coordinator = NextSeparationCoordinator(
@@ -397,11 +408,12 @@ class _SeparationScreenState extends State<SeparationScreen> with TickerProvider
 
       final generation = coordinator.sessionGeneration;
       final result = await coordinator.findNextSeparation(
+        accessCurrent: valid,
         connectionId: () => SocketConfig.isConnected ? SocketConfig.sessionId : null,
         waitUntilReady: () => mounted ? DialogRoutes.ready(context) : Future.value(false),
         canPresent: () => mounted && DialogRoutes.canScan(context),
       );
-      if (!mounted || generation != coordinator.sessionGeneration || !DialogRoutes.canScan(context)) return;
+      if (!mounted || !valid() || generation != coordinator.sessionGeneration || !DialogRoutes.canScan(context)) return;
 
       switch (result) {
         case NextSeparationSessionError():
@@ -431,15 +443,15 @@ class _SeparationScreenState extends State<SeparationScreen> with TickerProvider
         error: e,
         stackTrace: stackTrace,
       );
-      if (mounted) {
+      if (valid()) {
         _showErrorModal(
           'Não foi possível continuar',
           AppFailure.forUser(e, fallback: 'Não foi possível buscar a próxima separação. Tente novamente.'),
         );
       }
     } finally {
-      if (mounted) {
-        setState(() => _isLoadingNextSeparation = false);
+      if (mounted && _loadingGeneration == owner) {
+        setState(() => _loadingGeneration = null);
       }
     }
   }
@@ -650,16 +662,18 @@ class _FilterIconWithBadge extends StatelessWidget {
 }
 
 class _NextSeparationButton extends StatelessWidget {
-  const _NextSeparationButton({required this.loading, required this.onPressed});
+  const _NextSeparationButton({required this.loadingGeneration, required this.onPressed});
 
-  final bool loading;
+  final int? loadingGeneration;
   final VoidCallback onPressed;
 
   @override
   Widget build(BuildContext context) {
     final auth = context.watch<AuthViewModel>();
     final operator = auth.currentUser;
-    final available = auth.isAuthenticated && (operator?.userSystemModel?.codSetorEstoque ?? 0) > 0;
+    final generation = auth.queueGeneration;
+    final loading = loadingGeneration == generation;
+    final available = auth.queueReady && (operator?.userSystemModel?.codSetorEstoque ?? 0) > 0;
     final enabled = available && !loading;
     final colors = Theme.of(context).colorScheme;
     return FloatingActionButton.extended(
@@ -667,14 +681,20 @@ class _NextSeparationButton extends StatelessWidget {
       onPressed: enabled
           ? () {
               final current = context.read<AuthViewModel>();
-              if (current.isAuthenticated && identical(current.currentUser, operator)) onPressed();
+              if (current.queueReady &&
+                  current.queueGeneration == generation &&
+                  identical(current.currentUser, operator)) {
+                onPressed();
+              }
             }
           : null,
       tooltip: loading
           ? 'Buscando...'
           : available
           ? 'Buscar próxima separação'
-          : 'É necessário um setor de estoque válido',
+          : (operator?.userSystemModel?.codSetorEstoque ?? 0) <= 0
+          ? 'É necessário um setor de estoque válido'
+          : 'Confira a conexão e entre novamente para acessar a fila',
       backgroundColor: available ? null : colors.surfaceContainerHighest,
       foregroundColor: available ? null : colors.onSurfaceVariant,
       disabledElevation: 0,

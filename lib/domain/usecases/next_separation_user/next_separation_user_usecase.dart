@@ -8,7 +8,7 @@ import 'package:data7_expedicao/domain/usecases/next_separation_user/next_separa
 
 class NextSeparationUserUseCase {
   final INextSeparationRepository _repository;
-  bool _pending = false;
+  int? _pendingGeneration;
   int get sessionGeneration => _repository.sessionGeneration;
 
   NextSeparationUserUseCase(this._repository);
@@ -39,8 +39,11 @@ class NextSeparationUserUseCase {
         user.codSetorEstoque != params.codSetorEstoque) {
       return Failure(NextSeparationUserFailure.invalidParams('Identificação do separador inválida.'));
     }
-    if (_pending) return Failure(NextSeparationUserFailure.assignmentFailed('Aguarde a consulta em andamento.'));
-    _pending = true;
+    final generation = sessionGeneration;
+    if (_pendingGeneration == generation) {
+      return Failure(NextSeparationUserFailure.assignmentFailed('Aguarde a consulta em andamento.'));
+    }
+    _pendingGeneration = generation;
     try {
       final station = DeviceHelper.getDeviceIdentifier().trim();
       final document = await _repository.assign(
@@ -51,13 +54,16 @@ class NextSeparationUserUseCase {
         sector: user.codSetorEstoque!,
         station: station.length > 30 ? station.substring(0, 30) : station,
       );
+      if (generation != sessionGeneration) {
+        return Failure(NextSeparationUserFailure.assignmentFailed('O operador mudou durante a consulta.'));
+      }
       return Success(NextSeparationUserSuccess(document));
     } on DataError catch (error) {
       return Failure(AppFailure.fromCaught(error));
     } catch (error) {
       return Failure(UnknownFailure.fromException(error));
     } finally {
-      _pending = false;
+      if (_pendingGeneration == generation) _pendingGeneration = null;
     }
   }
 }

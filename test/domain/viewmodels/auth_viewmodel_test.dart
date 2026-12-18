@@ -18,6 +18,65 @@ import 'package:data7_expedicao/domain/usecases/user/login_user_usecase.dart';
 import 'package:data7_expedicao/presentation/viewmodels/auth_viewmodel.dart';
 
 void main() {
+  test(
+    'reconnect refreshes the exact company without cache, ignores old replies and disables revoked tickets',
+    () async {
+      final api = _Api();
+      final repo = UserSystemRepositoryImpl(apiService: api);
+      final user = _userSystemModel(codUsuario: 1, nomeUsuario: 'Ana');
+      final service = _FakeUserSessionService(
+        session: AppUser(codLoginApp: 9, ativo: Situation.ativo, nome: 'Ana', codUsuario: 1, userSystemModel: user),
+      );
+      var valid = true;
+      final vm = AuthViewModel(
+        loginUserUseCase: LoginUserUseCase(_FakeUserRepository()),
+        userSystemRepository: repo,
+        userSessionService: service,
+        hasCredential: (_) => valid,
+        invalidateCredential: () async {
+          valid = false;
+        },
+      );
+      addTearDown(vm.dispose);
+      final initial = vm.checkAuthStatus();
+      await Future<void>.delayed(Duration.zero);
+      api.responses.single.complete(user);
+      await initial;
+      expect(vm.queueReady, isTrue);
+      await vm.queueConnectionChanged(false);
+      expect(vm.queueReady, isFalse);
+      final old = vm.queueConnectionChanged(true);
+      await vm.queueConnectionChanged(false);
+      final fresh = vm.queueConnectionChanged(true);
+      expect(vm.queueReady, isFalse);
+      expect(api.queries, [(1, false), (1, true), (1, true)]);
+      api.responses.last.complete(UserSystemModel.fromJson({...user.toMap(), 'CodSetorEstoque': 0}));
+      await fresh;
+      api.responses[1].complete(user);
+      await old;
+      expect(vm.currentUser!.userSystemModel!.codSetorEstoque, 0);
+      expect(service.session!.userSystemModel!.codSetorEstoque, 0);
+      final resumed = vm.queueConnectionChanged(true);
+      api.responses.last.complete(user);
+      await resumed;
+      expect(vm.currentUser!.userSystemModel!.codSetorEstoque, 10);
+      expect(vm.queueReady, isTrue);
+      final revoked = vm.queueConnectionChanged(true);
+      api.responses.last.completeError(UserApiException('revoked', statusCode: 401));
+      await revoked;
+      expect(valid, isFalse);
+      expect(vm.queueReady, isFalse);
+      valid = true;
+      final lateReply = vm.queueConnectionChanged(true);
+      await vm.logout();
+      api.responses.last.complete(user);
+      await lateReply;
+      expect(vm.currentUser, isNull);
+      expect(service.session, isNull);
+      expect(vm.queueReady, isFalse);
+    },
+  );
+
   test('operator cache ignores stale replies after a server change', () async {
     final api = _Api();
     final repository = UserSystemRepositoryImpl(apiService: api);
@@ -234,7 +293,7 @@ class _FakeUserSystemRepository implements UserSystemRepository {
   final Object? error;
 
   @override
-  Future<UserSystemModel?> getUserById(int codUsuario) async {
+  Future<UserSystemModel?> getUserById(int codUsuario, {int? codEmpresa, bool refreshQueue = false}) async {
     if (error != null) {
       throw error!;
     }
@@ -264,8 +323,10 @@ class _FakeUserSystemRepository implements UserSystemRepository {
 
 class _Api extends Fake implements UserSystemApiService {
   final responses = <Completer<UserSystemModel?>>[];
+  final queries = <(int?, bool)>[];
   @override
-  Future<UserSystemModel?> getUserById(int codUsuario) {
+  Future<UserSystemModel?> getUserById(int codUsuario, {int? codEmpresa, bool refreshQueue = false}) {
+    queries.add((codEmpresa, refreshQueue));
     responses.add(Completer<UserSystemModel?>());
     return responses.last.future;
   }

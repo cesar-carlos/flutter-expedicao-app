@@ -1,4 +1,5 @@
 import 'package:dio/dio.dart';
+import 'package:data7_expedicao/data/services/queue_operator.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 import 'package:data7_expedicao/data/services/user_system_api_service.dart';
@@ -12,13 +13,17 @@ class _Api extends UserSystemApiService {
   Object? body = {'data': <Object>[]};
   UserApiException? failure;
   Map<String, dynamic>? query;
+  final headers = Headers();
+  String? proof;
   @override
   Future<Response> get(String path, {Map<String, dynamic>? queryParameters, Options? options}) async {
     expect(path, '/usuarios');
     query = queryParameters;
+    proof = options?.headers?['X-Fila-Refresh'] as String?;
     if (failure != null) throw failure!;
     return Response(
       requestOptions: RequestOptions(path: path),
+      headers: headers,
       data: body,
       statusCode: 200,
     );
@@ -26,6 +31,33 @@ class _Api extends UserSystemApiService {
 }
 
 void main() {
+  test('a signed refresh needs confirmation and binds the company and user', () async {
+    QueueOperator.bind(12, '00000000-0000-4000-8000-000000000001.${'01' * 32}', user: 5);
+    addTearDown(QueueOperator.clear);
+    final api = _Api()
+      ..body = {
+        'data': {...createTestUserSystem().toMap(), 'CodUsuario': 5, 'CodEmpresa': 2},
+      };
+    await expectLater(api.getUserById(5, codEmpresa: 2, refreshQueue: true), throwsA(isA<UserApiException>()));
+    expect(
+      api.proof,
+      '00000000-0000-4000-8000-000000000001.a531b34eb511daa7089cc8a33e04ac24d380cef7169f449e030b3747f04bfe5e',
+    );
+    api.headers.set('X-Fila-Refresh', 'ok');
+    expect((await api.getUserById(5, codEmpresa: 2, refreshQueue: true))?.codEmpresa, 2);
+  });
+
+  test('an operator from another company cannot be accepted', () async {
+    final user = createTestUserSystem();
+    final api = _Api()
+      ..body = {
+        'data': {...user.toMap(), 'CodEmpresa': 2},
+      };
+    await expectLater(api.getUserById(user.codUsuario, codEmpresa: 1), throwsA(isA<UserApiException>()));
+    expect(api.query, {'CodUsuario': user.codUsuario, 'CodEmpresa': 1});
+    expect((await api.getUserById(user.codUsuario, codEmpresa: 2))?.codEmpresa, 2);
+  });
+
   test('should return the requested user when the response is valid', () async {
     final user = createTestUserSystem();
     final api = _Api()..body = {'data': user.toMap()};

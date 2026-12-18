@@ -106,6 +106,7 @@ class _MyAppState extends State<MyApp> with WidgetsBindingObserver {
   @override
   void dispose() {
     WidgetsBinding.instance.removeObserver(this);
+    widget.socketViewModel.removeListener(_queueConnection);
     _router?.dispose();
     super.dispose();
   }
@@ -127,7 +128,24 @@ class _MyAppState extends State<MyApp> with WidgetsBindingObserver {
     }
   }
 
+  AuthViewModel? _auth;
+  bool? _wasConnected;
+
+  void _queueConnection() {
+    final connected = widget.socketViewModel.isConnected;
+    if (_wasConnected == connected) return;
+    _wasConnected = connected;
+    unawaited(_auth?.queueConnectionChanged(connected));
+  }
+
   GoRouter _ensureRouter(AuthViewModel authViewModel) {
+    if (_auth == null) {
+      _auth = authViewModel;
+      widget.socketViewModel.addListener(_queueConnection);
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (mounted) _queueConnection();
+      });
+    }
     widget.configViewModel.beforeServerChange = authViewModel.logout;
     return _router ??= AppRouter.createRouter(authViewModel, navigatorKey: _navigatorKey);
   }

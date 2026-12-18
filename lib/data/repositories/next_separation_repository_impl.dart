@@ -63,15 +63,24 @@ class NextSeparationRepositoryImpl implements INextSeparationRepository {
       'EstacaoSeparacao': station,
       'CodSepararEstoque': ?expected,
     };
-    final rows = await SocketRequestHelper.mutation<Map<String, dynamic>>(
-      baseEvent: expected == null ? 'separar.usuario.setor.proxima' : 'separar.usuario.setor.proxima.revalidar',
-      socket: socket,
-      validateAccess: validateAccess,
-      singleElementList: true,
-      entityJson: command,
-      operatorProof: QueueOperator.signer(login, command),
-      fromJson: (row) => row,
-    );
+    final generation = sessionGeneration;
+    final List<Map<String, dynamic>> rows;
+    try {
+      rows = await SocketRequestHelper.mutation<Map<String, dynamic>>(
+        baseEvent: expected == null ? 'separar.usuario.setor.proxima' : 'separar.usuario.setor.proxima.revalidar',
+        socket: socket,
+        validateAccess: validateAccess,
+        singleElementList: true,
+        entityJson: command,
+        operatorProof: QueueOperator.signer(login, command),
+        fromJson: (row) => row,
+      );
+    } on DataError catch (error) {
+      if (generation == sessionGeneration && error.message.contains('FILA_SESSAO_INVALIDA')) {
+        await QueueOperator.logout();
+      }
+      rethrow;
+    }
     if (rows.length != 1) throw const FormatException('Recibo da fila ausente ou duplicado.');
     final row = rows.single;
     if (row.length != 5 ||

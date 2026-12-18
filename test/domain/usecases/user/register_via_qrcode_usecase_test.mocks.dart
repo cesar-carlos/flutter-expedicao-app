@@ -268,11 +268,11 @@ class MockUserSystemRepository extends _i1.Mock
       ) as _i5.Future<_i3.UserSystemListPage>);
 
   @override
-  _i5.Future<_i10.UserSystemModel?> getUserById(int? codUsuario) =>
+  _i5.Future<_i10.UserSystemModel?> getUserById(int? codUsuario, {int? codEmpresa, bool refreshQueue = false}) =>
       (super.noSuchMethod(
         Invocation.method(
           #getUserById,
-          [codUsuario],
+          [codUsuario], {#codEmpresa: codEmpresa, #refreshQueue: refreshQueue},
         ),
         returnValue: _i5.Future<_i10.UserSystemModel?>.value(),
       ) as _i5.Future<_i10.UserSystemModel?>);

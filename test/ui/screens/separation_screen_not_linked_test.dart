@@ -182,6 +182,16 @@ void main() {
     });
   }
 
+  testWidgets('a missing credential blocks a positive sector without contacting the queue', (tester) async {
+    auth.credential = false;
+    await pumpScreen(tester);
+    await tester.pumpAndSettle();
+    expect(nextButton(tester).onPressed, isNull);
+    await tester.tap(find.text('Próxima Separação'));
+    await tester.pump();
+    verifyNever(mockUserSessionService.hasActiveSession());
+  });
+
   testWidgets('a positive sector allows only one request while loading', (tester) async {
     final pending = Completer<bool>();
     when(mockUserSessionService.hasActiveSession()).thenAnswer((_) => pending.future);
@@ -193,6 +203,9 @@ void main() {
     final loading = tester.widget<FloatingActionButton>(find.widgetWithText(FloatingActionButton, 'Buscando...'));
     expect(loading.onPressed, isNull);
     verify(mockUserSessionService.hasActiveSession()).called(1);
+    auth.change(createAppUserWithSector(codUsuario: 2));
+    await tester.pump();
+    expect(nextButton(tester).onPressed, isNotNull);
     await tester.pumpWidget(const SizedBox.shrink());
     pending.complete(false);
     await tester.pump();
@@ -251,8 +264,14 @@ class _Auth extends Fake with ChangeNotifier implements AuthViewModel {
   AppUser? currentUser;
   @override
   bool get isAuthenticated => currentUser != null;
+  bool credential = true;
+  @override
+  bool get queueReady => credential && isAuthenticated;
+  @override
+  int queueGeneration = 0;
 
   void change(AppUser? user) {
+    queueGeneration++;
     currentUser = user;
     notifyListeners();
   }

@@ -10,7 +10,9 @@ A fila automática exige `CodSetorEstoque` inteiro maior que zero. O botão
 permanece visível com cadeado e desabilitado para setor nulo, zero ou
 negativo. O toque não inicia a busca nem envia uma solicitação. Ao trocar
 de operador, o botão acompanha a sessão e volta a ficar disponível com
-setor positivo e sem busca em andamento. Se a conexão
+setor positivo, conexão confirmada, credencial válida e sem busca em andamento.
+Uma consulta da sessão anterior não bloqueia nem libera a consulta da nova
+sessão. Se a conexão
 estiver sendo restabelecida, o coletor confere novamente o operador, a empresa
 e o setor antes de emitir. Um pedido antigo não acompanha a troca de sessão.
 
@@ -26,7 +28,23 @@ Após queda de rede, toque novamente em **Próxima Separação**. A nova
 assinatura usa a conexão atual. Após reinício do aplicativo ou servidor,
 ou após 24 horas, saia e entre novamente para obter outra credencial.
 A atribuição pendente permanece no servidor. Atualize servidor e coletor
-juntos, incluindo a migração V43.
+juntos, incluindo a migração V44.
+
+O QR identifica a empresa para a consulta de `/usuarios`. A seleção e a
+restauração mantêm a empresa do operador. Quando o login por senha encontra
+mais de um cadastro, o coletor orienta a usar o QR da empresa correta.
+Cadastros duplicados na mesma empresa exigem revisão.
+
+A cada reconexão, a fila fica desabilitada enquanto o coletor consulta o
+operador por empresa e usuário, sem cache e com prova assinada. Só libera
+após confirmar e salvar o setor atual. Falha de comunicação mantém o botão
+bloqueado até nova reconexão ou novo login. Credencial recusada ou expirada
+exige novo login. A reconexão não solicita uma nova atribuição.
+
+A V44 recusa documentos que não podem iniciar por origem inválida, recibo de
+finalização, percurso ambíguo ou encerrado, ausência de percurso em
+`SEPARANDO` ou estágio ativo em `AGUARDANDO`. Uma pendência própria inválida
+exige revisão. Para uma tarefa livre inválida, a fila procura outra elegível.
 
 Antes de abrir a separação, o coletor exige uma leitura assinada em
 `separar.usuario.setor.proxima.revalidar`. Somente a retomada do mesmo

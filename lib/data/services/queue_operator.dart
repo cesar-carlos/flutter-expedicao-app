@@ -1,10 +1,15 @@
+import 'dart:async';
 import 'dart:convert';
+import 'package:flutter/foundation.dart';
 import 'package:data7_expedicao/domain/services/session_generation.dart';
 
 import 'package:crypto/crypto.dart';
 
 /// Kept in memory only. Never send the login key over Socket.IO.
 abstract final class QueueOperator {
+  static final changes = ValueNotifier<int>(0);
+  static Timer? _expiry;
+  static DateTime? _deadline;
   static int _generation = 0;
   static int get generation => _generation;
   static Future<void> cancelLogin(int attempt) async {
@@ -91,7 +96,16 @@ abstract final class QueueOperator {
 
   static bool get hasTicket => _ticket != null || _candidateId != null;
 
-  static bool available(int login) => _login == login && _ticket != null;
+  static bool available(int login) => _login == login && _ticket != null && _deadline?.isAfter(DateTime.now()) == true;
+
+  static String refreshProof(int user, int? company) {
+    if (company == null || company <= 0 || user != _user || !available(_login ?? 0)) {
+      throw StateError('Sessao da fila indisponivel.');
+    }
+    final parts = _ticket!.split('.');
+    final mac = _mac(parts.last, jsonEncode(['refresh', parts.first, user, company]));
+    return '${parts.first}.$mac';
+  }
 
   static void clear() {
     _generation++;
@@ -101,6 +115,9 @@ abstract final class QueueOperator {
     _login = null;
     _user = null;
     _ticket = null;
+    _expiry?.cancel();
+    _deadline = null;
+    changes.value++;
   }
 
   static void bind(int login, String? ticket, {int? user, Future<void> Function(Map<String, String>)? revoke}) {
@@ -113,6 +130,10 @@ abstract final class QueueOperator {
     _login = login;
     _user = user;
     _ticket = ticket;
+    const lifetime = Duration(hours: 24);
+    _deadline = DateTime.now().add(lifetime);
+    _expiry = Timer(lifetime, () => unawaited(logout()));
+    changes.value++;
     if (revoke != null) {
       final parts = ticket.split('.');
       final proof = {'Id': parts.first, 'Mac': _mac(parts.last, 'logout:${parts.first}')};
@@ -129,7 +150,7 @@ abstract final class QueueOperator {
     final ticket = _ticket;
     final generation = _generation;
     return (session, response) {
-      if (!current(generation) || ticket == null || _ticket != ticket || login != _login) {
+      if (!current(generation) || ticket == null || _ticket != ticket || !available(login)) {
         throw StateError('Entre novamente para consultar a fila.');
       }
       final parts = ticket.split('.');

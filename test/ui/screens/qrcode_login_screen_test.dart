@@ -220,7 +220,7 @@ class _FakeUserSystemRepository implements UserSystemRepository {
   UserSystemModel? user;
 
   @override
-  Future<UserSystemModel?> getUserById(int codUsuario) async => user;
+  Future<UserSystemModel?> getUserById(int codUsuario, {int? codEmpresa, bool refreshQueue = false}) async => user;
 
   @override
   Future<UserSystemListPage> getUsers({int? codEmpresa, Situation? apenasAtivos, Pagination? pagination}) {

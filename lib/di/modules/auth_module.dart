@@ -1,4 +1,5 @@
 import 'package:get_it/get_it.dart';
+import 'package:data7_expedicao/data/services/queue_operator.dart';
 
 import 'package:data7_expedicao/data/datasources/config_service.dart';
 import 'package:data7_expedicao/data/repositories/user_repository_impl.dart';
@@ -50,7 +51,12 @@ void registerAuthModule(GetIt locator) {
       throw StateError('ConfigService deve ser inicializado antes de criar AuthViewModel');
     }
 
-    return AuthViewModel(loginUserUseCase: locator<LoginUserUseCase>());
+    return AuthViewModel(
+      loginUserUseCase: locator<LoginUserUseCase>(),
+      queueChanges: QueueOperator.changes,
+      hasCredential: (user) => QueueOperator.available(user.codLoginApp) && QueueOperator.user == user.codUsuario,
+      invalidateCredential: QueueOperator.logout,
+    );
   });
 
   locator.registerFactory(() {

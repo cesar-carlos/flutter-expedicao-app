@@ -1,3 +1,5 @@
+import 'package:dio/dio.dart';
+import 'package:data7_expedicao/data/services/queue_operator.dart';
 import 'package:data7_expedicao/core/network/base_api_service.dart';
 import 'package:data7_expedicao/core/utils/app_logger.dart';
 import 'package:data7_expedicao/domain/models/pagination/pagination.dart';
@@ -37,18 +39,29 @@ class UserSystemApiService extends BaseApiService {
   /// Retorna [UserSystemModel] se encontrado, null caso contrário
   ///
   /// Throws [UserApiException] em caso de erro na API (exceto 404)
-  Future<UserSystemModel?> getUserById(int codUsuario) async {
+  Future<UserSystemModel?> getUserById(int codUsuario, {int? codEmpresa, bool refreshQueue = false}) async {
     _validateCodUsuario(codUsuario);
 
     try {
-      final response = await get(_baseEndpoint, queryParameters: {'CodUsuario': codUsuario});
+      final proof = refreshQueue ? QueueOperator.refreshProof(codUsuario, codEmpresa) : null;
+      final response = await get(
+        _baseEndpoint,
+        queryParameters: {'CodUsuario': codUsuario, 'CodEmpresa': ?codEmpresa},
+        options: proof == null ? null : Options(headers: {'X-Fila-Refresh': proof}, followRedirects: false),
+      );
+      if (refreshQueue && response.headers.value('x-fila-refresh') != 'ok') {
+        throw UserApiException('Entre novamente para confirmar a fila.', statusCode: 401);
+      }
 
       if (response.data != null && response.data is Map<String, dynamic>) {
         final data = response.data as Map<String, dynamic>;
         if (data.containsKey('data') && data['data'] is Map<String, dynamic>) {
           final userData = data['data'] as Map<String, dynamic>;
           final user = UserSystemModel.fromJson(userData);
-          if (user.codUsuario != codUsuario || userData['NomeUsuario'] is! String || user.nomeUsuario.trim().isEmpty) {
+          if (user.codUsuario != codUsuario ||
+              (codEmpresa != null && userData['CodEmpresa'] != codEmpresa) ||
+              userData['NomeUsuario'] is! String ||
+              user.nomeUsuario.trim().isEmpty) {
             throw const FormatException('Identidade do usuário ausente ou incompatível com a consulta.');
           }
           return user;

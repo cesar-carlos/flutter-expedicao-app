@@ -15,11 +15,104 @@ enum AuthStatus { initial, loading, authenticated, unauthenticated, error, needs
 class AuthViewModel extends ChangeNotifier {
   AuthViewModel({
     required LoginUserUseCase loginUserUseCase,
+    this.queueChanges,
+    this.hasCredential,
+    this.invalidateCredential,
     IUserSessionService? userSessionService,
     UserSystemRepository? userSystemRepository,
   }) : _loginUserUseCase = loginUserUseCase,
        _userSessionService = userSessionService ?? locator<IUserSessionService>(),
-       _userSystemRepository = userSystemRepository ?? locator<UserSystemRepository>();
+       _userSystemRepository = userSystemRepository ?? locator<UserSystemRepository>() {
+    queueChanges?.addListener(_ticketChanged);
+  }
+
+  final ValueListenable<int>? queueChanges;
+  final bool Function(AppUser)? hasCredential;
+  final Future<void> Function()? invalidateCredential;
+  int get queueGeneration => queueChanges?.value ?? SessionGeneration.current;
+  int _refresh = 0;
+  bool _online = true;
+  bool _confirmed = true;
+  bool _disposed = false;
+
+  bool get queueReady {
+    final user = _currentUser;
+    return isAuthenticated &&
+        _online &&
+        _confirmed &&
+        user != null &&
+        user.isActive &&
+        user.userSystemModel?.ativo == Situation.ativo &&
+        user.userSystemModel?.codUsuario == user.codUsuario &&
+        (user.userSystemModel?.codEmpresa ?? 0) > 0 &&
+        hasCredential?.call(user) == true;
+  }
+
+  Future<void> _authenticated() async {
+    _status = AuthStatus.authenticated;
+    // The socket may have reconnected while login or QR confirmation was awaiting storage.
+    if (_online && !_confirmed) await queueConnectionChanged(true);
+  }
+
+  void _ticketChanged() {
+    _refresh++;
+    _confirmed = true;
+    notifyListeners();
+  }
+
+  Future<void> queueConnectionChanged(bool connected) async {
+    final request = ++_refresh;
+    _online = connected;
+    _confirmed = false;
+    notifyListeners();
+    final user = _currentUser;
+    final company = user?.userSystemModel?.codEmpresa;
+    final code = user?.codUsuario;
+    if (!connected ||
+        !isAuthenticated ||
+        user == null ||
+        company == null ||
+        company <= 0 ||
+        code == null ||
+        hasCredential?.call(user) != true) {
+      return;
+    }
+    final generation = SessionGeneration.current;
+    bool current() =>
+        !_disposed &&
+        request == _refresh &&
+        generation == SessionGeneration.current &&
+        identical(user, _currentUser) &&
+        isAuthenticated &&
+        hasCredential?.call(user) == true;
+    try {
+      final model = await _userSystemRepository.getUserById(code, codEmpresa: company, refreshQueue: true);
+      if (!current()) return;
+      if (model == null || model.ativo != Situation.ativo || model.codEmpresa != company || model.codUsuario != code) {
+        await invalidateCredential?.call();
+        return;
+      }
+      final updated = user.copyWith(userSystemModel: model);
+      await _userSessionService.updateUserSession(updated);
+      if (!current()) return;
+      _currentUser = updated;
+      _confirmed = true;
+      notifyListeners();
+    } catch (error, stack) {
+      if (!current()) return;
+      if (error is UserApiException && const {401, 403, 409}.contains(error.statusCode)) {
+        await invalidateCredential?.call();
+      }
+      AppLogger.warning('Falha ao confirmar operador da fila', tag: 'AuthViewModel', error: error, stackTrace: stack);
+    }
+  }
+
+  @override
+  void dispose() {
+    _disposed = true;
+    queueChanges?.removeListener(_ticketChanged);
+    super.dispose();
+  }
 
   AuthStatus _status = AuthStatus.initial;
   String _errorMessage = '';
@@ -84,7 +177,7 @@ class AuthViewModel extends ChangeNotifier {
         final loaded = await _loadAndAttachUserSystemModel(allowOffline: _hasCompleteSession(savedUser));
         if (generation != SessionGeneration.current) return;
         if (loaded) {
-          _status = AuthStatus.authenticated;
+          await _authenticated();
         } else {
           await logout();
           return;
@@ -145,7 +238,7 @@ class AuthViewModel extends ChangeNotifier {
         if (!loginResponse.isCurrent) return;
         if (loaded) {
           await loginResponse.activateSession();
-          _status = AuthStatus.authenticated;
+          await _authenticated();
         } else {
           _clearInMemorySession();
           _setError('Nao foi possivel carregar os dados do usuario no sistema. Tente novamente.');
@@ -226,7 +319,7 @@ class AuthViewModel extends ChangeNotifier {
       await logout();
       throw StateError('Nao foi possivel confirmar o operador atualizado.');
     }
-    _status = AuthStatus.authenticated;
+    await _authenticated();
     notifyListeners();
   }
 
@@ -242,8 +335,12 @@ class AuthViewModel extends ChangeNotifier {
       final original = _currentUser!;
       final UserSystemModel? userSystemModel;
       try {
-        userSystemModel = await _userSystemRepository.getUserById(original.codUsuario!);
+        userSystemModel = await _userSystemRepository.getUserById(
+          original.codUsuario!,
+          codEmpresa: original.userSystemModel?.codEmpresa,
+        );
       } on UserApiException catch (error) {
+        if (error.statusCode == 409 && isCurrent != null) rethrow;
         if (!allowOffline ||
             error.code == 'INVALID_RESPONSE' ||
             (error.statusCode != null && !const {408, 502, 503, 504}.contains(error.statusCode))) {
@@ -265,13 +362,25 @@ class AuthViewModel extends ChangeNotifier {
         return false;
       }
 
-      if (userSystemModel.codUsuario != original.codUsuario || userSystemModel.ativo != Situation.ativo) return false;
+      if ((original.userSystemModel?.codEmpresa != null &&
+              original.userSystemModel?.codEmpresa != userSystemModel.codEmpresa) ||
+          userSystemModel.codUsuario != original.codUsuario ||
+          userSystemModel.ativo != Situation.ativo) {
+        return false;
+      }
       final updated = original.copyWith(userSystemModel: userSystemModel);
       await _userSessionService.saveUserSession(updated);
       if (generation != SessionGeneration.current || !identical(_currentUser, original)) return false;
       _currentUser = updated;
       return true;
     } catch (e, s) {
+      if (e is UserApiException && e.statusCode == 409 && isCurrent != null) {
+        throw UserApiException(
+          'Confira o cadastro do operador ou use o QR da empresa correta.',
+          statusCode: 409,
+          isValidationError: true,
+        );
+      }
       AppLogger.error('Erro ao carregar UserSystemModel', tag: 'AuthViewModel', error: e, stackTrace: s);
       return false;
     }

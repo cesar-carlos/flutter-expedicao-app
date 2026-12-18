@@ -78,6 +78,7 @@ class NextSeparationCoordinator {
   Future<NextSeparationResult> findNextSeparation({
     Future<bool> Function()? waitUntilReady,
     bool Function()? canPresent,
+    bool Function()? accessCurrent,
     String? Function()? connectionId,
   }) async {
     final generation = sessionGeneration;
@@ -110,6 +111,7 @@ class NextSeparationCoordinator {
       final session = await _userSessionService.loadUserSession();
       final current = session?.userSystemModel;
       return await _userSessionService.hasActiveSession() &&
+          (accessCurrent?.call() ?? true) &&
           generation == sessionGeneration &&
           session?.codLoginApp == appUser.codLoginApp &&
           session?.ativo == Situation.ativo &&

@@ -160,6 +160,49 @@ void main() {
     expect(socket.events, List.filled(2, 'session separar.usuario.setor.proxima'));
   });
 
+  test('a previous request cannot block or unlock the next operator', () async {
+    socket.count = -1;
+    final first = useCase(_createValidParams(), validateAccess: () async => true);
+    await Future<void>.delayed(Duration.zero);
+    final old = socket.respond;
+    QueueOperator.bind(4, '00000000-0000-4000-8000-000000000002.${'02' * 32}');
+    final second = useCase(_createValidParams(), validateAccess: () async => true);
+    await Future<void>.delayed(Duration.zero);
+    expect(socket.events, hasLength(2));
+    old({
+      'Mutation': [socket.receipt],
+    });
+    expect((await first).isError(), true);
+    expect((await useCase(_createValidParams(), validateAccess: () async => true)).isError(), true);
+    expect(socket.events, hasLength(2));
+    socket.respond({
+      'Mutation': [socket.receipt],
+    });
+    expect((await second).isSuccess(), true);
+    QueueOperator.clear();
+  });
+
+  test('a rejected credential disables subsequent requests', () async {
+    socket.count = -1;
+    final first = useCase(_createValidParams(), validateAccess: () async => true);
+    await Future<void>.delayed(Duration.zero);
+    socket.respond({
+      'Error': ['FILA_SESSAO_INVALIDA: Entre novamente.'],
+    });
+    expect((await first).isError(), true);
+    expect(QueueOperator.available(4), false);
+    expect((await useCase(_createValidParams(), validateAccess: () async => true)).isError(), true);
+    expect(socket.events, hasLength(1));
+  });
+
+  testWidgets('expiry removes the credential without waiting for a tap', (tester) async {
+    QueueOperator.bind(4, '00000000-0000-4000-8000-000000000002.${'02' * 32}');
+    final previous = QueueOperator.changes.value;
+    await tester.pump(const Duration(hours: 24));
+    expect(QueueOperator.available(4), false);
+    expect(QueueOperator.changes.value, greaterThan(previous));
+  });
+
   testWidgets('should release the listener without retry when the server never replies', (tester) async {
     socket.count = -1;
     final pending = useCase(_createValidParams(), validateAccess: () async => true);

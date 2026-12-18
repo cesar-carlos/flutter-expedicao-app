@@ -126,6 +126,7 @@ class RegisterViaQRCodeUseCase extends UseCase<RegisterViaQRCodeSuccess, Registe
           return failure(RegisterViaQRCodeFailure.userConfirmationFailed());
         }
         final user = await _confirmUserInSystem(
+          codEmpresa: qrData.codEmpresa,
           codLoginApp: loginResponse.user.codLoginApp,
           ativo: loginResponse.user.ativo,
           nome: loginResponse.user.nome,
@@ -170,6 +171,7 @@ class RegisterViaQRCodeUseCase extends UseCase<RegisterViaQRCodeSuccess, Registe
             throw UserApiException('Login divergente após cadastro.', statusCode: 401);
           }
           final user = await _confirmUserInSystem(
+            codEmpresa: qrData.codEmpresa,
             codLoginApp: createResponse.codLoginApp,
             ativo: Situation.fromCodeWithFallback(createResponse.ativo),
             nome: createResponse.nome,
@@ -220,6 +222,7 @@ class RegisterViaQRCodeUseCase extends UseCase<RegisterViaQRCodeSuccess, Registe
   }
 
   Future<AppUser> _confirmUserInSystem({
+    required int codEmpresa,
     required int codLoginApp,
     required Situation ativo,
     required String nome,
@@ -230,10 +233,11 @@ class RegisterViaQRCodeUseCase extends UseCase<RegisterViaQRCodeSuccess, Registe
         'Confirmando usuario autenticado via /usuarios para codUsuario=$codUsuario',
         tag: 'RegisterViaQRCodeUseCase',
       );
-      final userSystemModel = await _userSystemRepository.getUserById(codUsuario);
+      final userSystemModel = await _userSystemRepository.getUserById(codUsuario, codEmpresa: codEmpresa);
 
       if (userSystemModel == null ||
           userSystemModel.codUsuario != codUsuario ||
+          userSystemModel.codEmpresa != codEmpresa ||
           userSystemModel.ativo != Situation.ativo ||
           ativo != Situation.ativo) {
         AppLogger.warning(

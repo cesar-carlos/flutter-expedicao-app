@@ -33,6 +33,22 @@ void main() {
       );
     });
 
+    test('QR cannot restore an operator from a different company', () async {
+      final qr = _defaultQrCodeData(nomeUsuario: 'Ana', codEmpresa: 2);
+      when(mockUserRepository.login('Ana', '1234')).thenAnswer(
+        (_) async => LoginResponse(
+          message: 'ok',
+          user: AppUser(codLoginApp: 9, ativo: Situation.ativo, nome: 'Ana', codUsuario: 123),
+        ),
+      );
+      when(
+        mockUserSystemRepository.getUserById(123, codEmpresa: 2),
+      ).thenAnswer((_) async => _userSystemModel(codUsuario: 123, nomeUsuario: 'Ana', codEmpresa: 1));
+      expect((await useCase(RegisterViaQRCodeParams(qrCodeData: qr))).isError(), true);
+      verify(mockUserSystemRepository.getUserById(123, codEmpresa: 2)).called(1);
+      verifyNever(mockUserSessionService.saveUserSession(any));
+    });
+
     group('Sucesso', () {
       test('deve fazer login quando usuario ja existe e confirmar via /usuarios', () async {
         final qrCodeData = _defaultQrCodeData(nomeUsuario: 'Usuario Existente');
@@ -43,7 +59,7 @@ void main() {
         final authoritativeUser = _userSystemModel(codUsuario: 123, nomeUsuario: 'Usuario Existente');
 
         when(mockUserRepository.login('Usuario Existente', '1234')).thenAnswer((_) async => loginResponse);
-        when(mockUserSystemRepository.getUserById(123)).thenAnswer((_) async => authoritativeUser);
+        when(mockUserSystemRepository.getUserById(123, codEmpresa: 1)).thenAnswer((_) async => authoritativeUser);
         when(mockUserSessionService.saveUserSession(any)).thenAnswer((_) async {});
 
         final result = await useCase(RegisterViaQRCodeParams(qrCodeData: qrCodeData));
@@ -57,7 +73,7 @@ void main() {
         expect(success.message, contains('Bem-vindo de volta'));
 
         verify(mockUserRepository.login('Usuario Existente', '1234')).called(1);
-        verify(mockUserSystemRepository.getUserById(123)).called(1);
+        verify(mockUserSystemRepository.getUserById(123, codEmpresa: 1)).called(1);
         verify(mockUserSessionService.saveUserSession(any)).called(1);
         verifyNever(
           mockUserRepository.createUser(
@@ -102,7 +118,7 @@ void main() {
         when(
           mockUserRepository.createUser(nome: 'Teste QR', senha: '1234', profileImage: null, codUsuario: 123),
         ).thenAnswer((_) async => createUserResponse);
-        when(mockUserSystemRepository.getUserById(123)).thenAnswer((_) async => authoritativeUser);
+        when(mockUserSystemRepository.getUserById(123, codEmpresa: 1)).thenAnswer((_) async => authoritativeUser);
         when(mockUserSessionService.saveUserSession(any)).thenAnswer((_) async {});
 
         final result = await useCase(RegisterViaQRCodeParams(qrCodeData: qrCodeData));
@@ -118,7 +134,7 @@ void main() {
         verify(
           mockUserRepository.createUser(nome: 'Teste QR', senha: '1234', profileImage: null, codUsuario: 123),
         ).called(1);
-        verify(mockUserSystemRepository.getUserById(123)).called(1);
+        verify(mockUserSystemRepository.getUserById(123, codEmpresa: 1)).called(1);
         verify(mockUserSessionService.saveUserSession(any)).called(1);
       });
     });
@@ -154,7 +170,7 @@ void main() {
             codUsuario: 123,
           ),
         ).called(1);
-        verifyNever(mockUserSystemRepository.getUserById(any));
+        verifyNever(mockUserSystemRepository.getUserById(any, codEmpresa: anyNamed('codEmpresa')));
         verifyNever(mockUserSessionService.saveUserSession(any));
       });
 
@@ -177,7 +193,7 @@ void main() {
             codUsuario: anyNamed('codUsuario'),
           ),
         );
-        verifyNever(mockUserSystemRepository.getUserById(any));
+        verifyNever(mockUserSystemRepository.getUserById(any, codEmpresa: anyNamed('codEmpresa')));
         verifyNever(mockUserSessionService.saveUserSession(any));
       });
 
@@ -191,7 +207,7 @@ void main() {
         expect(failure!.userMessage, contains('Nome de usuario'));
 
         verifyNever(mockUserRepository.login(any, any));
-        verifyNever(mockUserSystemRepository.getUserById(any));
+        verifyNever(mockUserSystemRepository.getUserById(any, codEmpresa: anyNamed('codEmpresa')));
         verifyNever(mockUserSessionService.saveUserSession(any));
       });
 
@@ -209,7 +225,7 @@ void main() {
         expect(failure, isNotNull);
         expect(failure!.code, equals('REGISTRATION_FAILED'));
 
-        verifyNever(mockUserSystemRepository.getUserById(any));
+        verifyNever(mockUserSystemRepository.getUserById(any, codEmpresa: anyNamed('codEmpresa')));
         verifyNever(mockUserSessionService.saveUserSession(any));
       });
 
@@ -220,7 +236,7 @@ void main() {
         );
 
         when(mockUserRepository.login('Usuario Existente', '1234')).thenAnswer((_) async => loginResponse);
-        when(mockUserSystemRepository.getUserById(123)).thenAnswer((_) async => null);
+        when(mockUserSystemRepository.getUserById(123, codEmpresa: 1)).thenAnswer((_) async => null);
 
         final result = await useCase(
           RegisterViaQRCodeParams(qrCodeData: _defaultQrCodeData(nomeUsuario: 'Usuario Existente')),
@@ -247,7 +263,7 @@ void main() {
           mockUserRepository.createUser(nome: 'Teste QR', senha: '1234', profileImage: null, codUsuario: 123),
         ).thenAnswer((_) async => createUserResponse);
         when(
-          mockUserSystemRepository.getUserById(123),
+          mockUserSystemRepository.getUserById(123, codEmpresa: 1),
         ).thenThrow(UserApiException('Erro ao consultar /usuarios', statusCode: 503));
 
         final result = await useCase(RegisterViaQRCodeParams(qrCodeData: _defaultQrCodeData(nomeUsuario: 'Teste QR')));

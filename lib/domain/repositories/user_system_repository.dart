@@ -8,7 +8,7 @@ abstract class UserSystemRepository {
 
   Future<UserSystemListPage> getUsers({int? codEmpresa, Situation? apenasAtivos, Pagination? pagination});
 
-  Future<UserSystemModel?> getUserById(int codUsuario);
+  Future<UserSystemModel?> getUserById(int codUsuario, {int? codEmpresa, bool refreshQueue = false});
 
   Future<UserSystemListPage> searchUsersByName(
     String nome, {

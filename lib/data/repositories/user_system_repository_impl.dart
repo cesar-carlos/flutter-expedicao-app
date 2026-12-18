@@ -53,7 +53,7 @@ class UserSystemRepositoryImpl implements UserSystemRepository {
   }
 
   @override
-  Future<UserSystemModel?> getUserById(int codUsuario) async {
+  Future<UserSystemModel?> getUserById(int codUsuario, {int? codEmpresa, bool refreshQueue = false}) async {
     final generation = SessionGeneration.current;
     SessionGeneration.check(generation);
     if (generation != _generation) {
@@ -61,16 +61,17 @@ class UserSystemRepositoryImpl implements UserSystemRepository {
       _generation = generation;
     }
     // Verificar cache primeiro
-    if (_isUserCachedAndValid(codUsuario)) {
+    if (codEmpresa == null && !refreshQueue && _isUserCachedAndValid(codUsuario)) {
       return _userCache[codUsuario];
     }
 
     try {
-      final user = await _apiService.getUserById(codUsuario);
+      if (refreshQueue) clearCache();
+      final user = await _apiService.getUserById(codUsuario, codEmpresa: codEmpresa, refreshQueue: refreshQueue);
 
       SessionGeneration.check(generation);
       // Adicionar ao cache se encontrado
-      if (user != null) {
+      if (user != null && codEmpresa == null && !refreshQueue) {
         _addUserToCache(codUsuario, user);
       }
 
