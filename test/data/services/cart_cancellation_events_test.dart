@@ -822,6 +822,14 @@ void main() {
       expect(monitor.active.blocked(1, 12), isTrue);
       await Future<void>.delayed(Duration.zero);
       expect(queries, 2);
+      // A reserva está livre, mas a consulta do documento retornou SEPARADO.
+      expect(monitor.active.lock!.phase(1, 12), CancellationPhase.readOnly);
+      expect(monitor.active.blocked(1, 12), isTrue);
+      connection.connectState(false);
+      documents.row = SeparateConsultationModel.fromJson({...documents.row.toJson(), 'Situacao': 'SEPARANDO'});
+      connection.connectState(true);
+      await Future<void>.delayed(Duration.zero);
+      expect(queries, 3);
       expect(monitor.active.blocked(1, 12), isFalse);
       receive({...free, 'Situacao': 'CANCELADA'});
       receive({...free, 'Situacao': 'CANCELADA'});
@@ -838,7 +846,7 @@ void main() {
       receive(free);
       expect(reviews, 1);
       expect(monitor.active.cancelled(1, 12), isTrue);
-      expect(queries, 2);
+      expect(queries, 3);
     });
 
     test('cancelamento terminal exige documento e percurso SE exatos na mesma conexão', () async {

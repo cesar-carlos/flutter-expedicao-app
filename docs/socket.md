@@ -100,6 +100,13 @@ ID do socket, `ResponseIn` e `Where` com dois pares `key`/`value` para
 `separacao.cancelamento.listen` é JSON textual com a mesma linha em `Data`,
 sem `Session`, `Mutation` ou identificador de operação.
 
+A edição exige uma resposta atual para a empresa e a separação, com
+`Bloqueado=false` e `Situacao` igual a `AGUARDANDO` ou `SEPARANDO`.
+A regra vale também após expiração, aborto e reconexão e antes de cada envio.
+Uma releitura do documento em situação incompatível invalida consultas de
+liberação em andamento. A tela permite consultar novamente. A resolução de
+pendências por UUID continua disponível sem reenviar a gravação.
+
 O bloqueio suspende a abertura, a edição e o scanner daquele documento na
 empresa e no servidor atuais. Invalida também ações que aguardavam envio.
 O fim do prazo e o aviso de liberação disparam nova consulta. Só a confirmação

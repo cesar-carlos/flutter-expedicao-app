@@ -40,7 +40,7 @@ class CancellationStatus {
   }
 }
 
-enum CancellationPhase { checking, locked, failed, cancelled }
+enum CancellationPhase { checking, locked, failed, readOnly, cancelled }
 
 /// O relógio só agenda a leitura. Apenas o servidor libera a edição.
 class SeparationCancellationLock {
@@ -119,6 +119,25 @@ class SeparationCancellationLock {
     }
   }
 
+  // A releitura do documento pode restringir a edição, nunca liberá-la.
+  void checkDocument(int company, int document, String status) {
+    final key = (company, document);
+    if (_phases[key] == CancellationPhase.cancelled || _editable(status)) return;
+    if (status == 'CANCELADA') {
+      cancel(company, document);
+      terminal(company, document);
+      return;
+    }
+    _requests.remove(key);
+    _timers.remove(key)?.cancel();
+    _released.remove(key);
+    _invalidated[key] = ++_serial;
+    _phases[key] = CancellationPhase.readOnly;
+    changed();
+  }
+
+  static bool _editable(String status) => status == 'AGUARDANDO' || status == 'SEPARANDO';
+
   void _apply(SeparationKey key, CancellationStatus row) {
     if (row.status == 'CANCELADA') {
       cancel(key.$1, key.$2);
@@ -136,6 +155,10 @@ class SeparationCancellationLock {
       });
       changed();
     } else {
+      if (!_editable(row.status)) {
+        checkDocument(key.$1, key.$2, row.status);
+        return;
+      }
       _released.add(key);
       if (_phases.remove(key) != null) changed();
     }

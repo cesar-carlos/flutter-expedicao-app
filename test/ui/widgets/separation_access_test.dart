@@ -236,6 +236,32 @@ void main() {
     expect(find.text('Bipar'), findsOneWidget);
   });
 
+  testWidgets('reserva livre com documento encerrado exige nova consulta editável para montar o scanner', (
+    tester,
+  ) async {
+    var status = 'SEPARADO PARCIAL';
+    final active = ActiveSeparations()
+      ..enableLock(
+        (_, _) async =>
+            CancellationStatus.parse({...keys, 'Situacao': status, 'Bloqueado': false, 'SegundosRestantes': 0}),
+        (_, _) {},
+        (_, _) {},
+      );
+    active.lock!.connection(true);
+    await tester.pumpWidget(
+      MaterialApp(
+        home: SeparationAccess(active: active, company: 1, document: 32, child: const Text('Bipar')),
+      ),
+    );
+    await tester.pumpAndSettle();
+    expect(find.text('Bipar', skipOffstage: false), findsNothing);
+    expect(find.textContaining('não permite edição'), findsOneWidget);
+    status = 'AGUARDANDO';
+    await tester.tap(find.text('Consultar novamente'));
+    await tester.pumpAndSettle();
+    expect(find.text('Bipar'), findsOneWidget);
+  });
+
   testWidgets('consulta antes de montar o scanner e mantém bloqueio após expiração sem resposta válida', (
     tester,
   ) async {

@@ -53,6 +53,57 @@ ActiveSeparations monitor(ReadCancellationLock read) {
 }
 
 void main() {
+  for (final status in ['SEPARADO', 'SEPARADO PARCIAL', 'PENDENCIA ESTOQUE', 'CONFERIDO', 'EM PAUSA']) {
+    test('reserva livre com $status impede entrada, gravação e retomada após aborto ou expiração', () {
+      fakeAsync((time) {
+        final row = CancellationStatus.parse({...open, 'Situacao': status});
+        final active = monitor((_, _) async => row);
+        final lock = active.lock!;
+        final allowed = active.beginEdit(1, 32);
+        lock.refresh(1, 32, beforeWrite: true).then((ok) => expect(ok, isFalse));
+        time.flushMicrotasks();
+        expect(allowed(), isFalse);
+        expect(active.cancelled(1, 32), isFalse);
+        expect(active.prepareMutation('separacao.carrinho.salvar.resolver', keys), isNull);
+        expect(active.blocked(2, 32), isFalse);
+        for (final abort in [true, false]) {
+          lock.receive(CancellationStatus.parse(held));
+          if (abort) lock.receive(CancellationStatus.parse(open));
+          time.elapse(const Duration(seconds: 10));
+          expect(lock.phase(1, 32), CancellationPhase.readOnly);
+          expect(active.beginEdit(1, 32)(), isFalse);
+        }
+      });
+    });
+  }
+
+  test('documento fechado invalida consulta livre em andamento e CANCELADA permanece terminal', () async {
+    final response = Completer<CancellationStatus>();
+    final active = monitor((_, _) => response.future);
+    final lock = active.lock!;
+    final pending = lock.refresh(1, 32);
+    lock.checkDocument(1, 32, 'SEPARADO');
+    response.complete(CancellationStatus.parse(open));
+    expect(await pending, isFalse);
+    expect(lock.phase(1, 32), CancellationPhase.readOnly);
+    lock.receive(CancellationStatus.parse({...open, 'Situacao': 'CANCELADA'}));
+    lock.checkDocument(1, 32, 'CONFERIDO');
+    expect(active.cancelled(1, 32), isTrue);
+  });
+
+  test('consulta preventiva concorrente livre não supera fechamento já recebido', () async {
+    final first = Completer<CancellationStatus>();
+    var reads = 0;
+    final active = monitor(
+      (_, _) async => ++reads == 1 ? await first.future : CancellationStatus.parse({...open, 'Situacao': 'CONFERIDO'}),
+    );
+    final pending = active.verifyMutation('separacao.item.insert', keys);
+    expect(await active.verifyMutation('separacao.carrinho.salvar', keys), isFalse);
+    first.complete(CancellationStatus.parse(open));
+    expect(await pending, isFalse);
+    expect(active.blocked(1, 32), isTrue);
+  });
+
   test('cancelamento definitivo prevalece sobre aviso temporário na mesma conexão', () async {
     final response = Completer<CancellationStatus>();
     final active = monitor((_, _) => response.future);
@@ -333,6 +384,14 @@ void main() {
       socket.rows = [open];
       expect(await active.lock!.refresh(1, 32), isTrue);
       expect(socket.writes, 0);
+      socket.rows = [
+        {...open, 'Situacao': 'SEPARADO'},
+      ];
+      await expectLater(write(), throwsA(anything));
+      expect(socket.writes, 0);
+      expect(marked, 0);
+      socket.rows = [open];
+      expect(await active.lock!.refresh(1, 32), isTrue);
       socket.onRead = SessionGeneration.advance;
       await expectLater(write(), throwsA(anything));
       expect(socket.writes, 0);

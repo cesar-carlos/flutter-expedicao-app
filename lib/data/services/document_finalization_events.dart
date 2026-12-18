@@ -278,6 +278,7 @@ class DocumentFinalizationEvents {
       throw StateError('Documento divergente na reconexão.');
     }
     active.accept(fresh);
+    active.lock?.checkDocument(company, id, fresh.situacao.code);
     active.verified(company, id);
   }
 

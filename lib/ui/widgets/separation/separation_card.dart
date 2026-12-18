@@ -14,6 +14,7 @@ class SeparationCard extends StatelessWidget {
   final VoidCallback? onPrint;
   final bool isPrinting;
   final bool blocked;
+  final bool readOnly;
   final VoidCallback? retryLock;
 
   const SeparationCard({
@@ -24,6 +25,7 @@ class SeparationCard extends StatelessWidget {
     this.onPrint,
     this.isPrinting = false,
     this.blocked = false,
+    this.readOnly = false,
     this.retryLock,
   });
 
@@ -267,7 +269,11 @@ class SeparationCard extends StatelessWidget {
   Widget _buildSeparateButton(BuildContext context) {
     if (blocked) {
       return CustomSimpleButtonVariations.primary(
-        text: retryLock == null ? 'Aguardando liberação do ERP' : 'Consultar novamente',
+        text: readOnly
+            ? 'Sem edição · Consultar novamente'
+            : retryLock == null
+            ? 'Aguardando liberação do ERP'
+            : 'Consultar novamente',
         icon: Icons.lock_clock,
         onPressed: retryLock,
       );

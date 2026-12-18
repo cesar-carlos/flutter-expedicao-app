@@ -64,6 +64,8 @@ class SeparationViewModel extends ChangeNotifier {
       _active.cancelled(row.codEmpresa, row.codSepararEstoque);
 
   bool temporarilyBlocked(SeparateConsultationModel row) => _active.temporary(row.codEmpresa, row.codSepararEstoque);
+  bool readOnly(SeparateConsultationModel row) =>
+      _active.lock?.phase(row.codEmpresa, row.codSepararEstoque) == CancellationPhase.readOnly;
   bool lockFailed(SeparateConsultationModel row) =>
       _active.lock?.phase(row.codEmpresa, row.codSepararEstoque) == CancellationPhase.failed;
   Future<void> retryLock(SeparateConsultationModel row) async {

@@ -614,7 +614,10 @@ class _SeparationScreenState extends State<SeparationScreen> with TickerProvider
     return SeparationCard(
       separation: separation,
       blocked: viewModel.temporarilyBlocked(separation),
-      retryLock: viewModel.lockFailed(separation) ? () => viewModel.retryLock(separation) : null,
+      readOnly: viewModel.readOnly(separation),
+      retryLock: viewModel.lockFailed(separation) || viewModel.readOnly(separation)
+          ? () => viewModel.retryLock(separation)
+          : null,
       onSeparate: () => _onSeparationTap(separation),
       onPrint: () => unawaited(_onPrintTap(separation)),
       isPrinting: _isPrintingTicket(separation),

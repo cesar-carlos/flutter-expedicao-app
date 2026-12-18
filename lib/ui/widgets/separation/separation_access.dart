@@ -150,6 +150,8 @@ class _SeparationAccessState extends State<SeparationAccess> {
                   Text(
                     cancelled
                         ? 'Separação cancelada pelo ERP. Volte à lista.'
+                        : phase == CancellationPhase.readOnly
+                        ? 'A situação atual da separação não permite edição. Volte à lista.'
                         : phase == CancellationPhase.locked
                         ? 'Cancelamento em andamento no ERP. Aguarde a confirmação do servidor.'
                         : _failed ||
