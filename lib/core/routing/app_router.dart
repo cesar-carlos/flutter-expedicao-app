@@ -207,6 +207,7 @@ class AppRouter {
                     active: locator<ActiveSeparations>(),
                     company: line.company,
                     document: line.separation,
+                    cart: args['cart'] as int,
                     child: StockShortageScreen(
                       viewModel: locator<StockShortageViewModel>(),
                       line: line,
@@ -316,6 +317,7 @@ class AppRouter {
                   active: locator<ActiveSeparations>(),
                   company: cart.codEmpresa,
                   document: cart.codOrigem,
+                  cart: cart.codCarrinho,
                   child: picking,
                 );
               },
@@ -363,6 +365,7 @@ class AppRouter {
                   active: locator<ActiveSeparations>(),
                   company: cart.codEmpresa,
                   document: cart.codOrigem,
+                  cart: isReadOnly ? null : cart.codCarrinho,
                   child: products,
                 );
               },

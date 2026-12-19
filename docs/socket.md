@@ -647,6 +647,35 @@ idêntica sem recibo não comprova sucesso. O aplicativo não repete a mutação
 nem tenta compensá-la. O cancelamento integral usa o comando do carrinho.
 A exclusão de QE continua no fluxo versionado descrito abaixo.
 
+## Recuperação pelo F11 do desktop
+
+O mobile observa `separacao.carrinho.recuperar.listen` e
+`separacao.carrinho.recuperar.itens.listen`. Valida o recibo com origem e
+destino, descarta repetições do UUID e usa a mesma atualização do F7 e F8
+para reler carrinhos, itens e saldos do documento, inclusive nos outros
+setores. O aviso contém o resultado histórico da operação. A tela usa as
+leituras atuais do servidor.
+
+O servidor precisa oferecer `separacao.carrinho.recuperar.bloqueios`.
+A consulta envia `Session`, `ResponseIn` e `Where` com `CodEmpresa` e
+`CodSepararEstoque` inteiros positivos. Exige uma linha em `Data` com as
+mesmas chaves, `FechamentoBloqueado` booleano e `CarrinhosBloqueados` como
+lista de inteiros positivos distintos. Resposta ausente, inválida ou
+divergente suspende a edição afetada até nova consulta válida.
+
+Ao entrar na edição do carrinho, voltar ao aplicativo, reconectar, receber F11 ou consultar
+novamente, o aplicativo confere as sobras. Repete a consulta antes de
+abrir, editar, registrar ou corrigir falta, salvar, cancelar ou fechar.
+Quando a leitura física só identifica o estágio e há carrinhos bloqueados,
+confere empresa, documento, origem SE, percurso e estágio antes de decidir.
+A lista pode incluir um carrinho com sobra de outro documento. Apenas o
+indicador de fechamento impede o F12 do documento por esse motivo.
+Consultas, textos, resolução de UUID e demais carrinhos continuam disponíveis.
+
+A ciência ocorre no desktop e não emite aviso. Após a revisão, toque em
+**Consultar novamente**. A liberação exige também as validações do operador e
+do cancelamento pelo ERP. O mobile não executa o F11 nem reenvia gravações.
+
 ## Salvamento transacional
 
 **Implante o servidor com o evento de salvamento antes do coletor.**

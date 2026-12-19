@@ -12,12 +12,14 @@ class SeparationAccess extends StatefulWidget {
   final ActiveSeparations active;
   final int company;
   final int document;
+  final int? cart;
   final Widget child;
   const SeparationAccess({
     super.key,
     required this.active,
     required this.company,
     required this.document,
+    this.cart,
     required this.child,
   });
 
@@ -25,7 +27,7 @@ class SeparationAccess extends StatefulWidget {
   State<SeparationAccess> createState() => _SeparationAccessState();
 }
 
-class _SeparationAccessState extends State<SeparationAccess> {
+class _SeparationAccessState extends State<SeparationAccess> with WidgetsBindingObserver {
   late final int _identity;
   final _ended = ValueNotifier(false);
   bool _busy = false;
@@ -35,7 +37,7 @@ class _SeparationAccessState extends State<SeparationAccess> {
 
   void _enter() {
     final lock = widget.active.lock;
-    if (lock == null) return;
+    if (lock == null && widget.active.recovery == null) return;
     _entering = true;
     _opened = false;
     final company = widget.company;
@@ -51,7 +53,8 @@ class _SeparationAccessState extends State<SeparationAccess> {
       if (widget.active.needsDocument(company, document) && widget.active.revalidate != null) {
         unawaited(_retry());
       } else {
-        unawaited(lock.refresh(company, document));
+        if (widget.cart != null) unawaited(widget.active.recovery?.refresh((company, document), suspend: true));
+        unawaited(lock?.refresh(company, document));
       }
     });
   }
@@ -59,6 +62,7 @@ class _SeparationAccessState extends State<SeparationAccess> {
   @override
   void initState() {
     super.initState();
+    WidgetsBinding.instance.addObserver(this);
     _identity = widget.active.identity;
     _watch();
     _enter();
@@ -75,6 +79,7 @@ class _SeparationAccessState extends State<SeparationAccess> {
     super.didUpdateWidget(oldWidget);
     if (oldWidget.company == widget.company &&
         oldWidget.document == widget.document &&
+        oldWidget.cart == widget.cart &&
         identical(oldWidget.active, widget.active)) {
       return;
     }
@@ -85,13 +90,32 @@ class _SeparationAccessState extends State<SeparationAccess> {
     }
   }
 
+  String? get _recovery =>
+      widget.cart == null ? null : widget.active.recovery?.message((widget.company, widget.document), widget.cart!);
+
   void _changed() {
-    _ended.value = _identity != widget.active.identity || widget.active.blocked(widget.company, widget.document);
+    _ended.value =
+        _recovery != null ||
+        _identity != widget.active.identity ||
+        widget.active.blocked(widget.company, widget.document);
     if (mounted) setState(() {});
   }
 
   @override
+  void didChangeAppLifecycleState(AppLifecycleState state) {
+    if (state != AppLifecycleState.resumed ||
+        !mounted ||
+        widget.cart == null ||
+        _identity != widget.active.identity ||
+        widget.active.cancelled(widget.company, widget.document)) {
+      return;
+    }
+    unawaited(widget.active.recovery?.refresh((widget.company, widget.document), suspend: true));
+  }
+
+  @override
   void dispose() {
+    WidgetsBinding.instance.removeObserver(this);
     widget.active.remove(this);
     _ended.dispose();
     super.dispose();
@@ -108,6 +132,7 @@ class _SeparationAccessState extends State<SeparationAccess> {
       if (retry != null) {
         await retry(widget.company, widget.document);
       } else {
+        await widget.active.recovery?.refresh((widget.company, widget.document));
         await widget.active.lock?.refresh(widget.company, widget.document);
       }
     } catch (error, stack) {
@@ -128,7 +153,8 @@ class _SeparationAccessState extends State<SeparationAccess> {
     }
     final cancelled = widget.active.cancelled(widget.company, widget.document);
     final phase = widget.active.lock?.phase(widget.company, widget.document);
-    final blocked = _entering || widget.active.blocked(widget.company, widget.document);
+    final recovery = widget.active.blocked(widget.company, widget.document) ? null : _recovery;
+    final blocked = _entering || recovery != null || widget.active.blocked(widget.company, widget.document);
     if (!blocked) _opened = true;
     return Stack(
       children: [
@@ -158,7 +184,7 @@ class _SeparationAccessState extends State<SeparationAccess> {
                               phase == CancellationPhase.failed ||
                               widget.active.verificationFailed(widget.company, widget.document)
                         ? 'Falha na consulta. Confira a conexão.'
-                        : 'Aguardando validação da separação.',
+                        : recovery ?? 'Aguardando validação da separação.',
                     textAlign: TextAlign.center,
                   ),
                   if (!cancelled)

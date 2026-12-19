@@ -103,6 +103,8 @@ class CartCancellationEvents {
       for (final (action, status) in [
         ('abrir', ExpeditionSituation.separando),
         ('reabrir', ExpeditionSituation.separando),
+        ('recuperar', ExpeditionSituation.separando),
+        ('recuperar.itens', ExpeditionSituation.separando),
         ('separarTudo', ExpeditionSituation.separando),
         ('reconferirTudo', ExpeditionSituation.separando),
         ('cancelar', ExpeditionSituation.cancelada),
@@ -119,6 +121,7 @@ class CartCancellationEvents {
                 event,
                 status,
                 bulkCount: switch (action) {
+                  'recuperar' || 'recuperar.itens' => 'ItensRecuperados',
                   'separarTudo' => 'ItensAdicionados',
                   'reconferirTudo' => 'ItensRemovidos',
                   _ => null,
@@ -138,6 +141,8 @@ class CartCancellationEvents {
       finalizations?.stop();
       events.unsubscribe('$_id-abrir');
       events.unsubscribe('$_id-reabrir');
+      events.unsubscribe('$_id-recuperar');
+      events.unsubscribe('$_id-recuperar.itens');
       events.unsubscribe('$_id-separarTudo');
       events.unsubscribe('$_id-reconferirTudo');
       events.unsubscribe('$_id-cancelar');
@@ -300,6 +305,7 @@ class CartCancellationEvents {
       return;
     }
     final bulk = bulkCount != null;
+    final recovery = bulkCount == 'ItensRecuperados';
     final closing =
         !conference && !bulk && (status == ExpeditionSituation.separado || status == ExpeditionSituation.cancelada);
     final identified = closing && (row.containsKey('Operacao') || row.containsKey('CodUsuario'));
@@ -323,9 +329,7 @@ class CartCancellationEvents {
       if ((conference && !_listeners.values.any((listener) => listener.cart)) ||
           (event.session?.trim().isEmpty ?? true) ||
           event.data?['Error'] != null ||
-          row.length != (bulk ? 8 : 9) ||
-          user is! int ||
-          user <= 0 ||
+          (recovery ? !_validRecovery(row) : row.length != (bulk ? 8 : 9) || user is! int || user <= 0) ||
           count is! int ||
           count < (cancellation ? 0 : 1) ||
           operation is! String ||
@@ -353,6 +357,7 @@ class CartCancellationEvents {
       return;
     }
     final monitor = finalizations;
+    if (recovery && monitor?.acceptsCompany(company) == false) return;
     final reconcile =
         !conference &&
         monitor != null &&
@@ -363,6 +368,9 @@ class CartCancellationEvents {
         : '$reopening/$generation/${status.code}/${event.session}/$response/$company/$document/$route/$stage/$cart';
     if (!_seen.add(key)) return;
     if (_seen.length > 128) _seen.remove(_seen.first);
+    if (recovery) {
+      unawaited(monitor?.active.recovery?.refresh((company, document), suspend: true));
+    }
     if (bulk) {
       // Invalida antes de qualquer consulta, mesmo se a releitura do documento falhar.
       _dispatch(
@@ -477,6 +485,23 @@ class CartCancellationEvents {
         if (documentData != null) _dispatch(false, documentData, event.session);
       }
     }
+  }
+
+  bool _validRecovery(Map row) {
+    final source = row['CodSepararEstoqueOrigem'];
+    final route = row['CodCarrinhoPercursoOrigem'];
+    final stage = row['ItemCarrinhoPercursoOrigem'];
+    return row.length == 11 &&
+        row['Situacao'] == 'SEPARANDO' &&
+        source is int &&
+        source > 0 &&
+        route is int &&
+        route > 0 &&
+        stage is String &&
+        RegExp(r'^\d{5}$').hasMatch(stage) &&
+        stage != '00000' &&
+        row['ItensRecuperados'] is int &&
+        (row['ItensRecuperados'] as int) <= 99999;
   }
 
   void _dispatch(

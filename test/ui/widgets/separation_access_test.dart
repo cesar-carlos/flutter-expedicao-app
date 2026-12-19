@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'package:data7_expedicao/domain/services/recovery_blocks.dart';
 import 'package:data7_expedicao/core/services/barcode_broadcast_service.dart';
 import 'package:data7_expedicao/core/services/barcode_scanner_service.dart';
 import 'package:data7_expedicao/di/locator.dart';
@@ -41,6 +42,46 @@ void main() {
     'DataEmissao': '2026-12-15',
     'Situacao': 'CANCELADA',
     'Origem': 'OB',
+  });
+
+  testWidgets('F11 exige consulta válida após ciência e preserva prioridade do ERP', (tester) async {
+    RecoveryBlocks? state = const RecoveryBlocks(true, {7});
+    final active = ActiveSeparations()
+      ..enableRecovery((_, _) async => state ?? (throw StateError('offline')), (_, _, _, _) async => 7);
+    await tester.pumpWidget(
+      MaterialApp(
+        home: SeparationAccess(
+          active: active,
+          company: 1,
+          document: 32,
+          cart: 7,
+          child: const Scaffold(body: Text('Bipar')),
+        ),
+      ),
+    );
+    await tester.pump();
+    expect(find.text(RecoveryGuard.pending), findsOneWidget);
+    expect(find.text('Bipar'), findsNothing);
+    state = null;
+    await tester.tap(find.text('Consultar novamente'));
+    await tester.pump();
+    expect(find.text(RecoveryGuard.unavailable), findsOneWidget);
+    expect(find.text('Bipar'), findsNothing);
+    state = const RecoveryBlocks(true, {8});
+    await tester.tap(find.text('Consultar novamente'));
+    await tester.pump();
+    expect(find.text('Bipar'), findsOneWidget);
+    state = const RecoveryBlocks(true, {7});
+    tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.inactive);
+    tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.resumed);
+    await tester.pump();
+    expect(find.text(RecoveryGuard.pending), findsOneWidget);
+    expect(find.text('Bipar'), findsNothing);
+    active.accept(cancel(1));
+    await active.recovery!.refresh((1, 32));
+    await tester.pump();
+    expect(find.textContaining('cancelada pelo ERP'), findsOneWidget);
+    expect(find.text('Bipar'), findsNothing);
   });
 
   testWidgets('aviso de outra empresa preserva a edição e cancelamento exato remove o scanner', (tester) async {

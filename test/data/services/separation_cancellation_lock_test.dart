@@ -1,4 +1,6 @@
 import 'dart:async';
+import 'package:data7_expedicao/data/repositories/recovery_blocks_query.dart';
+import 'package:data7_expedicao/domain/services/recovery_blocks.dart';
 import 'package:data7_expedicao/data/repositories/start_separation_repository.dart';
 import 'package:data7_expedicao/domain/services/session_generation.dart';
 import 'dart:convert';
@@ -25,7 +27,7 @@ class _Socket {
   void emit(String event, String text) {
     final request = jsonDecode(text);
     final response = request['ResponseIn'];
-    if (event == 'local separacao.cancelamento.consulta') {
+    if (event == 'local separacao.cancelamento.consulta' || event == 'local separacao.carrinho.recuperar.bloqueios') {
       reads++;
       onRead?.call();
       expect(request['Session'], id);
@@ -53,6 +55,135 @@ ActiveSeparations monitor(ReadCancellationLock read) {
 }
 
 void main() {
+  const blocked = {
+    ...keys,
+    'FechamentoBloqueado': true,
+    'CarrinhosBloqueados': [7],
+  };
+  test('F11 exige consulta exata e recusa ausência, duplicidade e tipos divergentes', () async {
+    final socket = _Socket()..rows = [blocked];
+    final state = await queryRecoveryBlocks(1, 32, socket: socket);
+    expect(state.carts, {7});
+    expect(state.closing, isTrue);
+    for (final bad in [
+      [],
+      [blocked, blocked],
+      for (final change in [
+        {'CodEmpresa': 2},
+        {'CodSepararEstoque': 31},
+        {'CodEmpresa': 1.0},
+        {'FechamentoBloqueado': 'S'},
+        {
+          'CarrinhosBloqueados': [0],
+        },
+        {
+          'CarrinhosBloqueados': [7, 7],
+        },
+        {
+          'CarrinhosBloqueados': ['7'],
+        },
+        {'CarrinhosBloqueados': null},
+        {'Operacao': 'indevida'},
+      ])
+        [
+          {...blocked, ...change},
+        ],
+    ]) {
+      socket.rows = bad;
+      await expectLater(queryRecoveryBlocks(1, 32, socket: socket), throwsA(anything));
+    }
+    expect(socket.writes, 0);
+  });
+
+  test('F11 bloqueia apenas o carrinho com sobra e o fechamento, preserva F5 e resolução', () async {
+    var state = RecoveryBlocks.parse(blocked, 1, 32);
+    final active = monitor((_, _) async => CancellationStatus.parse(open))
+      ..enableRecovery((_, _) async => state, (c, d, r, i) async => i == '00001' ? 7 : 8);
+    for (final event in [
+      'separacao.carrinho.abrir',
+      'separacao.carrinho.salvar',
+      'separacao.carrinho.cancelar',
+      'separacao.falta.registro',
+      'separacao.falta.correcao',
+    ]) {
+      await expectLater(active.verifyMutation(event, {...keys, 'CodCarrinho': 7}), throwsA(anything));
+      expect(await active.verifyMutation(event, {...keys, 'CodCarrinho': 8}), isTrue);
+    }
+    for (final event in ['separacao.item.insert', 'separacao.item.delete', 'separacao.item.update']) {
+      final row = {...keys, 'CodCarrinhoPercurso': 1, 'ItemCarrinhoPercurso': '00001'};
+      await expectLater(active.verifyMutation(event, row), throwsA(anything));
+      expect(await active.verifyMutation(event, {...row, 'ItemCarrinhoPercurso': '00002'}), isTrue);
+    }
+    await expectLater(active.verifyMutation('separacao.finalizar', keys), throwsA(anything));
+    expect(await active.verifyMutation('separar.update', keys), isTrue);
+    expect(active.prepareMutation('separacao.carrinho.salvar.resolver', keys), isNull);
+    state = const RecoveryBlocks(false, {7});
+    expect(await active.verifyMutation('separacao.finalizar', keys), isTrue);
+    expect(active.recovery!.message((1, 32), 7), RecoveryGuard.pending);
+    state = const RecoveryBlocks(false, {});
+    expect(await active.verifyMutation('separacao.carrinho.salvar', {...keys, 'CodCarrinho': 7}), isTrue);
+    expect(active.recovery!.message((1, 32), 7), isNull);
+  });
+
+  test('F11 interrompe antes de marcar o envio mesmo se a reserva ERP está livre', () async {
+    final socket = _Socket();
+    final active = monitor((company, id) => queryCancellation(company, id, socket: socket))
+      ..enableRecovery((_, _) async => const RecoveryBlocks(true, {7}), (_, _, _, _) async => 7);
+    final previous = SocketRequestHelper.prepareMutation;
+    final verify = SocketRequestHelper.verifyMutation;
+    SocketRequestHelper.prepareMutation = active.prepareMutation;
+    SocketRequestHelper.verifyMutation = active.verifyMutation;
+    addTearDown(() {
+      active.clear();
+      SocketRequestHelper.prepareMutation = previous;
+      SocketRequestHelper.verifyMutation = verify;
+    });
+    var marked = 0;
+    Future<void> save(int cart) async {
+      await SocketRequestHelper.mutation<Map<String, dynamic>>(
+        socket: socket,
+        baseEvent: 'separacao.carrinho.salvar',
+        entityJson: {...keys, 'CodCarrinho': cart},
+        beforeEmit: () => marked++,
+        fromJson: (row) => row,
+      );
+    }
+
+    await expectLater(save(7), throwsA(anything));
+    expect(marked, 0);
+    expect(socket.writes, 0);
+    await save(8);
+    expect(marked, 1);
+    expect(socket.writes, 1);
+    expect(socket.reads, 1);
+  });
+
+  test('F11 descarta resposta anterior a aviso, reconexão e troca de operador', () async {
+    final earlier = Completer<RecoveryBlocks>();
+    var read = earlier.future;
+    final active = ActiveSeparations()..enableRecovery((_, _) => read, (_, _, _, _) async => 7);
+    final guard = active.recovery!;
+    final allowed = active.beginEdit(1, 32);
+    final old = guard.refresh((1, 32));
+    read = Future.value(const RecoveryBlocks(true, {7}));
+    expect(await guard.refresh((1, 32), suspend: true), isTrue);
+    earlier.complete(const RecoveryBlocks(false, {}));
+    expect(await old, isFalse);
+    expect(allowed(), isFalse);
+    expect(guard.message((1, 32), 7), RecoveryGuard.pending);
+    final reconnect = guard.refresh((1, 32));
+    active.suspendEditors();
+    expect(await reconnect, isFalse);
+    read = Future.error(StateError('offline'));
+    expect(await guard.refresh((1, 32)), isFalse);
+    expect(guard.message((1, 32), 8), RecoveryGuard.unavailable);
+    read = Future.value(const RecoveryBlocks(false, {}));
+    final previous = guard.refresh((1, 32));
+    active.clear();
+    expect(await previous, isFalse);
+    expect(guard.message((1, 32), 7), isNotNull);
+  });
+
   for (final status in ['SEPARADO', 'SEPARADO PARCIAL', 'PENDENCIA ESTOQUE', 'CONFERIDO', 'EM PAUSA']) {
     test('reserva livre com $status impede entrada, gravação e retomada após aborto ou expiração', () {
       fakeAsync((time) {

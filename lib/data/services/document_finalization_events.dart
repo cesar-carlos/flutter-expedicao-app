@@ -312,6 +312,7 @@ class DocumentFinalizationEvents {
       final initial = _generation;
       final lock = active.lock;
       await Future.wait<void>([
+        if (active.recovery != null) active.recovery!.refresh((company, id)).then<void>((_) {}),
         if (lock != null) lock.refresh(company, id).then<void>((_) {}),
         if (lock == null || active.needsDocument(company, id)) _checkDocument(company, id, initial),
       ]);
@@ -324,6 +325,9 @@ class DocumentFinalizationEvents {
     // O ERP pode ter cancelado também o único percurso durante a queda.
     active.suspendEditors();
     final editors = active.editing;
+    for (final key in editors) {
+      unawaited(active.recovery?.refresh(key));
+    }
     final lock = active.lock;
     if (lock != null) {
       for (final (company, id) in {...editors, ...lock.pending}) {

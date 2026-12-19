@@ -1,4 +1,6 @@
 import 'package:data7_expedicao/data/repositories/separation_cancellation_query.dart';
+import 'package:data7_expedicao/data/repositories/recovery_blocks_query.dart';
+import 'package:data7_expedicao/domain/models/pagination/query_builder.dart';
 import 'package:data7_expedicao/core/network/socket_request_helper.dart';
 import 'package:data7_expedicao/domain/services/cart_edit_guard.dart';
 import 'package:data7_expedicao/data/repositories/cart_edition_repository.dart';
@@ -57,6 +59,26 @@ void registerSocketModule(GetIt locator) {
   );
 
   final active = ActiveSeparations();
+  active.enableRecovery(queryRecoveryBlocks, (company, document, route, item) async {
+    final rows = await locator<BasicConsultationRepository<ExpeditionCartRouteInternshipConsultationModel>>()
+        .selectConsultation(
+          QueryBuilder()
+            ..equals('CodEmpresa', company)
+            ..equals('CodCarrinhoPercurso', route)
+            ..equals('Item', item),
+        );
+    if (rows.length != 1) return 0;
+    final stage = rows.single;
+    if (stage.codEmpresa != company ||
+        stage.codOrigem != document ||
+        stage.origem.code != 'SE' ||
+        stage.codCarrinhoPercurso != route ||
+        stage.item != item ||
+        stage.situacao.code != 'SEPARANDO') {
+      return 0;
+    }
+    return stage.codCarrinho;
+  });
   locator.registerSingleton(active);
   SocketRequestHelper.prepareMutation = active.prepareMutation;
   SocketRequestHelper.verifyMutation = active.verifyMutation;

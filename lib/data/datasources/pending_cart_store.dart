@@ -275,7 +275,9 @@ class PendingCartStore {
           await box.delete(key);
           throw DataFailure(
             code: 'CART_PENDING',
-            message: 'Comando não enviado. Recarregue o carrinho e confirme novamente.',
+            message: error is DataFailure && const {'F11_QUERY', 'F11_PENDING'}.contains(error.code)
+                ? error.message
+                : 'Comando não enviado. Recarregue o carrinho e confirme novamente.',
             exception: error,
           );
         }

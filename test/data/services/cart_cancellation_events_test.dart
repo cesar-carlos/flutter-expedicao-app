@@ -1815,6 +1815,8 @@ void main() {
   _conferenceTests(cancellation: true);
   for (final (action, status) in [
     ('abrir', 'SEPARANDO'),
+    ('recuperar', 'SEPARANDO'),
+    ('recuperar.itens', 'SEPARANDO'),
     ('separarTudo', 'SEPARANDO'),
     ('reconferirTudo', 'SEPARANDO'),
     ('reabrir', 'SEPARANDO'),
@@ -1822,8 +1824,13 @@ void main() {
     ('cancelar', 'CANCELADA'),
   ]) {
     test('$action outra sessão atualiza estágio e documento uma vez por recibo', () async {
-      final bulk = action == 'separarTudo' || action == 'reconferirTudo';
-      final count = action == 'separarTudo' ? 'ItensAdicionados' : 'ItensRemovidos';
+      final recovery = action.startsWith('recuperar');
+      final bulk = recovery || action == 'separarTudo' || action == 'reconferirTudo';
+      final count = recovery
+          ? 'ItensRecuperados'
+          : action == 'separarTudo'
+          ? 'ItensAdicionados'
+          : 'ItensRemovidos';
       final receipt = {
         'CodEmpresa': 1,
         'CodSepararEstoque': 20,
@@ -1835,7 +1842,13 @@ void main() {
           'Operacao': '1b37ae03-588c-4e79-be98-7de14217b8a5',
         },
         if (bulk) ...{
-          'CodUsuario': 7,
+          if (recovery) ...{
+            'CodSepararEstoqueOrigem': 19,
+            'CodCarrinhoPercursoOrigem': 4,
+            'ItemCarrinhoPercursoOrigem': '00002',
+            'Situacao': status,
+          } else
+            'CodUsuario': 7,
           'Operacao': '1b37ae03-588c-4e79-be98-7de14217b8a5',
           count: 519,
         } else
@@ -1885,7 +1898,7 @@ void main() {
           cart: cart,
         );
       }
-      expect(events.subscriptions, 13);
+      expect(events.subscriptions, 15);
       final remote = BasicEventModel.create(
         session: 'other',
         data: {
@@ -1929,7 +1942,12 @@ void main() {
           {count: 0},
           {count: 1.5},
           {'VersaoEdicao': 'A' * 64},
-          if (bulk) {'Situacao': status},
+          if (recovery) ...[
+            {'CodSepararEstoqueOrigem': 0},
+            {'ItemCarrinhoPercursoOrigem': '00000'},
+            {'Situacao': 'CANCELADA'},
+          ] else if (bulk)
+            {'Situacao': status},
           {'Itens': []},
           {'CodUsuario': 0},
         ]) {

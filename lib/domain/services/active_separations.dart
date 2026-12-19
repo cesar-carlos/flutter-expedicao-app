@@ -1,4 +1,5 @@
 import 'package:data7_expedicao/domain/services/separation_cancellation_lock.dart';
+import 'package:data7_expedicao/domain/services/recovery_blocks.dart';
 import 'package:data7_expedicao/domain/services/session_generation.dart';
 import 'package:data7_expedicao/domain/models/separate_consultation_model.dart';
 
@@ -7,6 +8,14 @@ typedef EditPermission = bool Function() Function(int company, int document);
 typedef ActiveDocuments = Iterable<SeparateConsultationModel> Function();
 
 class ActiveSeparations {
+  RecoveryGuard? recovery;
+  void enableRecovery(
+    Future<RecoveryBlocks> Function(int, int) read,
+    Future<int> Function(int, int, int, String) stageCart,
+  ) {
+    recovery = RecoveryGuard(read, stageCart, _notify);
+  }
+
   SeparationCancellationLock? lock;
   void enableLock(
     ReadCancellationLock read,
@@ -98,6 +107,7 @@ class ActiveSeparations {
     final connection = _connection;
     final session = SessionGeneration.current;
     final previous = revision(company, document);
+    final cycle = recovery?.revision((company, document));
     final allowed = !blocked(company, document);
     return () =>
         allowed &&
@@ -105,14 +115,18 @@ class ActiveSeparations {
         !SessionGeneration.changingServer &&
         connection == _connection &&
         previous == revision(company, document) &&
+        cycle == recovery?.revision((company, document)) &&
         !blocked(company, document);
   }
 
   Future<bool> verifyMutation(String event, Map<String, dynamic> row) async {
     final key = _target(event, row);
-    if (key == null || lock == null) return true;
-    if (blocked(key.$1, key.$2)) return false;
-    return lock!.refresh(key.$1, key.$2, beforeWrite: true);
+    if (key == null) return true;
+    final allowed = beginEdit(key.$1, key.$2);
+    if (!allowed()) return false;
+    await recovery?.verify(key, event, row);
+    if (!allowed()) return false;
+    return lock == null || await lock!.refresh(key.$1, key.$2, beforeWrite: true);
   }
 
   void Function()? prepareMutation(String event, Map<String, dynamic> row) {
@@ -131,6 +145,7 @@ class ActiveSeparations {
 
   void suspendEditors() {
     _connection++;
+    recovery?.reset();
     _failedChecks.clear();
     _checking.addAll(editing);
     _notify();
@@ -156,6 +171,7 @@ class ActiveSeparations {
   }
 
   void clear() {
+    recovery?.reset();
     lock?.connection(false, reset: true);
     _identity++;
     _connection++;

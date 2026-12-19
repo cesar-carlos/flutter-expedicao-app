@@ -237,7 +237,10 @@ class CardPickingViewModel extends ChangeNotifier {
 
   bool get documentBlocked {
     final cart = _cart;
-    return cart != null && cart.origem.code == 'SE' && active?.blocked(cart.codEmpresa, cart.codOrigem) == true;
+    return cart != null &&
+        cart.origem.code == 'SE' &&
+        (active?.blocked(cart.codEmpresa, cart.codOrigem) == true ||
+            active?.recovery?.message((cart.codEmpresa, cart.codOrigem), cart.codCarrinho) != null);
   }
 
   void _documentChanged() {
@@ -952,7 +955,9 @@ class CardPickingViewModel extends ChangeNotifier {
 
     _nextItemCacheManager.clear();
 
-    await initializeCart(_cart!, userModel: _userModel);
+    final cart = _cart!;
+    if (cart.origem.code == 'SE') await active?.recovery?.refresh((cart.codEmpresa, cart.codOrigem));
+    if (!_disposed && !_operatorChanged && identical(cart, _cart)) await initializeCart(cart, userModel: _userModel);
   }
 
   Future<void> retry() async {
@@ -960,7 +965,9 @@ class CardPickingViewModel extends ChangeNotifier {
 
     _hasError = false;
     _errorMessage = null;
-    await initializeCart(_cart!, userModel: _userModel);
+    final cart = _cart!;
+    if (cart.origem.code == 'SE') await active?.recovery?.refresh((cart.codEmpresa, cart.codOrigem));
+    if (!_disposed && !_operatorChanged && identical(cart, _cart)) await initializeCart(cart, userModel: _userModel);
   }
 
   Future<void> resyncVisibleDataSilently() async {
