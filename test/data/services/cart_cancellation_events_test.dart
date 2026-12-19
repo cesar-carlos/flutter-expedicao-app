@@ -250,6 +250,26 @@ class _Receipts extends Fake implements ISeparationFinalizationRepository {
 }
 
 void main() {
+  test('revisão F9 exige documento exato e propaga falha sem rota ativa', () async {
+    final docs = _Query(
+      SeparateConsultationModel.fromJson({
+        'CodEmpresa': 1,
+        'CodSepararEstoque': 5,
+        'DataEmissao': '2026-12-12',
+        'Situacao': 'SEPARANDO',
+      }),
+    );
+    final service = CartCancellationEvents(
+      _Events(),
+      _Query(ExpeditionCartRouteInternshipConsultationModel.fromJson({})),
+      docs,
+    );
+    await service.refreshBalance(1, 5, requireConfirmation: true);
+    await expectLater(service.refreshBalance(1, 6, requireConfirmation: true), throwsStateError);
+    docs.beforeRead = () => throw StateError('offline');
+    await expectLater(service.refreshBalance(1, 5, requireConfirmation: true), throwsStateError);
+    expect(docs.reads, 3);
+  });
   test('SP e saldo da mesma bipagem remota geram uma única recarga', () async {
     final events = _Events();
     final recovered = <(int, int)>[];

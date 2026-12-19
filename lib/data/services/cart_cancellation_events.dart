@@ -237,9 +237,18 @@ class CartCancellationEvents {
     await refreshBalance(company, document, source: event.session, key: key);
   }
 
-  Future<void> refreshBalance(int company, int document, {String? source, String? key}) async {
+  Future<void> refreshBalance(
+    int company,
+    int document, {
+    String? source,
+    String? key,
+    bool requireConfirmation = false,
+  }) async {
     final generation = finalizations?.generation;
-    if (finalizations?.acceptsEvents == false || finalizations?.acceptsCompany(company) == false) return;
+    if (finalizations?.acceptsEvents == false || finalizations?.acceptsCompany(company) == false) {
+      if (requireConfirmation) throw StateError('Sessão alterada');
+      return;
+    }
     final recover = recoverDocument;
     final target = (company, document);
     final request = Object();
@@ -256,7 +265,7 @@ class CartCancellationEvents {
       }
       await Future.wait<void>([
         if (recover != null) recover(company, document),
-        if (_listeners.values.any((listener) => !listener.cart))
+        if (requireConfirmation || _listeners.values.any((listener) => !listener.cart))
           documents
               .selectConsultation(
                 QueryBuilder()
@@ -267,6 +276,7 @@ class CartCancellationEvents {
                 if (_shortageReads[target] != request ||
                     generation != finalizations?.generation ||
                     finalizations?.acceptsEvents == false) {
+                  if (requireConfirmation) throw StateError('Releitura substituída');
                   return;
                 }
                 final current = rows.single;
@@ -276,7 +286,14 @@ class CartCancellationEvents {
                 _dispatch(false, current.toJson(), source);
               }),
       ]);
+      if (requireConfirmation &&
+          (_shortageReads[target] != request ||
+              generation != finalizations?.generation ||
+              finalizations?.acceptsEvents == false)) {
+        throw StateError('Releitura substituída');
+      }
     } catch (error, stack) {
+      if (requireConfirmation) rethrow;
       _seen.remove(key);
       AppLogger.warning(
         'Pendência mantida após alteração de falta',

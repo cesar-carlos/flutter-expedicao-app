@@ -200,7 +200,6 @@ void registerSocketModule(GetIt locator) {
       user: user.codUsuario,
       sector: user.codSetorEstoque ?? 0,
       current: current,
-      refresh: (company, id) => locator<CartCancellationEvents>().refreshBalance(company, id),
     );
   }
 

@@ -38,6 +38,29 @@ class Late extends FakeShortageRepository {
 }
 
 void main() {
+  testWidgets('aviso F9 mostra decisão e some ao mudar de operador', (tester) async {
+    final auth = ValueNotifier<int>(1);
+    final events = StreamController<ShortageRecovery>();
+    addTearDown(events.close);
+    await tester.pumpWidget(
+      MaterialApp(
+        home: Scaffold(
+          body: ShortageRecoveryNotices(results: events.stream, auth: auth, socket: auth),
+        ),
+      ),
+    );
+    for (final applied in [true, false]) {
+      events.add((line: shortageContext().line, applied: applied, current: () => auth.value == 1));
+    }
+    await tester.pumpAndSettle();
+    expect(find.text('F9 aplicado'), findsOneWidget);
+    await tester.tap(find.text('Entendi'));
+    await tester.pumpAndSettle();
+    expect(find.text('F9 não aplicado'), findsOneWidget);
+    auth.value = 2;
+    await tester.pumpAndSettle();
+    expect(find.text('F9 não aplicado'), findsNothing);
+  });
   test("resposta F9 após troca de operador não confirma a falta", () async {
     final repo = Late()..contextValue = shortageContext();
     final store = MemoryPendingStore();
@@ -45,6 +68,7 @@ void main() {
     final vm = StockShortageViewModel(
       active: active,
       useCase: StockShortageUseCase(
+        review: (_, _, _) async {},
         beginEdit: active.beginEdit,
         repository: repo,
         store: store,
@@ -75,7 +99,12 @@ void main() {
     final repo = FakeShortageRepository()..contextValue = shortageContext();
     final vm = StockShortageViewModel(
       active: active,
-      useCase: StockShortageUseCase(repository: repo, store: MemoryPendingStore(), newOperation: () => 'unused'),
+      useCase: StockShortageUseCase(
+        review: (_, _, _) async {},
+        repository: repo,
+        store: MemoryPendingStore(),
+        newOperation: () => 'unused',
+      ),
       users: FakeUserSessionService(),
       config: _Config(),
       session: () => 'session',
@@ -98,6 +127,7 @@ void main() {
   late StockShortageViewModel vm;
   StockShortageViewModel createViewModel() => StockShortageViewModel(
     useCase: StockShortageUseCase(
+      review: (_, _, _) async {},
       repository: repo,
       store: MemoryPendingStore(),
       newOperation: () => '20000000-0000-4000-8000-000000000001',
@@ -179,6 +209,7 @@ void main() {
       final store = MemoryPendingStore();
       final model = StockShortageViewModel(
         useCase: StockShortageUseCase(
+          review: (_, _, _) async {},
           repository: repo,
           store: store,
           beginEdit: active.beginEdit,
@@ -300,7 +331,7 @@ void main() {
     await tester.ensureVisible(find.text('Registrar falta'));
     await tester.tap(find.text('Registrar falta'));
     await tester.pumpAndSettle();
-    expect(find.text('Falta salva. Volte ao picking para atualizar os dados.'), findsOneWidget);
+    expect(find.text('Falta aplicada. Saldos e carrinho conferidos.'), findsOneWidget);
     expect(repo.calls, hasLength(1));
   });
   testWidgets('should expose pending operation instead of claiming rollback on timeout', (tester) async {

@@ -1,4 +1,6 @@
 import 'dart:async';
+import 'package:data7_expedicao/domain/usecases/stock_shortage/stock_shortage_use_case.dart';
+import 'package:data7_expedicao/ui/screens/stock_shortage_screen.dart';
 
 import 'package:flutter/foundation.dart';
 import 'package:flutter_dotenv/flutter_dotenv.dart';
@@ -186,6 +188,16 @@ class _MyAppState extends State<MyApp> with WidgetsBindingObserver {
                     builder: (context, hasError, child) => Stack(
                       children: [
                         child!,
+                        Positioned(
+                          left: 8,
+                          right: 8,
+                          bottom: 8,
+                          child: ShortageRecoveryNotices(
+                            results: locator<StockShortageUseCase>().results,
+                            auth: context.read<AuthViewModel>(),
+                            socket: widget.socketViewModel,
+                          ),
+                        ),
                         if (hasError)
                           Positioned.fill(
                             child: NavigationErrorScreen(

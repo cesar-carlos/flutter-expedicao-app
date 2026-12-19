@@ -102,6 +102,7 @@ void main() {
     store = MemoryPendingStore();
     repo = FakeShortageRepository();
     useCase = StockShortageUseCase(
+      review: (_, _, _) async {},
       repository: repo,
       store: store,
       newOperation: () => '20000000-0000-4000-8000-000000000001',
@@ -125,16 +126,11 @@ void main() {
       final original = prepare(correction: correction);
       await store.write('scope', line, original);
       var current = true;
-      final refreshed = <(int, int)>[];
-      Future<void> recover({int login = 11, int sector = 0, int user = 1}) => useCase.recover(
-        scope: 'scope',
-        company: 1,
-        login: login,
-        user: user,
-        sector: sector,
-        current: () => current,
-        refresh: (c, d) => refreshed.add((c, d)),
-      );
+      final refreshed = <(int, int, bool)>[];
+      final subscription = useCase.results.listen((r) => refreshed.add((r.line.company, r.line.separation, r.applied)));
+      addTearDown(subscription.cancel);
+      Future<void> recover({int login = 11, int sector = 0, int user = 1}) =>
+          useCase.recover(scope: 'scope', company: 1, login: login, user: user, sector: sector, current: () => current);
       await recover(login: 12);
       await recover(user: 2);
       await recover(sector: 1);
@@ -150,12 +146,14 @@ void main() {
       await recover();
       expect(repo.resolved, [original, original]);
       expect(repo.calls, isEmpty);
-      expect(refreshed, [(1, 20)]);
+      await Future<void>.delayed(Duration.zero);
+      expect(refreshed, [(1, 20, correction)]);
       expect(store.values, isEmpty);
     });
   }
   test('pendência de carrinho impede registro e correção sem criar pendência de falta', () async {
     final blocked = StockShortageUseCase(
+      review: (_, _, _) async {},
       repository: repo,
       store: store,
       newOperation: () => 'unused',
@@ -202,6 +200,51 @@ void main() {
     test('should reject invalid total $total', () => expect(() => prepare(total: total), throwsA(isA<AppFailure>())));
   }
   test('should require a meaningful reason', () => expect(() => prepare(reason: ' '), throwsA(isA<AppFailure>())));
+  for (final applied in [true, false]) {
+    test('mantém o bloqueio até reler após falha manual e reinício, aplicada=$applied', () async {
+      final line = shortageContext().line;
+      final original = prepare();
+      var fail = true;
+      var current = true;
+      var reviews = 0;
+      StockShortageUseCase start() => StockShortageUseCase(
+        repository: repo,
+        store: store,
+        newOperation: () => throw StateError('novo UUID'),
+        review: (command, background, valid) async {
+          reviews++;
+          expect(await store.read('scope', line), same(original));
+          if (fail) throw StateError('offline');
+          if (reviews == 3) current = false;
+        },
+      );
+      repo.applied = applied;
+      final first = start();
+      final saved = await first('scope', line, original);
+      expect(saved.isError(), isTrue);
+      expect(await store.hasPending('scope', 1, 20), isTrue);
+      expect((await first('scope', line, original, resolveOnly: true)).isError(), isTrue);
+      expect(await store.hasPending('scope', 1, 20), isTrue);
+      final restarted = start();
+      final notices = <ShortageRecovery>[];
+      final subscription = restarted.results.listen(notices.add);
+      addTearDown(subscription.cancel);
+      Future<void> recover() =>
+          restarted.recover(scope: 'scope', company: 1, login: 11, user: 1, sector: 0, current: () => current);
+      fail = false;
+      await recover();
+      expect(await store.hasPending('scope', 1, 20), isTrue);
+      expect(notices, isEmpty);
+      current = true;
+      await recover();
+      await Future<void>.delayed(Duration.zero);
+      expect(notices.single.applied, applied);
+      expect(await store.hasPending('scope', 1, 20), isFalse);
+      expect(repo.calls, [original]);
+      expect(repo.resolved, [original, original, original]);
+    });
+  }
+
   test('resolve o UUID de falta sem repetir o lançamento', () async {
     repo.result = Failure(const StockShortageFailure('Timeout', code: 'UNCONFIRMED'));
     final command = prepare();

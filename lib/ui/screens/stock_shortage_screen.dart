@@ -1,3 +1,5 @@
+import 'dart:async';
+import 'package:data7_expedicao/domain/usecases/stock_shortage/stock_shortage_use_case.dart';
 import 'package:go_router/go_router.dart';
 import 'package:material_ui/material_ui.dart';
 
@@ -155,7 +157,7 @@ class _StockShortageScreenState extends State<StockShortageScreen> {
                       ),
                     ),
                   if (vm.saved) ...[
-                    const Text('Falta salva. Volte ao picking para atualizar os dados.'),
+                    const Text('Falta aplicada. Saldos e carrinho conferidos.'),
                     FilledButton(onPressed: () => context.pop(true), child: const Text('Voltar ao picking')),
                   ] else if (vm.pending != null || data != null)
                     FilledButton(
@@ -279,4 +281,53 @@ class _ShortageBalance extends StatelessWidget {
       ],
     );
   }
+}
+
+class ShortageRecoveryNotices extends StatefulWidget {
+  const ShortageRecoveryNotices({super.key, required this.results, required this.auth, required this.socket});
+  final Stream<ShortageRecovery> results;
+  final Listenable auth;
+  final Listenable socket;
+  @override
+  State<ShortageRecoveryNotices> createState() => _ShortageRecoveryNoticesState();
+}
+
+class _ShortageRecoveryNoticesState extends State<ShortageRecoveryNotices> {
+  final _queue = <ShortageRecovery>[];
+  late final StreamSubscription<ShortageRecovery> _subscription;
+  @override
+  void initState() {
+    super.initState();
+    _subscription = widget.results.listen((result) {
+      if (mounted && result.current()) setState(() => _queue.add(result));
+    });
+  }
+
+  @override
+  void dispose() {
+    unawaited(_subscription.cancel());
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) => ListenableBuilder(
+    listenable: Listenable.merge([widget.auth, widget.socket]),
+    builder: (context, child) {
+      _queue.removeWhere((entry) => !entry.current());
+      if (_queue.isEmpty) return const SizedBox.shrink();
+      final result = _queue.first;
+      final line = result.line;
+      return SafeArea(
+        top: false,
+        child: Material(
+          elevation: 6,
+          child: ListTile(
+            title: Text(result.applied ? 'F9 aplicado' : 'F9 não aplicado'),
+            subtitle: Text('Separação ${line.separation}, item ${line.item}. Saldos e carrinho conferidos.'),
+            trailing: TextButton(onPressed: () => setState(() => _queue.remove(result)), child: const Text('Entendi')),
+          ),
+        ),
+      );
+    },
+  );
 }

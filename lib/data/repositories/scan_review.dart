@@ -39,6 +39,68 @@ class ScanReview {
     return stage;
   }
 
+  // O UUID prova a decisão. O saldo atual pode refletir outra correção,
+  // exclusão de QE ou cancelamento posterior à primeira confirmação.
+  Future<void> reviewShortage(ScanPayload row, {bool Function()? current}) async {
+    void check() {
+      if (current?.call() == false) _invalid();
+    }
+
+    check();
+    QueryBuilder document() => QueryBuilder()
+      ..equals('CodEmpresa', row['CodEmpresa'])
+      ..equals('CodSepararEstoque', row['CodSepararEstoque'])
+      ..allRows();
+    Future<SeparateItemModel> readLine() async {
+      check();
+      final line = (await lines.select(document()..equals('Item', row['Item']))).single;
+      check();
+      if (line.codEmpresa != row['CodEmpresa'] ||
+          line.codSepararEstoque != row['CodSepararEstoque'] ||
+          !validScanItem(line.item) ||
+          line.item != row['Item'] ||
+          line.codProduto <= 0 ||
+          line.codUnidadeMedida.trim().isEmpty ||
+          !line.exactQuantity.isPositive ||
+          line.exactPhysical.scaledValue + line.exactShortage.scaledValue > line.exactQuantity.scaledValue) {
+        _invalid();
+      }
+      return line;
+    }
+
+    final stage = await _readStage(row, opening: false);
+    final line = await readLine();
+    final rows = await scans.select(
+      document()
+        ..equals('CodCarrinhoPercurso', stage.codCarrinhoPercurso)
+        ..equals('ItemCarrinhoPercurso', stage.item),
+    );
+    check();
+    final items = <String>{};
+    for (final scan in rows) {
+      if (scan.codEmpresa != line.codEmpresa ||
+          scan.codSepararEstoque != line.codSepararEstoque ||
+          scan.codCarrinhoPercurso != stage.codCarrinhoPercurso ||
+          scan.itemCarrinhoPercurso != stage.item ||
+          !validScanItem(scan.item) ||
+          !items.add(scan.item) ||
+          !scan.exactQuantity.isPositive ||
+          !const {'SP', 'FN', 'CA', 'QE'}.contains(scan.situacao.code)) {
+        _invalid();
+      }
+    }
+    final latest = await readLine();
+    if (latest.codProduto != line.codProduto ||
+        latest.codUnidadeMedida != line.codUnidadeMedida ||
+        latest.exactQuantity.compareTo(line.exactQuantity) != 0 ||
+        latest.exactPhysical.compareTo(line.exactPhysical) != 0 ||
+        latest.exactShortage.compareTo(line.exactShortage) != 0 ||
+        (await _readStage(row, opening: false)).situacao != stage.situacao) {
+      _invalid();
+    }
+    check();
+  }
+
   Future<bool> review(ScanPayload row, String? item) async {
     final stage = await _readStage(row, opening: false);
     QueryBuilder query() => QueryBuilder()

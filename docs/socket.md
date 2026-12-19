@@ -792,7 +792,15 @@ envia a revisão do contexto em `RevisaoEsperada`. Antes do envio, grava
 o comando no Hive por URL, operador, empresa, separação e item.
 O UUID de `Operacao` identifica a gravação mesmo após reconexão.
 
-- O coletor remove a pendência após sucesso ou recusa com código `50090`,
+- Após o recibo de sucesso ou a resolução do UUID, o coletor mantém o
+  bloqueio até reler o documento, a linha com saldos exatos, o estágio e
+  todas as leituras do carrinho original. Confere novamente o saldo e o
+  estágio para detectar alterações concorrentes. Se a consulta falhar ou
+  a sessão mudar, preserva o comando no dispositivo para nova verificação.
+  A recuperação automática mostra **F9 aplicado** ou **F9 não aplicado**
+  com a separação e o item. O resultado identifica a tentativa original.
+  O saldo atual pode refletir uma alteração posterior.
+- O coletor também remove a pendência por recusa com código `50090`,
   `50091`, `50092` ou `NOT_FOUND`. Após recusa, use **Recarregar contexto**.
   Em caso de revisão desatualizada (`50092`), confira os valores atuais
   antes de confirmar uma nova operação.

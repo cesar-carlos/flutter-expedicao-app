@@ -101,6 +101,37 @@ void main() {
     await directory.delete(recursive: true);
   });
 
+  test('releitura F9 exige linha, estágio e itens exatos mesmo sem tela aberta', () async {
+    final stages = _Stages();
+    final lines = InMemorySeparateItemRepository([createTestItem()]);
+    final scans = InMemorySeparationItemRepository([scan]);
+    final review = ScanReview(stages, lines, scans);
+    final row = <String, dynamic>{
+      'CodEmpresa': 1,
+      'CodSepararEstoque': 999999,
+      'CodCarrinhoPercurso': 1,
+      'CodCarrinho': 61,
+      'ItemCarrinhoPercurso': '00001',
+      'Item': '00001',
+    };
+    await review.reviewShortage(row);
+    var checks = 0;
+    await expectLater(review.reviewShortage(row, current: () => ++checks < 3), throwsA(anything));
+    for (final delta in [
+      {'Item': '00002'},
+      {'CodCarrinho': 62},
+      {'CodCarrinhoPercurso': 2},
+      {'ItemCarrinhoPercurso': '00002'},
+    ]) {
+      await expectLater(review.reviewShortage({...row, ...delta}), throwsA(anything));
+    }
+    await scans.insert(scan);
+    await expectLater(review.reviewShortage(row), throwsA(anything));
+    await scans.delete(scan);
+    await lines.update(createTestItem().copyWith(quantidadeSeparacao: 41));
+    await expectLater(review.reviewShortage(row), throwsA(anything));
+  });
+
   test('releitura exige estágio e saldo exatos e não recria uma SP removida pelo F8', () async {
     final stages = _Stages();
     final lines = InMemorySeparateItemRepository([createTestItem()]);

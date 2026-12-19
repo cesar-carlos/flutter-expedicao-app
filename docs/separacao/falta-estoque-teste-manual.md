@@ -226,6 +226,11 @@ testa indisponibilidade, mas não comprova recuperação de uma gravação incer
 5. Conferir saldos, ocorrência e logs do pedido. Apenas o canal terminado
    em `.resolver` deve receber a foto original após a queda. Testar também
    a decisão negativa, que exige recarregar o contexto antes de novo registro.
+6. Após a resposta do resolver, interromper a leitura do saldo ou do carrinho.
+   Reiniciar e verificar que a pendência continua bloqueando a linha.
+   Restabelecer a conexão e conferir o aviso **F9 aplicado** ou **F9 não
+   aplicado** com o item correto. Trocar de operador durante a releitura e
+   confirmar que o aviso da sessão antiga não é exibido na nova.
 
 Esperado: pendência durável, mesmo UUID, conteúdo e SessionId originais, sem
 reenvio automático ou duplicação. Enquanto inconclusiva, bloqueia coleta da

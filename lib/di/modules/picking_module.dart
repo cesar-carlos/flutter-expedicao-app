@@ -1,4 +1,6 @@
 import 'package:data7_expedicao/domain/services/active_separations.dart';
+import 'package:data7_expedicao/data/repositories/scan_review.dart';
+import 'package:data7_expedicao/data/services/cart_cancellation_events.dart';
 import 'package:data7_expedicao/domain/services/cart_edit_guard.dart';
 import 'package:data7_expedicao/data/datasources/pending_cart_store.dart';
 import 'package:data7_expedicao/data/services/document_finalization_events.dart';
@@ -63,6 +65,17 @@ void registerPickingModule(GetIt locator) {
   locator.registerLazySingleton<IStockShortagePendingStore>(() => StockShortagePendingStore());
   locator.registerLazySingleton<StockShortageUseCase>(
     () => StockShortageUseCase(
+      review: (command, background, current) async {
+        final row = command.payload;
+        await locator<ScanReview>().reviewShortage(row, current: current);
+        if (!current()) throw StateError('Sessão alterada');
+        await locator<CartCancellationEvents>().refreshBalance(
+          row['CodEmpresa'],
+          row['CodSepararEstoque'],
+          source: background ? null : SocketConfig.sessionId,
+          requireConfirmation: true,
+        );
+      },
       beginEdit: locator<ActiveSeparations>().beginEdit,
       guardItems: locator<PendingCartStore>().editItems,
       repository: locator<IStockShortageRepository>(),
