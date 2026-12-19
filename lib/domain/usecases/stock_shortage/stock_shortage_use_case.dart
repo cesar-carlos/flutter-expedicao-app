@@ -1,4 +1,6 @@
+import 'dart:async';
 import 'package:data7_expedicao/domain/services/active_separations.dart';
+import 'package:data7_expedicao/core/utils/app_logger.dart';
 import 'package:data7_expedicao/domain/services/cart_registration.dart';
 import 'package:data7_expedicao/core/results/index.dart';
 import 'package:data7_expedicao/domain/models/stock_shortage.dart';
@@ -10,7 +12,12 @@ class StockShortageUseCase {
   final IStockShortageRepository repository;
   final IStockShortagePendingStore store;
   final String Function() newOperation;
-  final Set<String> _inFlight = {};
+  final _inFlight = <String, Completer<void>>{};
+  bool _enter(String key) {
+    if (_inFlight.containsKey(key)) return false;
+    _inFlight[key] = Completer<void>();
+    return true;
+  }
 
   final GuardCartItems? guardItems;
   final EditPermission? beginEdit;
@@ -21,6 +28,60 @@ class StockShortageUseCase {
     required this.store,
     required this.newOperation,
   });
+
+  // A resolução não executa a falta. Pode ocorrer mesmo com o documento
+  // fechado, sem obter uma autorização para editar ou recriar o lançamento.
+  Future<void> recover({
+    required String scope,
+    required int company,
+    required int login,
+    required int user,
+    required int sector,
+    required bool Function() current,
+    required void Function(int company, int document) refresh,
+  }) async {
+    if (login <= 0 || company <= 0 || user <= 0 || !current()) return;
+    for (final line in await store.lines(scope, company)) {
+      if (!current()) return;
+      final key = '$scope/${line.key}';
+      final previous = _inFlight[key];
+      if (previous != null) await previous.future;
+      if (!current()) return;
+      if (!_enter(key)) continue;
+      try {
+        final command = await store.read(scope, line);
+        if (command == null ||
+            command.loginId != login ||
+            !current() ||
+            !const {'separacao.falta.registro', 'separacao.falta.correcao'}.contains(command.event) ||
+            command.payload['CodUsuario'] != user ||
+            command.payload['CodSetorEstoqueUsuario'] != sector ||
+            line.fields.entries.any((e) => command.payload[e.key] != e.value)) {
+          continue;
+        }
+        final decision = await repository.resolve(command, allowed: current);
+        if (!current() || decision.isError()) continue;
+        final latest = await store.read(scope, line);
+        if (!current() ||
+            latest?.loginId != login ||
+            latest?.event != command.event ||
+            latest?.payload['Operacao'] != command.payload['Operacao']) {
+          continue;
+        }
+        await store.remove(scope, line);
+        if (current()) refresh(company, line.separation);
+      } catch (error, stack) {
+        AppLogger.warning(
+          'Falha ao recuperar pendência F9',
+          tag: 'StockShortageUseCase',
+          error: error,
+          stackTrace: stack,
+        );
+      } finally {
+        _inFlight.remove(key)?.complete();
+      }
+    }
+  }
 
   StockShortageCommand prepare({
     required StockShortageContext context,
@@ -84,7 +145,7 @@ class StockShortageUseCase {
       return Failure(const StockShortageFailure('Comando pendente não corresponde à linha.'));
     }
     final key = '$scope/${line.key}';
-    if (!_inFlight.add(key)) return Failure(const StockShortageFailure('Operação em andamento. Aguarde.'));
+    if (!_enter(key)) return Failure(const StockShortageFailure('Operação em andamento. Aguarde.'));
     try {
       final allowed = beginEdit?.call(line.company, line.separation);
       return await editCartItems(guardItems, line.company, line.separation, () async {
@@ -120,6 +181,10 @@ class StockShortageUseCase {
           return Failure(const StockShortageFailure('Separação bloqueada pelo ERP.'));
         }
         final result = await repository.execute(command);
+        if (allowed?.call() == false) {
+          if (result.exceptionOrNull() is StockShortageNotSent) await store.remove(scope, line);
+          return Failure(const StockShortageFailure('Sessão alterada. Verifique a falta na sessão original.'));
+        }
         final failure = result.exceptionOrNull();
         if (result.isSuccess() ||
             failure is StockShortageNotSent ||
@@ -135,7 +200,7 @@ class StockShortageUseCase {
         StockShortageFailure(AppFailure.forUser(error), code: 'PENDING_STORAGE', cause: (error: error, stack: stack)),
       );
     } finally {
-      _inFlight.remove(key);
+      _inFlight.remove(key)?.complete();
     }
   }
 }

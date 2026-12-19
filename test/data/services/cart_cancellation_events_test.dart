@@ -250,6 +250,42 @@ class _Receipts extends Fake implements ISeparationFinalizationRepository {
 }
 
 void main() {
+  test('SP e saldo da mesma bipagem remota geram uma única recarga', () async {
+    final events = _Events();
+    final recovered = <(int, int)>[];
+    CartCancellationEvents(
+      events,
+      _Query(ExpeditionCartRouteInternshipConsultationModel.fromJson({})),
+      _Query(SeparateConsultationModel.fromJson({'DataEmissao': '2026-12-12'})),
+      session: () => 'local',
+      recoverDocument: (c, d) async => recovered.add((c, d)),
+    ).monitorGrouping();
+    for (final source in ['local', 'desktop']) {
+      for (final channel in ['separar.item.consulta.update.listen', 'separacao.item.insert.listen']) {
+        events.listeners[channel]!.callback(
+          BasicEventModel.create(
+            session: source,
+            data: {
+              'ResponseIn': 'r',
+              'Mutation': [
+                {
+                  'CodEmpresa': 1,
+                  'CodSepararEstoque': 5,
+                  'CodProduto': 2,
+                  'Item': channel.contains('insert') ? '00001' : '00002',
+                  if (channel.contains('insert')) 'Situacao': 'SP',
+                },
+                if (!channel.contains('insert'))
+                  {'CodEmpresa': 1, 'CodSepararEstoque': 5, 'CodProduto': 2, 'Item': '00003'},
+              ],
+            },
+          ),
+        );
+      }
+    }
+    await Future<void>.delayed(Duration.zero);
+    expect(recovered, [(1, 5)]);
+  });
   for (final channel in [
     'separacao.falta.registro.listen',
     'separacao.falta.correcao.listen',
@@ -392,7 +428,7 @@ void main() {
       service.monitorGrouping();
       service.add(EventListenerModel(id: 'screen', event: Event.update, callback: (_) {}), cart: true);
       service.remove('screen');
-      expect(events.listeners.length, 5);
+      expect(events.listeners.length, 7);
       final background = events.listeners['conferencia.carrinho.$action.listen']!;
       background.callback(
         BasicEventModel.create(
@@ -1943,7 +1979,7 @@ void main() {
           cart: cart,
         );
       }
-      expect(events.subscriptions, 15);
+      expect(events.subscriptions, 17);
       final remote = BasicEventModel.create(
         session: 'other',
         data: {

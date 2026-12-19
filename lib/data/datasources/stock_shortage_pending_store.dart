@@ -20,6 +20,22 @@ class StockShortagePendingStore implements IStockShortagePendingStore {
   String _key(String scope, StockShortageLine line) => '${_prefix(scope, line.company, line.separation)}${line.item}';
 
   @override
+  Future<List<StockShortageLine>> lines(String scope, int company) async {
+    final prefix = '${Uri.encodeComponent(scope)}/$company/';
+    final result = <StockShortageLine>[];
+    for (final key in (await _box()).keys.whereType<String>().where((k) => k.startsWith(prefix))) {
+      final parts = key.substring(prefix.length).split('/');
+      if (parts.length != 2 ||
+          (int.tryParse(parts.first) ?? 0) <= 0 ||
+          !RegExp(r'^(?!00000)\d{5}$').hasMatch(parts.last)) {
+        continue;
+      }
+      result.add(StockShortageLine(company, int.parse(parts.first), parts.last));
+    }
+    return result;
+  }
+
+  @override
   Future<StockShortageCommand?> read(String scope, StockShortageLine line) async {
     final text = (await _box()).get(_key(scope, line));
     if (text == null) return null;
@@ -40,10 +56,12 @@ class StockShortagePendingStore implements IStockShortagePendingStore {
 
   @override
   Future<void> write(String scope, StockShortageLine line, StockShortageCommand command) async {
-    await (await _box()).put(
+    final box = await _box();
+    await box.put(
       _key(scope, line),
       jsonEncode({'event': command.event, 'payload': command.payload, 'loginId': ?command.loginId}),
     );
+    await box.flush();
   }
 
   @override

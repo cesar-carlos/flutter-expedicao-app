@@ -27,7 +27,73 @@ class _Config extends Fake implements IAppConfigService {
   ApiConfig getApiConfig() => const ApiConfig(apiUrl: 'test', apiPort: 3001);
 }
 
+class Late extends FakeShortageRepository {
+  final started = Completer<void>(), release = Completer<void>();
+  @override
+  Future<Result<Map<String, dynamic>>> execute(StockShortageCommand command) async {
+    started.complete();
+    await release.future;
+    return Success(<String, dynamic>{});
+  }
+}
+
 void main() {
+  test("resposta F9 após troca de operador não confirma a falta", () async {
+    final repo = Late()..contextValue = shortageContext();
+    final store = MemoryPendingStore();
+    final active = ActiveSeparations();
+    final vm = StockShortageViewModel(
+      active: active,
+      useCase: StockShortageUseCase(
+        beginEdit: active.beginEdit,
+        repository: repo,
+        store: store,
+        newOperation: () => '20000000-0000-4000-8000-000000000001',
+      ),
+      users: FakeUserSessionService(),
+      config: _Config(),
+      session: () => 'session',
+    );
+    final line = shortageContext().line;
+    await vm.load(line, correction: false);
+    final save = vm.save(
+      line,
+      input: '2',
+      reason: 'Falta teste',
+      selection: {'CodCarrinho': 5, 'CodCarrinhoPercurso': 6, 'ItemCarrinhoPercurso': '00001'},
+    );
+    await repo.started.future.timeout(Duration(seconds: 2));
+    active.clear();
+    repo.release.complete();
+    await save;
+    expect(store.values, hasLength(1));
+    expect(vm.saved, isFalse);
+  });
+
+  test('saldo remoto invalida apenas o F9 da empresa e separação afetadas', () async {
+    final active = ActiveSeparations();
+    final repo = FakeShortageRepository()..contextValue = shortageContext();
+    final vm = StockShortageViewModel(
+      active: active,
+      useCase: StockShortageUseCase(repository: repo, store: MemoryPendingStore(), newOperation: () => 'unused'),
+      users: FakeUserSessionService(),
+      config: _Config(),
+      session: () => 'session',
+    );
+    final line = shortageContext().line;
+    await vm.load(line, correction: false);
+    active.balanceChanged(2, 20);
+    active.balanceChanged(1, 21);
+    expect(vm.context, isNotNull);
+    active.balanceChanged(1, 20);
+    expect(vm.context, isNull);
+    await vm.save(line, input: '1', reason: 'Teste', selection: {});
+    expect(repo.calls, isEmpty);
+    await vm.load(line, correction: false);
+    expect(vm.context, isNotNull);
+    vm.dispose();
+  });
+
   late FakeShortageRepository repo;
   late StockShortageViewModel vm;
   StockShortageViewModel createViewModel() => StockShortageViewModel(

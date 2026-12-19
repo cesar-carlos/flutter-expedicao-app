@@ -26,6 +26,12 @@ void validateScan(ScanPayload row) {
       ).hasMatch(operation)) {
     throw DataFailure(code: 'SCAN_INVALID', message: 'Confira os dados da bipagem.');
   }
+  if (codes.any((field) => row[field] > 2147483647) ||
+      unit.length > 6 ||
+      unit.trim() != unit ||
+      RegExp(r'[\x00-\x1f]').hasMatch(unit)) {
+    throw DataFailure(code: 'SCAN_OUT_OF_RANGE', message: 'Código ou unidade fora dos limites da bipagem.');
+  }
 }
 
 class ScanCommand {

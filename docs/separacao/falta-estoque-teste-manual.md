@@ -221,7 +221,8 @@ testa indisponibilidade, mas não comprova recuperação de uma gravação incer
 1. Enviar registro ou correção e interromper a resposta.
 2. Aguardar o fim da espera: deve surgir erro/pendência, sem loading infinito.
 3. Reiniciar o app sem limpar seus dados; reconectar ao mesmo servidor/usuário.
-4. Abrir a linha e usar **Verificar operação**.
+4. Conferir a resolução automática sem abrir a linha. Interromper também
+   a resposta do resolver e usar **Verificar operação** se continuar pendente.
 5. Conferir saldos, ocorrência e logs do pedido. Apenas o canal terminado
    em `.resolver` deve receber a foto original após a queda. Testar também
    a decisão negativa, que exige recarregar o contexto antes de novo registro.

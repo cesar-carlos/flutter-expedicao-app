@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'package:data7_expedicao/core/errors/app_error.dart';
 import 'dart:convert';
 
 import 'package:hive/hive.dart';
@@ -85,11 +86,23 @@ class PendingScans {
   Future<String?> _resolve(Box<String> box, String key, ScanScope s) async {
     await _check(s);
     final row = jsonDecode(box.get(key)!) as ScanPayload;
-    validateScan(row);
     if (row['CodEmpresa'] != s.company ||
         row['CodUsuario'] != s.user ||
         key != '${_prefix(s)}${row['CodSepararEstoque']}') {
       throw _blocked();
+    }
+    try {
+      validateScan(row);
+    } on DataFailure catch (error) {
+      // A V51 recusa esses campos antes de registrar o UUID, inclusive no resolver.
+      if (error.code != 'SCAN_OUT_OF_RANGE') rethrow;
+      final archive = await Hive.openBox<String>('invalid_se_scans');
+      await archive.put('$key/${row['Operacao']}', jsonEncode(row));
+      await archive.flush();
+      await _check(s);
+      await box.delete(key);
+      AppLogger.warning('Bipagem antiga fora do contrato arquivada', tag: 'PendingScans');
+      return null;
     }
     final item = await command.resolve(row, s.session, validate: () async => await scope() == s);
     await _check(s);
@@ -144,7 +157,9 @@ class PendingScans {
           emitted = true;
         });
       } catch (error) {
-        if (!emitted) {
+        // INVALID_PAYLOAD é uma recusa anterior à transação. Timeout e
+        // falhas de transporte continuam exigindo resolução pelo UUID.
+        if (!emitted || (error is DataError && error.code == 'INVALID_PAYLOAD')) {
           await box.delete(key);
           rethrow;
         }

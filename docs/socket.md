@@ -630,7 +630,14 @@ A lista `Mutation` contém uma linha com `CodEmpresa`, `CodSepararEstoque`,
 `CodCarrinhoPercurso`, `CodCarrinho`, `ItemCarrinhoPercurso`, `CodUsuario`,
 `Operacao`, `CodProduto`, `CodUnidadeMedida` e `Quantidade` textual com quatro
 casas decimais. O recibo repete a linha com o `Item` gerado pelo servidor.
-O servidor continua responsável pelos avisos de inclusão e saldo.
+O coletor aceita códigos positivos até 2147483647 e unidade de 1 a 6
+caracteres sem espaços nas extremidades nem caracteres de controle. Uma
+recusa explícita INVALID_PAYLOAD na emissão encerra a tentativa inválida.
+Uma pendência anterior com código acima do limite ou unidade incompatível
+com a V51 é preservada em `invalid_se_scans` para conferência, sem reenvio.
+Pendências com identidade divergente permanecem bloqueadas.
+Os avisos remotos de inclusão SP e de atualização de saldo com a mesma
+sessão e ResponseIn provocam uma única recarga por empresa e separação.
 
 Em perda de resposta, reinício ou reconexão, `separacao.item.bipar.resolver`
 recebe os mesmos dez campos na sessão atual do operador original. A decisão
@@ -789,14 +796,19 @@ O UUID de `Operacao` identifica a gravação mesmo após reconexão.
   `50091`, `50092` ou `NOT_FOUND`. Após recusa, use **Recarregar contexto**.
   Em caso de revisão desatualizada (`50092`), confira os valores atuais
   antes de confirmar uma nova operação.
-- Resposta inconclusiva mantém conteúdo, UUID e `SessionId`. Somente
-  **Verificar operação** consulta `separacao.falta.registro.resolver` ou
+- Resposta inconclusiva mantém conteúdo, UUID e `SessionId`. Na reconexão
+  ou reinício, o coletor verifica as pendências do servidor, empresa, login,
+  operador e setor originais mesmo sem a tela aberta. A recuperação automática
+  e **Verificar operação** usam `separacao.falta.registro.resolver` ou
   `separacao.falta.correcao.resolver` com a foto original, sem repetir a
   gravação. Uma decisão negativa sela o UUID e exige novo contexto. Se a
   resposta divergir ou faltar, a pendência permanece.
 - Avisos de registro, correção e exclusão de QE invalidam os saldos das
   telas da mesma empresa e separação mesmo sem pendência local. A lista
   relê o documento. O carrinho e a grade recarregam os itens atuais.
+  Uma alteração remota de saldo invalida o formulário aberto do F9.
+  Recarregue o contexto antes de confirmar. Uma resposta recebida após
+  trocar de operador não confirma a operação na nova sessão.
 - A pendência bloqueia coleta da linha, fechamento e exclusões protegidas
   do documento. Trocar operador ou URL mantém as pendências isoladas.
   Resolva-as antes de trocar a base por trás da mesma URL.

@@ -8,6 +8,8 @@ import 'package:data7_expedicao/core/network/socket_config.dart';
 import 'package:data7_expedicao/data/repositories/cart_operation.dart';
 import 'package:data7_expedicao/data/datasources/pending_cart_store.dart';
 import 'package:data7_expedicao/data/datasources/pending_scans.dart';
+import 'package:data7_expedicao/domain/usecases/stock_shortage/stock_shortage_use_case.dart';
+import 'package:data7_expedicao/domain/services/session_generation.dart';
 import 'package:data7_expedicao/domain/models/situation/situation_model.dart';
 import 'package:data7_expedicao/data/repositories/scan_review.dart';
 import 'package:data7_expedicao/domain/models/separate_item_model.dart';
@@ -164,6 +166,44 @@ void registerSocketModule(GetIt locator) {
       generation: () => locator<DocumentFinalizationEvents>().generation,
     ),
   );
+  Future<void> recoverShortages() async {
+    final monitor = locator<DocumentFinalizationEvents>();
+    final generation = monitor.generation;
+    final epoch = SessionGeneration.current;
+    final session = SocketConfig.sessionId;
+    if (session == null || !SocketConfig.isConnected) return;
+    final server = SocketConfig.socketUrl;
+    bool current() =>
+        monitor.acceptsEvents &&
+        monitor.generation == generation &&
+        epoch == SessionGeneration.current &&
+        !SessionGeneration.changingServer &&
+        SocketConfig.isConnected &&
+        SocketConfig.sessionId == session &&
+        SocketConfig.socketUrl == server;
+    final login = await locator<IUserSessionService>().loadUserSession();
+    final user = login?.userSystemModel;
+    final company = user?.codEmpresa;
+    if (!current() ||
+        login == null ||
+        user == null ||
+        company == null ||
+        !monitor.acceptsCompany(company) ||
+        login.ativo != Situation.ativo ||
+        user.ativo != Situation.ativo) {
+      return;
+    }
+    await locator<StockShortageUseCase>().recover(
+      scope: '$server|${user.codUsuario}',
+      company: company,
+      login: login.codLoginApp,
+      user: user.codUsuario,
+      sector: user.codSetorEstoque ?? 0,
+      current: current,
+      refresh: (company, id) => locator<CartCancellationEvents>().refreshBalance(company, id),
+    );
+  }
+
   locator.registerLazySingleton(
     () => DocumentFinalizationEvents(
       locator<EventService>(),
@@ -180,13 +220,18 @@ void registerSocketModule(GetIt locator) {
         try {
           locator<CartCancellationEvents>().monitorGrouping();
         } finally {
-          await Future.wait([locator<PendingCartStore>().recover(), locator<PendingScans>().recover()]);
+          await Future.wait([
+            locator<PendingCartStore>().recover(),
+            locator<PendingScans>().recover(),
+            recoverShortages(),
+          ]);
         }
       },
     ),
   );
   locator.registerLazySingleton(
     () => CartCancellationEvents(
+      session: () => SocketConfig.sessionId,
       recoverCarts: (company, carts) => locator<PendingCartStore>().recoverCarts(company, carts),
       recoverDocument: (company, document) => locator<PendingCartStore>().recoverDocument(company, document),
       version: locator<CartEditGuard>().version,

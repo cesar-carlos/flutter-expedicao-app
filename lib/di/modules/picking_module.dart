@@ -72,6 +72,7 @@ void registerPickingModule(GetIt locator) {
   );
   locator.registerFactory<StockShortageViewModel>(
     () => StockShortageViewModel(
+      active: locator<ActiveSeparations>(),
       useCase: locator<StockShortageUseCase>(),
       users: locator<IUserSessionService>(),
       config: locator<IAppConfigService>(),

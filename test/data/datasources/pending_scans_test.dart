@@ -36,6 +36,7 @@ class _Socket {
   final listeners = <String, Function>{};
   final events = <String>[];
   final commands = <Map>[];
+  bool rejected = false;
   bool lose = false;
   bool offline = false;
   bool applied = true;
@@ -51,6 +52,10 @@ class _Socket {
     events.add(event);
     commands.add(row);
     final resolve = event.endsWith('.resolver');
+    if (rejected) {
+      listeners[request['ResponseIn']]!(jsonEncode({'Error': '[INVALID_PAYLOAD] Dados inválidos'}));
+      return;
+    }
     if (offline || (!resolve && lose)) throw StateError('Resposta perdida');
     listeners[request['ResponseIn']]!(
       jsonEncode({
@@ -135,10 +140,36 @@ void main() {
       {'Quantidade': '1.00001'},
       {'ItemCarrinhoPercurso': '00000'},
       {'CodUsuario': 0},
+      {'CodProduto': 2147483648},
+      {'CodUnidadeMedida': '1234567'},
+      {'CodUnidadeMedida': 'UN '},
+      {'CodUnidadeMedida': 'U\x01N'},
       {'SessionId': 'indevido'},
     ]) {
       expect(() => validateScan({...row, ...change}), throwsA(anything));
     }
+  });
+
+  test('arquiva foto antiga incompatível com V51 sem emitir outra bipagem', () async {
+    socket.offline = true;
+    await expectLater(store().insert(scan), throwsA(anything));
+    final box = Hive.box<String>('pending_se_scans');
+    final old = jsonDecode(box.values.single)..['CodUnidadeMedida'] = '1234567';
+    await box.put(box.keys.single, jsonEncode(old));
+    socket.events.clear();
+    await store().recover();
+    expect(socket.events, isEmpty);
+    expect(box.isEmpty, isTrue);
+    expect(jsonDecode(Hive.box<String>('invalid_se_scans').values.single), old);
+  });
+  test('recusa definitiva do contrato dispensa resolver e não prende a próxima leitura', () async {
+    socket.rejected = true;
+    await expectLater(store().insert(scan), throwsA(anything));
+    expect(socket.events, hasLength(1));
+    expect(Hive.box<String>('pending_se_scans').isEmpty, isTrue);
+    socket.rejected = false;
+    await store().insert(scan);
+    expect(socket.events, hasLength(2));
   });
 
   test('bipagens rápidas persistem uma operação por leitura sem CRUD', () async {

@@ -10,6 +10,16 @@ class MemoryPendingStore implements IStockShortagePendingStore {
   final values = <String, StockShortageCommand>{};
   bool failWrite = false;
   @override
+  Future<List<StockShortageLine>> lines(String scope, int company) async => [
+    for (final entry in values.entries)
+      if (entry.key.startsWith('$scope/$company/'))
+        StockShortageLine(
+          company,
+          entry.value.payload['CodSepararEstoque'] as int,
+          entry.value.payload['Item'] as String,
+        ),
+  ];
+  @override
   Future<StockShortageCommand?> read(String scope, StockShortageLine line) async => values['$scope/${line.key}'];
   @override
   Future<void> write(String scope, StockShortageLine line, StockShortageCommand command) async {
@@ -30,10 +40,12 @@ class MemoryPendingStore implements IStockShortagePendingStore {
 class FakeShortageRepository implements IStockShortageRepository {
   final calls = <StockShortageCommand>[];
   final resolved = <StockShortageCommand>[];
+  void Function()? onResolve;
   bool applied = true;
   @override
   Future<Result<bool>> resolve(StockShortageCommand command, {bool Function()? allowed}) async {
     resolved.add(command);
+    onResolve?.call();
     return result.isError() ? Failure(result.exceptionOrNull()!) : Success(applied);
   }
 
@@ -107,6 +119,41 @@ void main() {
         selection: {'CodCarrinho': 5, 'CodCarrinhoPercurso': 6, 'ItemCarrinhoPercurso': '00001'},
       );
 
+  for (final correction in [true, false]) {
+    test('reconexão resolve F9 por UUID original, isolando o operador, correção=$correction', () async {
+      final line = shortageContext().line;
+      final original = prepare(correction: correction);
+      await store.write('scope', line, original);
+      var current = true;
+      final refreshed = <(int, int)>[];
+      Future<void> recover({int login = 11, int sector = 0, int user = 1}) => useCase.recover(
+        scope: 'scope',
+        company: 1,
+        login: login,
+        user: user,
+        sector: sector,
+        current: () => current,
+        refresh: (c, d) => refreshed.add((c, d)),
+      );
+      await recover(login: 12);
+      await recover(user: 2);
+      await recover(sector: 1);
+      expect(repo.resolved, isEmpty);
+      repo.onResolve = () => current = false;
+      await recover();
+      expect(store.values.values.single, same(original));
+      expect(refreshed, isEmpty);
+      current = true;
+      repo.onResolve = null;
+      repo.applied = correction;
+      await recover();
+      await recover();
+      expect(repo.resolved, [original, original]);
+      expect(repo.calls, isEmpty);
+      expect(refreshed, [(1, 20)]);
+      expect(store.values, isEmpty);
+    });
+  }
   test('pendência de carrinho impede registro e correção sem criar pendência de falta', () async {
     final blocked = StockShortageUseCase(
       repository: repo,

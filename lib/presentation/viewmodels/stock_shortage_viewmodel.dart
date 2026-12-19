@@ -1,4 +1,5 @@
 import 'package:flutter/foundation.dart';
+import 'package:data7_expedicao/domain/services/active_separations.dart';
 
 import 'package:data7_expedicao/core/results/index.dart';
 import 'package:data7_expedicao/domain/models/stock_shortage.dart';
@@ -14,7 +15,15 @@ class StockShortageViewModel extends ChangeNotifier {
   final IUserSessionService users;
   final IAppConfigService config;
   final String? Function() session;
-  StockShortageViewModel({required this.useCase, required this.users, required this.config, required this.session});
+  final ActiveSeparations? active;
+  int _revision = 0;
+  StockShortageViewModel({
+    this.active,
+    required this.useCase,
+    required this.users,
+    required this.config,
+    required this.session,
+  });
 
   StockShortageContext? context;
   StockShortageCommand? pending;
@@ -87,7 +96,17 @@ class StockShortageViewModel extends ChangeNotifier {
 
   Future<void> load(StockShortageLine line, {required bool correction}) async {
     if (busy || _disposed) return;
-    final allowed = useCase.beginEdit?.call(line.company, line.separation);
+    active?.watchBalance(this, (company, document) {
+      if (_disposed || line.company != company || line.separation != document) return;
+      _revision++;
+      _invalidateContext();
+      saved = false;
+      error = 'O saldo mudou. Recarregue o contexto antes de continuar.';
+      _notify();
+    });
+    final epoch = _revision;
+    final edit = useCase.beginEdit?.call(line.company, line.separation);
+    bool allowed() => epoch == _revision && edit?.call() != false;
     _invalidateContext();
     busy = true;
     error = null;
@@ -143,7 +162,9 @@ class StockShortageViewModel extends ChangeNotifier {
     required Map<String, dynamic> selection,
   }) async {
     if (busy || saved || _disposed) return;
-    final allowed = useCase.beginEdit?.call(line.company, line.separation);
+    final epoch = _revision;
+    final edit = useCase.beginEdit?.call(line.company, line.separation);
+    bool allowed() => epoch == _revision && edit?.call() != false;
     busy = true;
     error = null;
     _notify();
@@ -170,9 +191,14 @@ class StockShortageViewModel extends ChangeNotifier {
                   selection: selection,
                 ));
       final result = await useCase(identity.scope, line, command, resolveOnly: pending != null);
-      if (_disposed) return;
+      _check(allowed);
       final stored = await useCase.store.read(identity.scope, line);
-      if (_disposed) return;
+      _check(allowed);
+      if (await _identity(line) != identity) {
+        _invalidateContext();
+        throw const StockShortageFailure('Sessão alterada. Reabra a falta.');
+      }
+      _check(allowed);
       _restorePending(stored, identity, line);
       result.fold((_) => saved = true, (failure) => error = AppFailure.forUser(failure));
       if (pending != null) error = 'Resultado não confirmado. ${error ?? ''} Verifique a operação anterior.';
@@ -187,6 +213,7 @@ class StockShortageViewModel extends ChangeNotifier {
 
   @override
   void dispose() {
+    active?.remove(this);
     _disposed = true;
     super.dispose();
   }

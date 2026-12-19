@@ -21,6 +21,9 @@ void main() {
       final stored = (await reopened.read('server|1', line))!;
       expect(stored.payload, command.payload);
       expect(stored.loginId, 42);
+      expect((await reopened.lines('server|1', 1)).single.key, line.key);
+      expect(await reopened.lines('server|1', 2), isEmpty);
+      expect(await reopened.lines('server|2', 1), isEmpty);
       expect(stored.payload.containsKey('loginId'), isFalse);
       expect(await reopened.read('server|2', line), isNull);
       expect(await reopened.read('other-server|1', line), isNull);

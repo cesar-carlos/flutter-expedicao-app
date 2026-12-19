@@ -29,6 +29,14 @@ class ActiveSeparations {
   int revision(int company, int id) => lock?.revision(company, id) ?? 0;
   bool temporary(int company, int id) => lock?.phase(company, id) != null && !cancelled(company, id);
 
+  final _balances = <Object, void Function(int, int)>{};
+  void watchBalance(Object owner, void Function(int, int) listener) => _balances[owner] = listener;
+  void balanceChanged(int company, int document) {
+    for (final listener in _balances.values.toList()) {
+      listener(company, document);
+    }
+  }
+
   final _sources = <Object, ActiveDocuments>{};
 
   void watch(Object owner, ActiveDocuments documents) => _sources[owner] = documents;
@@ -157,6 +165,9 @@ class ActiveSeparations {
     recovery?.reset();
     _failedChecks.clear();
     _checking.addAll(editing);
+    for (final key in editing) {
+      balanceChanged(key.$1, key.$2);
+    }
     _notify();
   }
 
@@ -185,6 +196,7 @@ class ActiveSeparations {
     _identity++;
     _connection++;
     revalidate = null;
+    _balances.clear();
     _sources.clear();
     _checking.clear();
     _failedChecks.clear();
@@ -195,6 +207,7 @@ class ActiveSeparations {
   }
 
   void remove(Object owner) {
+    _balances.remove(owner);
     _sources.remove(owner);
     _editing.remove(owner);
     _listeners.remove(owner);

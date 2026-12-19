@@ -21,6 +21,7 @@ class CartCancellationEvents {
   final Future<void> Function(int company, Set<int> carts)? recoverCarts;
   final ReadCartVersion? version;
   final Future<void> Function(int company, int document)? recoverDocument;
+  final String? Function()? session;
   final EventService events;
   final BasicConsultationRepository<ExpeditionCartRouteInternshipConsultationModel> stages;
   final BasicConsultationRepository<SeparateConsultationModel> documents;
@@ -33,13 +34,16 @@ class CartCancellationEvents {
     this.events,
     this.stages,
     this.documents, {
+    this.session,
     this.finalizations,
     this.version,
     this.recoverDocument,
     this.recoverCarts,
   });
 
+  static const _physicalChannels = {'separacao.item.insert.listen', 'separar.item.consulta.update.listen'};
   static const _shortageChannels = [
+    ..._physicalChannels,
     'separacao.falta.registro.listen',
     'separacao.falta.correcao.listen',
     'separacao.item.delete.listen',
@@ -71,8 +75,12 @@ class CartCancellationEvents {
         channel,
         EventListenerModel(
           id: '$_id-$channel',
-          allEvent: true,
-          event: channel.endsWith('.delete.listen') ? Event.delete : Event.update,
+          allEvent: !_physicalChannels.contains(channel),
+          event: channel.endsWith('.delete.listen')
+              ? Event.delete
+              : channel.endsWith('.insert.listen')
+              ? Event.insert
+              : Event.update,
           callback: (event) => unawaited(_shortage(event, channel)),
         ),
       );
@@ -162,7 +170,6 @@ class CartCancellationEvents {
   }
 
   Future<void> _shortage(BasicEventModel event, String channel) async {
-    final recover = recoverDocument;
     final rows = event.data?['Mutation'];
     final response = event.data?['ResponseIn'];
     if (finalizations?.acceptsEvents == false ||
@@ -171,13 +178,27 @@ class CartCancellationEvents {
         response is! String ||
         response.trim().isEmpty ||
         rows is! List ||
-        rows.length != 1 ||
-        rows.single is! Map) {
+        rows.isEmpty ||
+        (rows.length != 1 && channel != "separar.item.consulta.update.listen") ||
+        rows.first is! Map) {
       return;
     }
-    final row = rows.single as Map;
+    final row = rows.first as Map;
     final company = row['CodEmpresa'];
     final document = row['CodSepararEstoque'];
+    if (rows
+        .skip(1)
+        .any(
+          (other) =>
+              other is! Map ||
+              other['CodEmpresa'] != company ||
+              other['CodSepararEstoque'] != document ||
+              other['CodProduto'] != row['CodProduto'] ||
+              other['Item'] is! String ||
+              !RegExp(r'^(?!00000)\d{5}$').hasMatch(other['Item']),
+        )) {
+      return;
+    }
     final item = row['Item'];
     final operation = row['Operacao'];
     final deletion = channel.endsWith('.delete.listen');
@@ -192,28 +213,44 @@ class CartCancellationEvents {
         item == '00000') {
       return;
     }
-    if (deletion) {
+    final physical = _physicalChannels.contains(channel) || (deletion && row['Situacao'] == 'SP');
+    if (physical) {
+      if (event.session == session?.call() ||
+          row['CodProduto'] is! int ||
+          row['CodProduto'] <= 0 ||
+          (channel == 'separacao.item.insert.listen' && row['Situacao'] != 'SP')) {
+        return;
+      }
+    } else if (deletion) {
       if (row['Situacao'] != 'QE') return;
     } else if (row.length != 4 ||
         operation is! String ||
         !RegExp(r'^[a-fA-F0-9]{8}-(?:[a-fA-F0-9]{4}-){3}[a-fA-F0-9]{12}$').hasMatch(operation)) {
       return;
     }
-    final generation = finalizations?.generation;
     if (finalizations?.acceptsCompany(company) == false) return;
-    final key =
-        '$channel/${finalizations?.generation}/$company/$document/$item/${deletion ? response : operation.toLowerCase()}';
+    final key = physical || deletion
+        ? 'saldo/${finalizations?.generation}/$company/$document/${event.session}/$response'
+        : '$channel/${finalizations?.generation}/$company/$document/$item/${operation.toLowerCase()}';
     if (!_seen.add(key)) return;
     if (_seen.length > 128) _seen.remove(_seen.first);
+    await refreshBalance(company, document, source: event.session, key: key);
+  }
+
+  Future<void> refreshBalance(int company, int document, {String? source, String? key}) async {
+    final generation = finalizations?.generation;
+    if (finalizations?.acceptsEvents == false || finalizations?.acceptsCompany(company) == false) return;
+    final recover = recoverDocument;
     final target = (company, document);
     final request = Object();
     _shortageReads[target] = request;
     try {
+      if (source == null || source != session?.call()) finalizations?.active.balanceChanged(company, document);
       if (_listeners.isNotEmpty) {
         _dispatch(
           true,
           null,
-          event.session,
+          source,
           bulkSeparation: {'CodEmpresa': company, 'CodSepararEstoque': document, 'Falta': true},
         );
       }
@@ -236,7 +273,7 @@ class CartCancellationEvents {
                 if (current.codEmpresa != company || current.codSepararEstoque != document) {
                   throw StateError('Documento divergente após alteração de falta.');
                 }
-                _dispatch(false, current.toJson(), event.session);
+                _dispatch(false, current.toJson(), source);
               }),
       ]);
     } catch (error, stack) {
