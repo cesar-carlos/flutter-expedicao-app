@@ -177,7 +177,7 @@ class _StockShortageScreenState extends State<StockShortageScreen> {
                             },
                       child: Text(
                         vm.pending != null
-                            ? 'Verificar / reenviar operação'
+                            ? 'Verificar operação'
                             : vm.isCorrection
                             ? 'Salvar alteração'
                             : 'Registrar falta',

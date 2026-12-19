@@ -8,5 +8,6 @@ abstract interface class IStockShortageRepository {
     required int sector,
     required bool correction,
   });
+  Future<Result<bool>> resolve(StockShortageCommand command, {bool Function()? allowed});
   Future<Result<Map<String, dynamic>>> execute(StockShortageCommand command);
 }

@@ -7,6 +7,10 @@ import 'package:data7_expedicao/data/repositories/cart_edition_repository.dart';
 import 'package:data7_expedicao/core/network/socket_config.dart';
 import 'package:data7_expedicao/data/repositories/cart_operation.dart';
 import 'package:data7_expedicao/data/datasources/pending_cart_store.dart';
+import 'package:data7_expedicao/data/datasources/pending_scans.dart';
+import 'package:data7_expedicao/domain/models/situation/situation_model.dart';
+import 'package:data7_expedicao/data/repositories/scan_review.dart';
+import 'package:data7_expedicao/domain/models/separate_item_model.dart';
 import 'package:data7_expedicao/data/services/pending_cart_review.dart';
 import 'package:data7_expedicao/domain/services/active_separations.dart';
 import 'package:data7_expedicao/domain/services/i_user_session_service.dart';
@@ -80,6 +84,48 @@ void registerSocketModule(GetIt locator) {
     return stage.codCarrinho;
   });
   locator.registerSingleton(active);
+  locator.registerLazySingleton(
+    () => ScanReview(
+      locator<BasicConsultationRepository<ExpeditionCartRouteInternshipConsultationModel>>(),
+      locator<BasicRepository<SeparateItemModel>>(),
+      locator<BasicRepository<SeparationItemModel>>(),
+    ),
+  );
+  locator.registerLazySingleton(
+    () => PendingScans(
+      () async {
+        final generation = locator<DocumentFinalizationEvents>().generation;
+        final login = await locator<IUserSessionService>().loadUserSession();
+        final user = login?.userSystemModel;
+        final company = user?.codEmpresa;
+        final session = SocketConfig.sessionId;
+        if (login == null ||
+            login.ativo != Situation.ativo ||
+            login.codLoginApp <= 0 ||
+            user == null ||
+            user.ativo != Situation.ativo ||
+            user.codUsuario <= 0 ||
+            company == null ||
+            company <= 0 ||
+            session == null ||
+            !SocketConfig.isConnected ||
+            generation != locator<DocumentFinalizationEvents>().generation) {
+          throw StateError('Confira a sessão da bipagem.');
+        }
+        return (
+          server: SocketConfig.socketUrl,
+          company: company,
+          user: user.codUsuario,
+          session: session,
+          generation: generation,
+        );
+      },
+      (row) => locator<ScanReview>().stage(row),
+      (row, item) => locator<ScanReview>().review(row, item),
+      beginEdit: active.beginEdit,
+    ),
+  );
+  active.checkScans = (company, id) => locator<PendingScans>().ensureResolved(company, id);
   SocketRequestHelper.prepareMutation = active.prepareMutation;
   SocketRequestHelper.verifyMutation = active.verifyMutation;
   locator.registerLazySingleton(() => const CartEditionRepository());
@@ -134,7 +180,7 @@ void registerSocketModule(GetIt locator) {
         try {
           locator<CartCancellationEvents>().monitorGrouping();
         } finally {
-          await locator<PendingCartStore>().recover();
+          await Future.wait([locator<PendingCartStore>().recover(), locator<PendingScans>().recover()]);
         }
       },
     ),

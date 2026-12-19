@@ -86,7 +86,8 @@ void main() {
       expect(vm.pending, scenario == 'original' ? same(prior) : isNull);
       await vm.save(line, input: '3', reason: 'falta', selection: const {});
       if (scenario == 'original') {
-        expect(repo.calls.single, same(prior));
+        expect(repo.calls, isEmpty);
+        expect(repo.resolved.single, same(prior));
         expect(await store.read(scope, line), isNull);
       } else {
         expect(vm.saved, isFalse);
@@ -244,7 +245,7 @@ void main() {
     await tester.ensureVisible(find.text('Registrar falta'));
     await tester.tap(find.text('Registrar falta'));
     await tester.pumpAndSettle();
-    expect(find.text('Verificar / reenviar operação'), findsOneWidget);
+    expect(find.text('Verificar operação'), findsOneWidget);
     expect(vm.pending, isNotNull);
     expect(vm.saved, isFalse);
   });

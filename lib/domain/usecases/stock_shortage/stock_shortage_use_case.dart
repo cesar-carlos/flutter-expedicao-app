@@ -70,7 +70,12 @@ class StockShortageUseCase {
     }, loginId: login);
   }
 
-  Future<Result<Map<String, dynamic>>> call(String scope, StockShortageLine line, StockShortageCommand command) async {
+  Future<Result<Map<String, dynamic>>> call(
+    String scope,
+    StockShortageLine line,
+    StockShortageCommand command, {
+    bool resolveOnly = false,
+  }) async {
     if ((command.loginId ?? 0) <= 0) {
       return Failure(const StockShortageFailure('Login original da falta não identificado. Confira a pendência.'));
     }
@@ -92,15 +97,32 @@ class StockShortageUseCase {
           return Failure(const StockShortageFailure('Existe uma operação sem confirmação para esta linha.'));
         }
         if (allowed?.call() == false) return Failure(const StockShortageFailure('Separação bloqueada pelo ERP.'));
+        if (pending != null || resolveOnly) {
+          if (pending == null) {
+            return Failure(const StockShortageFailure('Pendência alterada. Consulte os saldos novamente.'));
+          }
+          final decision = await repository.resolve(pending, allowed: allowed);
+          if (decision.isError()) return Failure(decision.exceptionOrNull()!);
+          if (allowed?.call() == false) {
+            return Failure(const StockShortageFailure('Sessão alterada. Verifique a operação novamente.'));
+          }
+          await store.remove(scope, line);
+          if (decision.getOrNull() != true) {
+            return Failure(
+              const StockShortageFailure('Falta não aplicada. Recarregue o saldo antes de um novo lançamento.'),
+            );
+          }
+          return Success(<String, dynamic>{...line.fields, 'Operacao': pending.payload['Operacao'], 'Aplicada': true});
+        }
         await store.write(scope, line, command);
         if (allowed?.call() == false) {
-          if (pending == null) await store.remove(scope, line);
+          await store.remove(scope, line);
           return Failure(const StockShortageFailure('Separação bloqueada pelo ERP.'));
         }
         final result = await repository.execute(command);
         final failure = result.exceptionOrNull();
         if (result.isSuccess() ||
-            (pending == null && failure is StockShortageNotSent) ||
+            failure is StockShortageNotSent ||
             (failure is AppFailure && const ['50090', '50091', '50092', 'NOT_FOUND'].contains(failure.code))) {
           await store.remove(scope, line);
         }

@@ -1,7 +1,8 @@
+import '../../../test/core/scan_integration_fixture.dart';
 import 'package:data7_expedicao/core/errors/app_error.dart';
 import 'package:data7_expedicao/core/network/socket_config.dart';
 import 'package:data7_expedicao/data/repositories/separate_item_repository_impl.dart';
-import 'package:data7_expedicao/data/repositories/separation_item_repository_impl.dart';
+
 import 'package:data7_expedicao/domain/models/situation/expedition_item_situation_model.dart';
 import 'package:flutter_test/flutter_test.dart';
 
@@ -11,7 +12,7 @@ import '../../../test/mocks/separation_item_model_mock.dart';
 
 void main() {
   final lines = SeparateItemRepositoryImpl();
-  final scans = SeparationItemRepositoryImpl();
+  final scans = scanFixture();
   setUpAll(SocketIntegrationTestBase.setupSocket);
   tearDownAll(SocketIntegrationTestBase.tearDownSocket);
 

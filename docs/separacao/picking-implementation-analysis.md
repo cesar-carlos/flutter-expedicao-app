@@ -25,13 +25,13 @@ e a [configuração do leitor Android](../scanner-broadcast-android.md).
    redefine a quantidade temporária, invalida o cache da leitura e dispara
    a verificação de conclusão do setor.
 4. O coletor processa em ordem as leituras da mesma linha. Cada bipagem
-   envia uma leitura SP em `separacao.item.insert`. Na mesma transação,
+   persiste o UUID e envia uma leitura SP em `separacao.item.bipar`. Na mesma transação,
    o servidor recalcula a quantidade física. O coletor relê a linha e
    usa o saldo retornado, que pode incluir alterações de outros operadores.
    Apenas a prévia da tela inclui as leituras locais ainda na fila.
    A exclusão física também usa uma única mutação seguida de releitura.
    Consulte o [contrato de gravação](../socket.md#separar-tudo-em-outro-coletor).
-5. Sem recibo ou saldo válido, o coletor consulta as leituras sem reenviar
+5. Sem recibo, o coletor resolve o UUID em `separacao.item.bipar.resolver` e consulta as leituras e o saldo sem reenviar
    a operação nem tentar compensar a gravação. Em conflito `50092` ou
    resultado incerto na bipagem, desfaz a indicação
    provisória na tela, interrompe as leituras pendentes e bloqueia o

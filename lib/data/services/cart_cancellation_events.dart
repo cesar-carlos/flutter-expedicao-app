@@ -25,6 +25,7 @@ class CartCancellationEvents {
   final BasicConsultationRepository<ExpeditionCartRouteInternshipConsultationModel> stages;
   final BasicConsultationRepository<SeparateConsultationModel> documents;
   final _seen = <String>{};
+  final _shortageReads = <(int, int), Object>{};
   int? _identity;
   final _listeners = <String, ({bool cart, EventCallback callback})>{};
   final DocumentFinalizationEvents? finalizations;
@@ -164,8 +165,7 @@ class CartCancellationEvents {
     final recover = recoverDocument;
     final rows = event.data?['Mutation'];
     final response = event.data?['ResponseIn'];
-    if (recover == null ||
-        finalizations?.acceptsEvents == false ||
+    if (finalizations?.acceptsEvents == false ||
         (event.session?.trim().isEmpty ?? true) ||
         event.data?['Error'] != null ||
         response is! String ||
@@ -199,12 +199,46 @@ class CartCancellationEvents {
         !RegExp(r'^[a-fA-F0-9]{8}-(?:[a-fA-F0-9]{4}-){3}[a-fA-F0-9]{12}$').hasMatch(operation)) {
       return;
     }
+    final generation = finalizations?.generation;
+    if (finalizations?.acceptsCompany(company) == false) return;
     final key =
         '$channel/${finalizations?.generation}/$company/$document/$item/${deletion ? response : operation.toLowerCase()}';
     if (!_seen.add(key)) return;
     if (_seen.length > 128) _seen.remove(_seen.first);
+    final target = (company, document);
+    final request = Object();
+    _shortageReads[target] = request;
     try {
-      await recover(company, document);
+      if (_listeners.isNotEmpty) {
+        _dispatch(
+          true,
+          null,
+          event.session,
+          bulkSeparation: {'CodEmpresa': company, 'CodSepararEstoque': document, 'Falta': true},
+        );
+      }
+      await Future.wait<void>([
+        if (recover != null) recover(company, document),
+        if (_listeners.values.any((listener) => !listener.cart))
+          documents
+              .selectConsultation(
+                QueryBuilder()
+                  ..equals('CodEmpresa', company)
+                  ..equals('CodSepararEstoque', document),
+              )
+              .then((rows) {
+                if (_shortageReads[target] != request ||
+                    generation != finalizations?.generation ||
+                    finalizations?.acceptsEvents == false) {
+                  return;
+                }
+                final current = rows.single;
+                if (current.codEmpresa != company || current.codSepararEstoque != document) {
+                  throw StateError('Documento divergente após alteração de falta.');
+                }
+                _dispatch(false, current.toJson(), event.session);
+              }),
+      ]);
     } catch (error, stack) {
       _seen.remove(key);
       AppLogger.warning(
@@ -213,6 +247,8 @@ class CartCancellationEvents {
         error: error,
         stackTrace: stack,
       );
+    } finally {
+      if (_shortageReads[target] == request) _shortageReads.remove(target);
     }
   }
 

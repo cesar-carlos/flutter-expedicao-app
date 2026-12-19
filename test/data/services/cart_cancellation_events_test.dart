@@ -255,6 +255,51 @@ void main() {
     'separacao.falta.correcao.listen',
     'separacao.item.delete.listen',
   ]) {
+    test('$channel atualiza telas sem pendência e ignora a repetição', () async {
+      final events = _Events();
+      final docs = _Query(
+        SeparateConsultationModel.fromJson({
+          'CodEmpresa': 1,
+          'CodSepararEstoque': 5,
+          'DataEmissao': '2026-12-12',
+          'Situacao': 'SEPARANDO',
+        }),
+      );
+      final service = CartCancellationEvents(
+        events,
+        _Query(ExpeditionCartRouteInternshipConsultationModel.fromJson({})),
+        docs,
+      );
+      final updates = <Map>[];
+      for (final cart in [true, false]) {
+        service.add(
+          EventListenerModel(id: 'view$cart', event: Event.update, callback: (event) => updates.add(event.data!)),
+          cart: cart,
+        );
+      }
+      final notify = events.listeners[channel]!.callback;
+      final event = BasicEventModel.create(
+        session: 'desktop',
+        data: {
+          'ResponseIn': 'r',
+          'Mutation': [
+            {
+              'CodEmpresa': 1,
+              'CodSepararEstoque': 5,
+              'Item': '00001',
+              if (channel.contains('delete')) 'Situacao': 'QE' else 'Operacao': '1b37ae03-588c-4e79-be98-7de14217b8a5',
+            },
+          ],
+        },
+      );
+      notify(event);
+      notify(event);
+      await Future<void>.delayed(Duration.zero);
+      expect(updates, hasLength(2));
+      expect(updates.first['BulkSeparation'], {'CodEmpresa': 1, 'CodSepararEstoque': 5, 'Falta': true});
+      expect(updates.last['Mutation'].single['CodSepararEstoque'], 5);
+      expect(docs.reads, 1);
+    });
     test('$channel revalida uma vez em segundo plano e rejeita aviso incompleto', () async {
       final events = _Events();
       final recovered = <(int, int)>[];

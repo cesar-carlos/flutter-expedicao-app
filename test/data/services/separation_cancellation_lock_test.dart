@@ -564,6 +564,7 @@ void main() {
 
   for (final event in [
     'separacao.item.insert',
+    'separacao.item.bipar',
     'separacao.carrinho.abrir',
     'separacao.carrinho.salvar',
     'separacao.carrinho.cancelar',

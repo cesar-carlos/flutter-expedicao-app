@@ -459,9 +459,10 @@ class SeparatedProductsViewModel extends ChangeNotifier {
       if (current.origem.code != 'SE' ||
           bulk['CodEmpresa'] != current.codEmpresa ||
           bulk['CodSepararEstoque'] != current.codOrigem ||
-          bulk['CodCarrinho'] != current.codCarrinho ||
-          bulk['CodCarrinhoPercurso'] != current.codCarrinhoPercurso ||
-          bulk['ItemCarrinhoPercurso'] != current.item) {
+          (bulk['Falta'] != true &&
+              (bulk['CodCarrinho'] != current.codCarrinho ||
+                  bulk['CodCarrinhoPercurso'] != current.codCarrinhoPercurso ||
+                  bulk['ItemCarrinhoPercurso'] != current.item))) {
         return false;
       }
       _revision++;

@@ -1,10 +1,11 @@
+import '../../../test/core/scan_integration_fixture.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 import 'package:data7_expedicao/core/network/socket_config.dart';
 import 'package:data7_expedicao/domain/models/situation/expedition_item_situation_model.dart';
 import 'package:data7_expedicao/domain/usecases/add_item_separation/add_item_separation_usecase.dart';
 import 'package:data7_expedicao/domain/usecases/add_item_separation/add_item_separation_failure.dart';
-import 'package:data7_expedicao/data/repositories/separation_item_repository_impl.dart';
+
 import 'package:data7_expedicao/data/repositories/separate_item_repository_impl.dart';
 import 'package:data7_expedicao/data/services/user_session_service.dart';
 
@@ -18,7 +19,7 @@ void main() {
   group('AddItemSeparationUseCase Integration Tests', () {
     late AddItemSeparationUseCase useCase;
     late SeparateItemRepositoryImpl separateItemRepository;
-    late SeparationItemRepositoryImpl separationItemRepository;
+    final separationItemRepository = scanFixture();
     late UserSessionService userSessionService;
     late String sessionId;
 
@@ -29,7 +30,7 @@ void main() {
 
       sessionId = SocketConfig.sessionId!;
       separateItemRepository = SeparateItemRepositoryImpl();
-      separationItemRepository = SeparationItemRepositoryImpl();
+
       userSessionService = MockUserSessionService();
 
       // Criar use case

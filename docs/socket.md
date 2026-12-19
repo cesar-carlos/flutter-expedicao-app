@@ -624,7 +624,22 @@ somam quantidade física. O total geral e o de cada separador usam inteiros
 escalados e preservam quatro casas decimais. CA e QE continuam visíveis no histórico. O saldo
 do documento depende da consulta do servidor que exclui estágios cancelados.
 
-A bipagem individual envia apenas `separacao.item.insert` com uma leitura SP.
+A bipagem individual usa exclusivamente `separacao.item.bipar`. O coletor valida
+o estágio SE aberto e persiste no Hive a operação UUID v4 antes da emissão.
+A lista `Mutation` contém uma linha com `CodEmpresa`, `CodSepararEstoque`,
+`CodCarrinhoPercurso`, `CodCarrinho`, `ItemCarrinhoPercurso`, `CodUsuario`,
+`Operacao`, `CodProduto`, `CodUnidadeMedida` e `Quantidade` textual com quatro
+casas decimais. O recibo repete a linha com o `Item` gerado pelo servidor.
+O servidor continua responsável pelos avisos de inclusão e saldo.
+
+Em perda de resposta, reinício ou reconexão, `separacao.item.bipar.resolver`
+recebe os mesmos dez campos na sessão atual do operador original. A decisão
+`Aplicada` exige o item gerado ou, quando falsa, item nulo e bloqueio da
+execução tardia. O coletor relê estágio, saldo e leituras. Falha de consulta
+mantém a pendência isolada por servidor, empresa, operador e documento.
+Uma leitura removida posteriormente não é recriada. A resolução não repete a
+bipagem. Use uma versão do servidor que ofereça os comandos e os resolvers.
+
 A exclusão física envia apenas `separacao.item.delete` com a leitura SP.
 O servidor recalcula `QuantidadeSeparacao` sob trava na mesma transação.
 O coletor relê a linha por empresa, documento, produto e unidade e confere
@@ -775,7 +790,13 @@ O UUID de `Operacao` identifica a gravação mesmo após reconexão.
   Em caso de revisão desatualizada (`50092`), confira os valores atuais
   antes de confirmar uma nova operação.
 - Resposta inconclusiva mantém conteúdo, UUID e `SessionId`. Somente
-  **Verificar / reenviar operação** reenvia o comando original.
+  **Verificar operação** consulta `separacao.falta.registro.resolver` ou
+  `separacao.falta.correcao.resolver` com a foto original, sem repetir a
+  gravação. Uma decisão negativa sela o UUID e exige novo contexto. Se a
+  resposta divergir ou faltar, a pendência permanece.
+- Avisos de registro, correção e exclusão de QE invalidam os saldos das
+  telas da mesma empresa e separação mesmo sem pendência local. A lista
+  relê o documento. O carrinho e a grade recarregam os itens atuais.
 - A pendência bloqueia coleta da linha, fechamento e exclusões protegidas
   do documento. Trocar operador ou URL mantém as pendências isoladas.
   Resolva-as antes de trocar a base por trás da mesma URL.
@@ -822,7 +843,7 @@ empresa, documento, percurso, estágio e carrinho. A atualização das telas usa
 Em `[50092]`, erro ou perda de resposta, releia o estado e mantenha o aviso
 original mesmo se a consulta falhar. Se o estágio continuar aberto sem
 auditoria, exija nova confirmação. Em divergência, solicite revisão.
-Nenhum dos dois cancelamentos usa o reenvio por UUID do registro de falta.
+A resolução do UUID da falta é independente dos dois cancelamentos.
 Nunca reinsira uma QE como compensação.
 
 Confira os [testes do caso de uso](../test/domain/usecases/cancel_cart/cancel_cart_usecase_test.dart),

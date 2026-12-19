@@ -1,0 +1,198 @@
+import 'dart:convert';
+import 'dart:io';
+import '../../support/in_memory_separation_item_repositories.dart';
+import '../../mocks/separate_item_model_mock.dart';
+import 'package:data7_expedicao/data/repositories/scan_review.dart';
+import 'package:data7_expedicao/domain/models/expedition_cart_route_internship_consultation_model.dart';
+import 'package:data7_expedicao/domain/models/pagination/query_builder.dart';
+import 'package:data7_expedicao/domain/repositories/basic_consultation_repository.dart';
+import 'package:flutter_test/flutter_test.dart';
+import 'package:hive/hive.dart';
+import 'package:data7_expedicao/data/datasources/pending_scans.dart';
+import 'package:data7_expedicao/data/repositories/scan_command.dart';
+import 'package:data7_expedicao/data/repositories/separation_item_repository_impl.dart';
+import 'package:data7_expedicao/domain/models/situation/expedition_item_situation_model.dart';
+import '../../mocks/separation_item_model_mock.dart';
+
+class _Stages extends Fake implements BasicConsultationRepository<ExpeditionCartRouteInternshipConsultationModel> {
+  int company = 1;
+  @override
+  Future<List<ExpeditionCartRouteInternshipConsultationModel>> selectConsultation(QueryBuilder queryBuilder) async => [
+    ExpeditionCartRouteInternshipConsultationModel.fromJson({
+      'CodEmpresa': company,
+      'CodOrigem': 999999,
+      'CodCarrinhoPercurso': 1,
+      'Item': '00001',
+      'CodCarrinho': 61,
+      'Situacao': 'SEPARANDO',
+      'Origem': 'SE',
+      'DataInicio': '2026-12-12',
+    }),
+  ];
+}
+
+class _Socket {
+  String id = 'original';
+  final listeners = <String, Function>{};
+  final events = <String>[];
+  final commands = <Map>[];
+  bool lose = false;
+  bool offline = false;
+  bool applied = true;
+  bool invalid = false;
+  void on(String event, Function callback) => listeners[event] = callback;
+  void off(String event) => listeners.remove(event);
+  void emit(String event, String text) {
+    final request = jsonDecode(text);
+    final row = request['Mutation'].single as Map;
+    expect(request['Session'], id);
+    expect(row.length, 10);
+    expect(jsonDecode(Hive.box<String>('pending_se_scans').values.single), row);
+    events.add(event);
+    commands.add(row);
+    final resolve = event.endsWith('.resolver');
+    if (offline || (!resolve && lose)) throw StateError('Resposta perdida');
+    listeners[request['ResponseIn']]!(
+      jsonEncode({
+        'Mutation': [
+          {
+            ...row,
+            'Item': resolve && !applied ? null : '00012',
+            if (resolve) 'Aplicada': applied,
+            if (invalid) 'CodUsuario': 99,
+          },
+        ],
+      }),
+    );
+  }
+}
+
+void main() {
+  late Directory directory;
+  late _Socket socket;
+  late ScanScope scope;
+  late bool reviewFailed;
+  late List<String?> reviewed;
+  final scan = createTestSeparationItem().copyWith(
+    sessionId: 'original',
+    situacao: ExpeditionItemSituation.separado,
+    quantidade: 0.375,
+  );
+  PendingScans store() => PendingScans(() async => scope, (_) async => 61, (row, item) async {
+    reviewed.add(item);
+    if (reviewFailed) throw StateError('Saldo indisponível');
+    return item != null;
+  }, command: ScanCommand(socket: socket));
+  setUp(() async {
+    directory = await Directory.systemTemp.createTemp('scan-');
+    Hive.init(directory.path);
+    socket = _Socket();
+    scope = (server: 'local', user: 1, company: 1, session: 'original', generation: 1);
+    reviewed = [];
+    reviewFailed = false;
+  });
+  tearDown(() async {
+    await Hive.close();
+    await directory.delete(recursive: true);
+  });
+
+  test('releitura exige estágio e saldo exatos e não recria uma SP removida pelo F8', () async {
+    final stages = _Stages();
+    final lines = InMemorySeparateItemRepository([createTestItem()]);
+    final scans = InMemorySeparationItemRepository([scan]);
+    final review = ScanReview(stages, lines, scans);
+    final row = {...scan.toJson(), 'CodUsuario': scan.codSeparador, 'CodCarrinho': 61};
+    expect(await review.stage(row), 61);
+    await expectLater(review.review(row, scan.item), throwsA(anything));
+    await lines.update(createTestItem().copyWith(quantidadeSeparacao: 0.375));
+    expect(await review.review(row, scan.item), isTrue);
+    await expectLater(review.review({...row, 'Quantidade': '0.3751'}, scan.item), throwsA(anything));
+    await scans.delete(scan);
+    await lines.update(createTestItem());
+    expect(await review.review(row, scan.item), isFalse);
+    expect(scans.rows, isEmpty);
+    stages.company = 2;
+    await expectLater(review.review(row, scan.item), throwsA(anything));
+  });
+
+  test('preserva 14+4 no comando e rejeita dados fora do contrato', () {
+    final row = <String, dynamic>{
+      'CodEmpresa': 1,
+      'CodSepararEstoque': 31,
+      'CodCarrinhoPercurso': 51,
+      'CodCarrinho': 61,
+      'ItemCarrinhoPercurso': '00001',
+      'CodUsuario': 1,
+      'Operacao': '10000000-0000-4000-8000-000000000001',
+      'CodProduto': 1,
+      'CodUnidadeMedida': 'UN',
+      'Quantidade': '99999999999999.9999',
+    };
+    expect(() => validateScan(row), returnsNormally);
+    for (final change in [
+      {'Quantidade': 1.0},
+      {'Quantidade': '0.0000'},
+      {'Quantidade': '1.00001'},
+      {'ItemCarrinhoPercurso': '00000'},
+      {'CodUsuario': 0},
+      {'SessionId': 'indevido'},
+    ]) {
+      expect(() => validateScan({...row, ...change}), throwsA(anything));
+    }
+  });
+
+  test('bipagens rápidas persistem uma operação por leitura sem CRUD', () async {
+    final repo = SeparationItemRepositoryImpl(scans: store());
+    final results = await Future.wait([repo.insert(scan), repo.insert(scan)]);
+    expect(results.first.single.item, '00012');
+    expect(socket.events, ['original separacao.item.bipar', 'original separacao.item.bipar']);
+    expect(socket.commands.map((r) => r['Operacao']).toSet(), hasLength(2));
+    expect(socket.commands.first['Quantidade'], '0.3750');
+    expect(socket.commands.first['CodCarrinho'], 61);
+    expect(Hive.box<String>('pending_se_scans').isEmpty, isTrue);
+  });
+  for (final applied in [true, false]) {
+    test('resposta perdida resolve UUID sem reenvio aplicada=$applied', () async {
+      socket
+        ..lose = true
+        ..applied = applied;
+      final result = store().insert(scan);
+      if (applied) {
+        expect((await result).single.item, '00012');
+      } else {
+        await expectLater(result, throwsA(anything));
+      }
+      expect(socket.events, ['original separacao.item.bipar', 'original separacao.item.bipar.resolver']);
+      expect(socket.commands.first, socket.commands.last);
+      expect(reviewed, [applied ? '00012' : null]);
+      expect(Hive.box<String>('pending_se_scans').isEmpty, isTrue);
+    });
+  }
+  test('reinício isola operador e servidor, retém até releitura válida', () async {
+    socket.offline = true;
+    await expectLater(store().insert(scan), throwsA(anything));
+    await Hive.close();
+    socket
+      ..id = 'nova'
+      ..offline = false;
+    for (final identity in [(2, 'local'), (1, 'outro')]) {
+      scope = (server: identity.$2, user: identity.$1, company: 1, session: 'nova', generation: 2);
+      await store().recover();
+    }
+    expect(socket.events, hasLength(2));
+    scope = (server: 'local', user: 1, company: 1, session: 'nova', generation: 3);
+    socket.invalid = true;
+    await store().recover();
+    expect(reviewed, isEmpty);
+    socket.invalid = false;
+    reviewFailed = true;
+    await store().recover();
+    expect(Hive.box<String>('pending_se_scans').length, 1);
+    reviewFailed = false;
+    await store().recover();
+    expect(socket.events.skip(2), everyElement('nova separacao.item.bipar.resolver'));
+    expect(socket.commands.last, socket.commands.first);
+    expect(reviewed, ['00012', '00012']);
+    expect(Hive.box<String>('pending_se_scans').isEmpty, isTrue);
+  });
+}

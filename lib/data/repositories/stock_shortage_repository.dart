@@ -102,6 +102,47 @@ class StockShortageRepository implements IStockShortageRepository {
   }
 
   @override
+  Future<Result<bool>> resolve(StockShortageCommand command, {bool Function()? allowed}) async {
+    try {
+      if (!const {'separacao.falta.registro', 'separacao.falta.correcao'}.contains(command.event)) {
+        throw const StockShortageFailure('Operação de falta desconhecida.');
+      }
+      final data = _single(
+        await SocketRequestHelper.mutation<Map<String, dynamic>>(
+          baseEvent: '${command.event}.resolver',
+          beforeEmit: () {
+            if (allowed?.call() == false) throw const StockShortageFailure('Sessão alterada. Reabra a falta.');
+          },
+          singleElementList: true,
+          entityJson: command.payload,
+          fromJson: (row) => row,
+          socket: socket,
+        ),
+      );
+      final applied = data['Aplicada'];
+      final uuid = data['Operacao'];
+      if (data.length != 5 ||
+          applied is! bool ||
+          uuid is! String ||
+          uuid.toLowerCase() != command.payload['Operacao'].toString().toLowerCase() ||
+          data['CodEmpresa'] is! int ||
+          data['CodSepararEstoque'] is! int ||
+          data['Item'] is! String) {
+        throw const StockShortageFailure('Resposta da verificação de falta inválida.');
+      }
+      _match(data, command.payload, ['CodEmpresa', 'CodSepararEstoque', 'Item']);
+      return Success(applied);
+    } catch (error, stack) {
+      return Failure(
+        StockShortageFailure(
+          'Não foi possível verificar a falta. Confira a conexão e consulte novamente.',
+          cause: (error: error, stack: stack),
+        ),
+      );
+    }
+  }
+
+  @override
   Future<Result<Map<String, dynamic>>> execute(StockShortageCommand command) async {
     var emitting = false;
     try {

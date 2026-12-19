@@ -41,6 +41,35 @@ Map<String, dynamic> contextRow() => {
 };
 
 void main() {
+  for (final action in ['registro', 'correcao']) {
+    test('resolve $action pelo comando original sem executar a falta', () async {
+      final keys = {
+        'CodEmpresa': 1,
+        'CodSepararEstoque': 20,
+        'Item': '00001',
+        'Operacao': '10000000-0000-4000-8000-000000000001',
+      };
+      final command = StockShortageCommand('separacao.falta.$action', {
+        ...keys,
+        'SessionId': 'original',
+        'Total': '1.0000',
+      });
+      final socket = ShortageSocket({});
+      final repo = StockShortageRepository(socket: socket);
+      for (final applied in [true, false, 'S']) {
+        socket.response = {
+          'Mutation': [
+            {...keys, 'Aplicada': applied},
+          ],
+        };
+        final decision = await repo.resolve(command);
+        expect(decision.getOrNull(), applied is bool ? applied : null);
+        expect(socket.event, 'socket-id separacao.falta.$action.resolver');
+        expect(socket.sent!['Mutation'], [command.payload]);
+        expect(socket.sent!['Session'], socket.id);
+      }
+    });
+  }
   test('distingue bloqueio antes do envio de resposta inválida após emissão', () async {
     final socket = ShortageSocket({});
     final repo = StockShortageRepository(socket: socket);

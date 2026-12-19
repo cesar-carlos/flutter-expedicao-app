@@ -221,8 +221,10 @@ testa indisponibilidade, mas não comprova recuperação de uma gravação incer
 1. Enviar registro ou correção e interromper a resposta.
 2. Aguardar o fim da espera: deve surgir erro/pendência, sem loading infinito.
 3. Reiniciar o app sem limpar seus dados; reconectar ao mesmo servidor/usuário.
-4. Abrir a linha e usar **Verificar / reenviar operação**.
-5. Conferir saldos, ocorrência e logs do pedido.
+4. Abrir a linha e usar **Verificar operação**.
+5. Conferir saldos, ocorrência e logs do pedido. Apenas o canal terminado
+   em `.resolver` deve receber a foto original após a queda. Testar também
+   a decisão negativa, que exige recarregar o contexto antes de novo registro.
 
 Esperado: pendência durável, mesmo UUID, conteúdo e SessionId originais, sem
 reenvio automático ou duplicação. Enquanto inconclusiva, bloqueia coleta da

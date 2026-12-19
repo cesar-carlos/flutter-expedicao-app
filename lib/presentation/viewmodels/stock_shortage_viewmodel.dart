@@ -169,13 +169,13 @@ class StockShortageViewModel extends ChangeNotifier {
                   session: session() ?? '',
                   selection: selection,
                 ));
-      final result = await useCase(identity.scope, line, command);
+      final result = await useCase(identity.scope, line, command, resolveOnly: pending != null);
       if (_disposed) return;
       final stored = await useCase.store.read(identity.scope, line);
       if (_disposed) return;
       _restorePending(stored, identity, line);
       result.fold((_) => saved = true, (failure) => error = AppFailure.forUser(failure));
-      if (pending != null) error = 'Resultado não confirmado. ${error ?? ''} Reenvie a mesma operação para verificar.';
+      if (pending != null) error = 'Resultado não confirmado. ${error ?? ''} Verifique a operação anterior.';
       if (!saved && pending == null) context = null;
     } catch (failure) {
       error = AppFailure.forUser(failure);

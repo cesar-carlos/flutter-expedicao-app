@@ -8,6 +8,7 @@ typedef EditPermission = bool Function() Function(int company, int document);
 typedef ActiveDocuments = Iterable<SeparateConsultationModel> Function();
 
 class ActiveSeparations {
+  Future<void> Function(int, int)? checkScans;
   RecoveryGuard? recovery;
   void enableRecovery(
     Future<RecoveryBlocks> Function(int, int) read,
@@ -89,6 +90,7 @@ class ActiveSeparations {
           'separacao.carrinho.salvar',
           'separacao.carrinho.cancelar',
           'separacao.item.insert',
+          'separacao.item.bipar',
           'separacao.item.delete',
           'separacao.falta.registro',
           'separacao.falta.correcao',
@@ -124,6 +126,13 @@ class ActiveSeparations {
     if (key == null) return true;
     final allowed = beginEdit(key.$1, key.$2);
     if (!allowed()) return false;
+    if (event != 'separacao.item.bipar' &&
+        (event.startsWith('separacao.carrinho.') ||
+            event.startsWith('separacao.item.') ||
+            event.startsWith('separacao.falta.') ||
+            event == 'separacao.finalizar')) {
+      await checkScans?.call(key.$1, key.$2);
+    }
     await recovery?.verify(key, event, row);
     if (!allowed()) return false;
     return lock == null || await lock!.refresh(key.$1, key.$2, beforeWrite: true);

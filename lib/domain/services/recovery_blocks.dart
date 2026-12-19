@@ -103,7 +103,7 @@ class RecoveryGuard {
     }
     if (state.carts.isEmpty) return;
     var cart = row['CodCarrinho'];
-    if (scan) {
+    if (scan && event != 'separacao.item.bipar') {
       final route = row['CodCarrinhoPercurso'];
       final item = row['ItemCarrinhoPercurso'];
       if (route is! int || route <= 0 || item is! String || !RegExp(r'^\d{5}$').hasMatch(item) || item == '00000') {

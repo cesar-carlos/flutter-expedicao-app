@@ -2,6 +2,7 @@ import 'package:data7_expedicao/domain/services/active_separations.dart';
 import 'package:data7_expedicao/data/repositories/start_separation_repository.dart';
 import 'package:data7_expedicao/domain/services/cart_edit_guard.dart';
 import 'package:data7_expedicao/data/datasources/pending_cart_store.dart';
+import 'package:data7_expedicao/data/datasources/pending_scans.dart';
 import 'package:data7_expedicao/data/services/document_finalization_events.dart';
 import 'package:data7_expedicao/data/repositories/separation_finalization_repository.dart';
 import 'package:data7_expedicao/domain/repositories/i_separation_finalization_repository.dart';
@@ -123,7 +124,7 @@ void registerSeparationModule(GetIt locator) {
   locator.registerLazySingleton<BasicRepository<SeparateItemModel>>(() => SeparateItemRepositoryImpl());
 
   locator.registerLazySingleton<BasicRepository<SeparationItemModel>>(
-    () => SeparationItemRepositoryImpl(generation: () => locator<DocumentFinalizationEvents>().generation),
+    () => SeparationItemRepositoryImpl(scans: locator<PendingScans>()),
   );
 
   locator.registerLazySingleton<BasicConsultationRepository<SeparateItemConsultationModel>>(

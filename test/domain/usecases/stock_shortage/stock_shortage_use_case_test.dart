@@ -29,6 +29,14 @@ class MemoryPendingStore implements IStockShortagePendingStore {
 
 class FakeShortageRepository implements IStockShortageRepository {
   final calls = <StockShortageCommand>[];
+  final resolved = <StockShortageCommand>[];
+  bool applied = true;
+  @override
+  Future<Result<bool>> resolve(StockShortageCommand command, {bool Function()? allowed}) async {
+    resolved.add(command);
+    return result.isError() ? Failure(result.exceptionOrNull()!) : Success(applied);
+  }
+
   Result<Map<String, dynamic>> result = Success(<String, dynamic>{});
   StockShortageContext? contextValue;
   Result<StockShortageContext>? registrationContextResult;
@@ -147,7 +155,7 @@ void main() {
     test('should reject invalid total $total', () => expect(() => prepare(total: total), throwsA(isA<AppFailure>())));
   }
   test('should require a meaningful reason', () => expect(() => prepare(reason: ' '), throwsA(isA<AppFailure>())));
-  test('should retain original command when response is uncertain and replay it', () async {
+  test('resolve o UUID de falta sem repetir o lançamento', () async {
     repo.result = Failure(const StockShortageFailure('Timeout', code: 'UNCONFIRMED'));
     final command = prepare();
     await useCase('server|1', shortageContext().line, command);
@@ -155,8 +163,21 @@ void main() {
     expect(pending, same(command));
     repo.result = Success(<String, dynamic>{});
     await useCase('server|1', shortageContext().line, pending!);
-    expect(repo.calls.last.payload, repo.calls.first.payload);
+    expect(repo.calls, hasLength(1));
+    expect(repo.resolved.single, same(command));
     expect(await store.read('server|1', shortageContext().line), isNull);
+  });
+  test('selo negativo encerra pendência e confirmação antiga não cria lançamento', () async {
+    final line = shortageContext().line;
+    final command = prepare();
+    await store.write('server|1', line, command);
+    repo.applied = false;
+    for (var i = 0; i < 2; i++) {
+      expect((await useCase('server|1', line, command, resolveOnly: true)).isError(), isTrue);
+    }
+    expect(repo.calls, isEmpty);
+    expect(repo.resolved, hasLength(1));
+    expect(await store.read('server|1', line), isNull);
   });
   test('should not emit when persistence fails', () async {
     store.failWrite = true;
