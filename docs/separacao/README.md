@@ -7,6 +7,7 @@ para entender a atribuição do documento e a inclusão de carrinhos.
 | --- | --- |
 | Abrir o carrinho e conferir permissões | [Acesso, setor e autoria](cart-validation-service.md) |
 | Identificar o próximo produto | [Filtros e ordenação](product-ordering-logic.md) |
+| Escolher a ação ou investigar uma pendência bloqueada | [Matriz de bipagem e F9](bipagem-f9.md) |
 | Ler códigos e acompanhar o saldo | [Fluxo de picking](picking-implementation-analysis.md) |
 | Concluir o setor ou salvar o carrinho | [Confirmação de salvamento](auto-save-implementation.md) |
 | Investigar aviso de mudança de situação ou perda de conexão ao salvar | [Falha ao salvar](auto-save-implementation.md#falha-ao-salvar) |

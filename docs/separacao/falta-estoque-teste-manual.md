@@ -1,5 +1,6 @@
 # Falta de estoque — roteiro de teste manual
 
+Use a [matriz de decisões e testes de regressão](bipagem-f9.md) para escolher o cenário.
 Os cenários abaixo descrevem resultados esperados.
 A única [validação registrada neste roteiro](#validação-executada--reabertura-da-observação-2026-12-07)
 foi a reabertura da observação no emulador. A integração está em
@@ -280,6 +281,13 @@ item da leitura ou da marca.
 | Reiniciar entre a gravação do aviso de recuperação e a baixa da pendência | O aviso do mesmo UUID só fica disponível após concluir a revisão. Confirmar em **Entendi** e verificar que não reaparece. |
 | Receber inclusão e total da mesma bipagem remota e interromper a recarga | A tela agrupa os avisos. Se a segunda leitura falhar, reconectar na mesma identidade e conferir o saldo sem reenviar a bipagem. |
 | Simular uma pendência SP com soma de verificação divergente | A revisão permanece bloqueada. Preservar os dados para análise, sem enviar o comando alterado. |
+
+### Troca definitiva de setor e encaminhamento
+
+1. Em ambiente de teste, interromper a resposta de um registro F9. Preservar o UUID.
+2. Reabrir com o mesmo login e usuário do processo em outro setor. Verificar que a pendência original permanece e que o novo setor não envia a tentativa anterior.
+3. Simular a indisponibilidade definitiva do setor original e seguir o [procedimento de suporte](bipagem-f9.md#pendência-sem-recuperação-automática). Conferir se as evidências permitem distinguir uma decisão ausente de uma releitura incompleta, sem apagar dados.
+4. Em cenário separado com o setor original autorizado, validar a retomada, a cobertura e a ciência do aviso. Conferir que houve no máximo um lançamento.
 
 ## 8. Foco, teclado e scanner
 

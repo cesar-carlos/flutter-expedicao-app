@@ -641,12 +641,14 @@ recusa explícita INVALID_PAYLOAD na emissão encerra a tentativa inválida.
 
 ### Recuperação de SP e F9
 
+Consulte a [matriz de decisões e testes](separacao/bipagem-f9.md) e o [procedimento para pendências bloqueadas](separacao/bipagem-f9.md#pendência-sem-recuperação-automática).
+
 | Situação | Como prosseguir |
 | --- | --- |
 | Envio sem decisão confirmada | Usar o canal original com sufixo `.resolver`, a mesma operação e os dados originais. Renovar `Session` e `ResponseIn` no envelope. Preservar o `SessionId` enviado no F9. |
 | `Aplicada=true` | Conferir o estado atual. Outra estação pode ter removido a leitura ou corrigido a falta depois da gravação. |
 | `Aplicada=false` | O servidor impede a execução tardia desse UUID. Reler os saldos antes de aceitar uma nova decisão do operador. |
-| Decisão persistida e releitura incompleta | Manter a pendência e repetir apenas as consultas. Para o F9, conferir também a [cobertura das marcas QE](#gravação-sem-resposta). |
+| Decisão persistida e releitura incompleta | Manter a pendência e repetir apenas as consultas. Conferir a cobertura das marcas QE tanto para SP quanto para [F9](#gravação-sem-resposta). |
 | Aviso de recuperação pendente | Conferir a separação e o item. Reconhecer o resultado em **Entendi**. |
 
 **Integridade da bipagem.** Uma foto inválida permanece bloqueada em `pending_se_scans` para revisão.
@@ -862,7 +864,7 @@ O UUID de `Operacao` identifica a gravação mesmo após reconexão.
   A recuperação automática mostra **F9 aplicado** ou **F9 não aplicado**
   com a separação e o item. O resultado identifica a tentativa original.
   O saldo atual pode refletir uma alteração posterior.
-- O coletor também remove a pendência por recusa com código `50090`,
+- O coletor remove a pendência se o envio inicial do F9 receber recusa com código `50090`,
   `50092` ou `NOT_FOUND`. Após recusa, use **Recarregar contexto**.
   O código `50091` pode indicar conflito de UUID. Preservar o comando
   e verificar pelo resolvedor. Se o conflito persistir, revisar a operação.
