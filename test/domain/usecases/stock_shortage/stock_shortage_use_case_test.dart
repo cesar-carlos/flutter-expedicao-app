@@ -1,3 +1,5 @@
+import 'dart:async';
+import 'package:data7_expedicao/domain/services/recovery_inbox.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:data7_expedicao/core/results/index.dart';
 import 'package:data7_expedicao/domain/models/stock_shortage.dart';
@@ -5,6 +7,23 @@ import 'package:data7_expedicao/domain/models/stock_shortage_quantity.dart';
 import 'package:data7_expedicao/domain/repositories/i_stock_shortage_repository.dart';
 import 'package:data7_expedicao/domain/services/i_stock_shortage_pending_store.dart';
 import 'package:data7_expedicao/domain/usecases/stock_shortage/stock_shortage_use_case.dart';
+
+class MemoryInbox implements IRecoveryInbox {
+  final _events = StreamController<RecoveryNotice>();
+  RecoveryNotice? _next;
+  @override
+  Stream<RecoveryNotice> get results => _events.stream;
+  @override
+  Future<void> save(String scope, int login, StockShortageLine line, String uuid, RecoveryOutcome outcome) async {
+    _next = RecoveryNotice(uuid, line, outcome, () => true, () async {});
+  }
+
+  @override
+  Future<void> restore(String scope, int company, int login, bool Function() current) async {
+    if (_next != null && current()) _events.add(_next!);
+    _next = null;
+  }
+}
 
 class MemoryPendingStore implements IStockShortagePendingStore {
   final values = <String, StockShortageCommand>{};
@@ -95,13 +114,16 @@ StockShortageContext shortageContext({bool correction = false, String? shortage,
     );
 
 void main() {
+  late MemoryInbox inbox;
   late MemoryPendingStore store;
   late FakeShortageRepository repo;
   late StockShortageUseCase useCase;
   setUp(() {
+    inbox = MemoryInbox();
     store = MemoryPendingStore();
     repo = FakeShortageRepository();
     useCase = StockShortageUseCase(
+      inbox: inbox,
       review: (_, _, _) async {},
       repository: repo,
       store: store,
@@ -127,7 +149,9 @@ void main() {
       await store.write('scope', line, original);
       var current = true;
       final refreshed = <(int, int, bool)>[];
-      final subscription = useCase.results.listen((r) => refreshed.add((r.line.company, r.line.separation, r.applied)));
+      final subscription = inbox.results.listen(
+        (r) => refreshed.add((r.line.company, r.line.separation, r.outcome == RecoveryOutcome.shortageApplied)),
+      );
       addTearDown(subscription.cancel);
       Future<void> recover({int login = 11, int sector = 0, int user = 1}) =>
           useCase.recover(scope: 'scope', company: 1, login: login, user: user, sector: sector, current: () => current);
@@ -153,6 +177,7 @@ void main() {
   }
   test('pendência de carrinho impede registro e correção sem criar pendência de falta', () async {
     final blocked = StockShortageUseCase(
+      inbox: inbox,
       review: (_, _, _) async {},
       repository: repo,
       store: store,
@@ -208,6 +233,7 @@ void main() {
       var current = true;
       var reviews = 0;
       StockShortageUseCase start() => StockShortageUseCase(
+        inbox: inbox,
         repository: repo,
         store: store,
         newOperation: () => throw StateError('novo UUID'),
@@ -226,8 +252,8 @@ void main() {
       expect((await first('scope', line, original, resolveOnly: true)).isError(), isTrue);
       expect(await store.hasPending('scope', 1, 20), isTrue);
       final restarted = start();
-      final notices = <ShortageRecovery>[];
-      final subscription = restarted.results.listen(notices.add);
+      final notices = <RecoveryNotice>[];
+      final subscription = inbox.results.listen(notices.add);
       addTearDown(subscription.cancel);
       Future<void> recover() =>
           restarted.recover(scope: 'scope', company: 1, login: 11, user: 1, sector: 0, current: () => current);
@@ -238,13 +264,30 @@ void main() {
       current = true;
       await recover();
       await Future<void>.delayed(Duration.zero);
-      expect(notices.single.applied, applied);
+      expect(notices.single.outcome == RecoveryOutcome.shortageApplied, applied);
       expect(await store.hasPending('scope', 1, 20), isFalse);
       expect(repo.calls, [original]);
       expect(repo.resolved, [original, original, original]);
     });
   }
 
+  for (final correction in [false, true]) {
+    test('50091 preserva comando e resolve sem repetir F9, correção=$correction', () async {
+      final command = prepare(correction: correction);
+      final line = shortageContext().line;
+      repo.result = Failure(const StockShortageFailure('Conflito', code: '50091'));
+      await useCase('scope', line, command);
+      expect(await store.read('scope', line), same(command));
+      await useCase('scope', line, command, resolveOnly: true);
+      expect(await store.read('scope', line), same(command));
+      repo.result = Success(<String, dynamic>{});
+      repo.applied = false;
+      await useCase('scope', line, command, resolveOnly: true);
+      expect(await store.read('scope', line), isNull);
+      expect(repo.calls, [command]);
+      expect(repo.resolved, [command, command]);
+    });
+  }
   test('resolve o UUID de falta sem repetir o lançamento', () async {
     repo.result = Failure(const StockShortageFailure('Timeout', code: 'UNCONFIRMED'));
     final command = prepare();

@@ -1,4 +1,5 @@
 import 'dart:io';
+import 'package:data7_expedicao/data/datasources/recovery_inbox.dart';
 
 import 'package:data7_expedicao/core/network/socket_config.dart';
 import 'package:data7_expedicao/data/datasources/pending_scans.dart';
@@ -26,10 +27,19 @@ SeparationItemRepositoryImpl scanFixture() {
   );
   return SeparationItemRepositoryImpl(
     scans: PendingScans(
-      () async =>
-          (server: SocketConfig.socketUrl, company: 1, user: 1, session: SocketConfig.sessionId!, generation: 1),
+      () async => (
+        server: SocketConfig.socketUrl,
+        company: 1,
+        user: 1,
+        login: 1,
+        session: SocketConfig.sessionId!,
+        generation: 1,
+      ),
       (row) => review.stage(row),
       review.review,
+      inbox: RecoveryInbox(),
+      isCurrent: (scope) =>
+          SocketConfig.isConnected && SocketConfig.sessionId == scope.session && SocketConfig.socketUrl == scope.server,
     ),
   );
 }

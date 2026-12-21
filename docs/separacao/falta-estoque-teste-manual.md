@@ -231,6 +231,16 @@ testa indisponibilidade, mas não comprova recuperação de uma gravação incer
    Restabelecer a conexão e conferir o aviso **F9 aplicado** ou **F9 não
    aplicado** com o item correto. Trocar de operador durante a releitura e
    confirmar que o aviso da sessão antiga não é exibido na nova.
+7. Antes de tocar em **Entendi**, reiniciar o coletor. Entrar com outro
+   login vinculado ao mesmo usuário e conferir que não aparece o aviso.
+   Voltar ao login original e conferir o resultado. Tocar em **Entendi**,
+   reconectar e confirmar que o aviso não reaparece.
+8. Simular conflito `50091` no F9 e no resolvedor. Conferir que o comando
+   original continua bloqueando a linha sem gerar outra gravação.
+9. Na bipagem, interromper a releitura depois de persistir o recibo SP.
+   Reconectar e conferir que apenas consultas são necessárias. Repetir
+   com exclusão pelo F8 em outra estação antes de reconectar. Conferir
+   o aviso de remoção e a ausência de nova leitura física.
 
 Esperado: pendência durável, mesmo UUID, conteúdo e SessionId originais, sem
 reenvio automático ou duplicação. Enquanto inconclusiva, bloqueia coleta da

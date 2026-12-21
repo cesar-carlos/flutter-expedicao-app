@@ -1,3 +1,5 @@
+import 'package:data7_expedicao/data/datasources/recovery_inbox.dart';
+import 'package:data7_expedicao/domain/services/recovery_inbox.dart';
 import 'package:data7_expedicao/data/repositories/separation_cancellation_query.dart';
 import 'package:data7_expedicao/data/repositories/recovery_blocks_query.dart';
 import 'package:data7_expedicao/domain/models/pagination/query_builder.dart';
@@ -46,6 +48,7 @@ import 'package:data7_expedicao/presentation/viewmodels/servidor_emergencia_view
 import 'package:data7_expedicao/presentation/viewmodels/socket_viewmodel.dart';
 
 void registerSocketModule(GetIt locator) {
+  locator.registerLazySingleton<IRecoveryInbox>(RecoveryInbox.new);
   locator.registerLazySingleton(() => SocketService());
   locator.registerLazySingleton<ISocketConnectionPort>(() => locator<SocketService>());
 
@@ -118,12 +121,24 @@ void registerSocketModule(GetIt locator) {
           server: SocketConfig.socketUrl,
           company: company,
           user: user.codUsuario,
+          login: login.codLoginApp,
           session: session,
           generation: generation,
         );
       },
       (row) => locator<ScanReview>().stage(row),
       (row, item) => locator<ScanReview>().review(row, item),
+      inbox: locator<IRecoveryInbox>(),
+      isCurrent: (s) {
+        final monitor = locator<DocumentFinalizationEvents>();
+        return monitor.acceptsEvents &&
+            monitor.generation == s.generation &&
+            monitor.acceptsCompany(s.company) &&
+            !SessionGeneration.changingServer &&
+            SocketConfig.isConnected &&
+            SocketConfig.socketUrl == s.server &&
+            SocketConfig.sessionId == s.session;
+      },
       beginEdit: active.beginEdit,
     ),
   );

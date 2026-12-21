@@ -1,5 +1,5 @@
 import 'dart:async';
-import 'package:data7_expedicao/domain/usecases/stock_shortage/stock_shortage_use_case.dart';
+import 'package:data7_expedicao/domain/services/recovery_inbox.dart';
 import 'package:data7_expedicao/ui/screens/stock_shortage_screen.dart';
 
 import 'package:flutter/foundation.dart';
@@ -193,7 +193,7 @@ class _MyAppState extends State<MyApp> with WidgetsBindingObserver {
                           right: 8,
                           bottom: 8,
                           child: ShortageRecoveryNotices(
-                            results: locator<StockShortageUseCase>().results,
+                            results: locator<IRecoveryInbox>().results,
                             auth: context.read<AuthViewModel>(),
                             socket: widget.socketViewModel,
                           ),

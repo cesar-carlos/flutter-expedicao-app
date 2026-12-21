@@ -1,4 +1,6 @@
 import 'dart:convert';
+import 'package:data7_expedicao/data/datasources/recovery_inbox.dart';
+import 'package:data7_expedicao/domain/services/recovery_inbox.dart';
 import 'dart:io';
 import '../../support/in_memory_separation_item_repositories.dart';
 import '../../mocks/separate_item_model_mock.dart';
@@ -48,7 +50,7 @@ class _Socket {
     final row = request['Mutation'].single as Map;
     expect(request['Session'], id);
     expect(row.length, 10);
-    expect(jsonDecode(Hive.box<String>('pending_se_scans').values.single), row);
+    expect(jsonDecode(Hive.box<String>('pending_se_scans').values.single)['command'], row);
     events.add(event);
     commands.add(row);
     final resolve = event.endsWith('.resolver');
@@ -76,6 +78,7 @@ void main() {
   late Directory directory;
   late _Socket socket;
   late ScanScope scope;
+  late RecoveryInbox inbox;
   late bool reviewFailed;
   late List<String?> reviewed;
   final scan = createTestSeparationItem().copyWith(
@@ -83,16 +86,24 @@ void main() {
     situacao: ExpeditionItemSituation.separado,
     quantidade: 0.375,
   );
-  PendingScans store() => PendingScans(() async => scope, (_) async => 61, (row, item) async {
-    reviewed.add(item);
-    if (reviewFailed) throw StateError('Saldo indisponível');
-    return item != null;
-  }, command: ScanCommand(socket: socket));
+  PendingScans store({bool active = true, bool present = true}) => PendingScans(
+    () async => scope,
+    (_) async => 61,
+    (row, item) async {
+      reviewed.add(item);
+      if (reviewFailed) throw StateError('Saldo indisponível');
+      return (active: active && item != null, present: present && item != null, line: createTestItem());
+    },
+    inbox: inbox,
+    isCurrent: (s) => s == scope,
+    command: ScanCommand(socket: socket),
+  );
   setUp(() async {
     directory = await Directory.systemTemp.createTemp('scan-');
     Hive.init(directory.path);
+    inbox = RecoveryInbox();
     socket = _Socket();
-    scope = (server: 'local', user: 1, company: 1, session: 'original', generation: 1);
+    scope = (server: 'local', user: 1, company: 1, login: 11, session: 'original', generation: 1);
     reviewed = [];
     reviewFailed = false;
   });
@@ -141,11 +152,11 @@ void main() {
     expect(await review.stage(row), 61);
     await expectLater(review.review(row, scan.item), throwsA(anything));
     await lines.update(createTestItem().copyWith(quantidadeSeparacao: 0.375));
-    expect(await review.review(row, scan.item), isTrue);
+    expect((await review.review(row, scan.item)).active, isTrue);
     await expectLater(review.review({...row, 'Quantidade': '0.3751'}, scan.item), throwsA(anything));
     await scans.delete(scan);
     await lines.update(createTestItem());
-    expect(await review.review(row, scan.item), isFalse);
+    expect((await review.review(row, scan.item)).active, isFalse);
     expect(scans.rows, isEmpty);
     stages.company = 2;
     await expectLater(review.review(row, scan.item), throwsA(anything));
@@ -185,7 +196,8 @@ void main() {
     socket.offline = true;
     await expectLater(store().insert(scan), throwsA(anything));
     final box = Hive.box<String>('pending_se_scans');
-    final old = jsonDecode(box.values.single)..['CodUnidadeMedida'] = '1234567';
+    final old = jsonDecode(box.values.single);
+    old['command']['CodUnidadeMedida'] = '1234567';
     await box.put(box.keys.single, jsonEncode(old));
     socket.events.clear();
     await store().recover();
@@ -238,11 +250,11 @@ void main() {
       ..id = 'nova'
       ..offline = false;
     for (final identity in [(2, 'local'), (1, 'outro')]) {
-      scope = (server: identity.$2, user: identity.$1, company: 1, session: 'nova', generation: 2);
+      scope = (server: identity.$2, user: identity.$1, company: 1, login: 11, session: 'nova', generation: 2);
       await store().recover();
     }
     expect(socket.events, hasLength(2));
-    scope = (server: 'local', user: 1, company: 1, session: 'nova', generation: 3);
+    scope = (server: 'local', user: 1, company: 1, login: 11, session: 'nova', generation: 3);
     socket.invalid = true;
     await store().recover();
     expect(reviewed, isEmpty);
@@ -257,4 +269,81 @@ void main() {
     expect(reviewed, ['00012', '00012']);
     expect(Hive.box<String>('pending_se_scans').isEmpty, isTrue);
   });
+  for (final present in [true, false]) {
+    test('aplicada com leitura encerrada ou removida, presente=$present', () async {
+      socket.offline = true;
+      await expectLater(store().insert(scan), throwsA(anything));
+      socket.offline = false;
+      final notices = <RecoveryNotice>[];
+      final sub = inbox.results.listen(notices.add);
+      addTearDown(sub.cancel);
+      await store(active: false, present: present).recover();
+      await Future<void>.delayed(Duration.zero);
+      expect(notices.single.outcome, present ? RecoveryOutcome.scanClosed : RecoveryOutcome.scanRemoved);
+      expect(socket.events.where((e) => e.endsWith('bipar')), hasLength(1));
+    });
+  }
+  test('pendência antiga sem login não é atribuída ao usuário atual', () async {
+    socket.offline = true;
+    await expectLater(store().insert(scan), throwsA(anything));
+    final box = Hive.box<String>('pending_se_scans');
+    final old = jsonEncode(socket.commands.first);
+    await box.put(box.keys.single, old);
+    socket.events.clear();
+    socket.offline = false;
+    await store().recover();
+    await expectLater(store().insert(scan), throwsA(anything));
+    expect(socket.events, isEmpty);
+    expect(box.values.single, old);
+  });
+  test('bloqueia saldo de outra linha sem perder o recibo', () async {
+    final repo = SeparationItemRepositoryImpl(scans: store());
+    await expectLater(repo.insertReviewed(scan, '99998'), throwsA(anything));
+    await store().recover();
+    expect(socket.events, hasLength(1));
+    expect(Hive.box<String>('pending_se_scans').length, 1);
+  });
+  test('recibo SP persiste até conferir saldo e não resolve em outro login', () async {
+    reviewFailed = true;
+    await expectLater(store().insert(scan), throwsA(anything));
+    final box = Hive.box<String>('pending_se_scans');
+    final saved = jsonDecode(box.values.single);
+    expect(saved['item'], '00012');
+    expect(saved['login'], 11);
+    await Hive.close();
+    reviewFailed = false;
+    final original = scope;
+    scope = (server: 'local', company: 1, user: 1, login: 12, session: 'original', generation: 2);
+    await store().recover();
+    await expectLater(store().insert(scan), throwsA(anything));
+    expect(reviewed, ['00012']);
+    scope = original;
+    final notices = <RecoveryNotice>[];
+    final sub = inbox.results.listen(notices.add);
+    addTearDown(sub.cancel);
+    await store().recover();
+    await Future<void>.delayed(Duration.zero);
+    expect(reviewed, ['00012', '00012']);
+    expect(socket.events, ['original separacao.item.bipar']);
+    expect(notices.single.outcome, RecoveryOutcome.scanApplied);
+    expect(Hive.box<String>('pending_se_scans').isEmpty, isTrue);
+  });
+
+  for (final applied in [true, false]) {
+    test('retoma decisão SP sem repetir resolver após falha de saldo, aplicada=$applied', () async {
+      socket
+        ..lose = true
+        ..applied = applied;
+      reviewFailed = true;
+      await expectLater(store().insert(scan), throwsA(anything));
+      final notices = <RecoveryNotice>[];
+      final sub = inbox.results.listen(notices.add);
+      addTearDown(sub.cancel);
+      reviewFailed = false;
+      await store().recover();
+      await Future<void>.delayed(Duration.zero);
+      expect(notices.single.outcome, applied ? RecoveryOutcome.scanApplied : RecoveryOutcome.scanSealed);
+      expect(socket.events, hasLength(2));
+    });
+  }
 }

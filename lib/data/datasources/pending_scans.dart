@@ -1,4 +1,8 @@
 import 'dart:async';
+import 'package:data7_expedicao/domain/models/stock_shortage.dart';
+import 'package:data7_expedicao/domain/repositories/i_reviewed_scan_repository.dart';
+import 'package:data7_expedicao/domain/services/recovery_inbox.dart';
+import 'package:data7_expedicao/data/repositories/scan_review.dart';
 import 'package:data7_expedicao/core/errors/app_error.dart';
 import 'dart:convert';
 
@@ -10,13 +14,23 @@ import 'package:data7_expedicao/data/repositories/scan_command.dart';
 import 'package:data7_expedicao/domain/models/separation_item_model.dart';
 import 'package:data7_expedicao/domain/services/active_separations.dart';
 
-typedef ScanScope = ({String server, int company, int user, String session, int generation});
+typedef ScanScope = ({String server, int company, int user, int login, String session, int generation});
 
 class PendingScans {
-  PendingScans(this.scope, this.stage, this.review, {this.beginEdit, this.command = const ScanCommand()});
+  PendingScans(
+    this.scope,
+    this.stage,
+    this.review, {
+    required this.inbox,
+    required this.isCurrent,
+    this.beginEdit,
+    this.command = const ScanCommand(),
+  });
   final Future<ScanScope> Function() scope;
   final Future<int> Function(ScanPayload row) stage;
-  final Future<bool> Function(ScanPayload row, String? item) review;
+  final Future<ScanBalance> Function(ScanPayload row, String? item) review;
+  final IRecoveryInbox inbox;
+  final bool Function(ScanScope) isCurrent;
   final EditPermission? beginEdit;
   final ScanCommand command;
   final _queues = <String, Future<void>>{};
@@ -30,7 +44,7 @@ class PendingScans {
   );
 
   Future<void> _check(ScanScope s) async {
-    if (await scope() != s) throw _blocked();
+    if (s.login <= 0 || await scope() != s || !isCurrent(s)) throw _blocked();
   }
 
   Future<void> recover() async {
@@ -83,9 +97,16 @@ class PendingScans {
     }
   }
 
-  Future<String?> _resolve(Box<String> box, String key, ScanScope s) async {
+  Future<void> _resolve(Box<String> box, String key, ScanScope s) async {
     await _check(s);
-    final row = jsonDecode(box.get(key)!) as ScanPayload;
+    final saved = jsonDecode(box.get(key)!) as ScanPayload;
+    if (saved['login'] != s.login || saved['command'] is! ScanPayload) {
+      throw DataFailure(
+        code: 'SCAN_UNCONFIRMED',
+        message: 'Login original da bipagem ausente ou divergente. Confira a pendência antes de continuar.',
+      );
+    }
+    final row = saved['command'] as ScanPayload;
     if (row['CodEmpresa'] != s.company ||
         row['CodUsuario'] != s.user ||
         key != '${_prefix(s)}${row['CodSepararEstoque']}') {
@@ -97,22 +118,65 @@ class PendingScans {
       // A V51 recusa esses campos antes de registrar o UUID, inclusive no resolver.
       if (error.code != 'SCAN_OUT_OF_RANGE') rethrow;
       final archive = await Hive.openBox<String>('invalid_se_scans');
-      await archive.put('$key/${row['Operacao']}', jsonEncode(row));
+      await archive.put('$key/${row['Operacao']}', jsonEncode(saved));
       await archive.flush();
       await _check(s);
       await box.delete(key);
       AppLogger.warning('Bipagem antiga fora do contrato arquivada', tag: 'PendingScans');
-      return null;
+      return;
     }
-    final item = await command.resolve(row, s.session, validate: () async => await scope() == s);
-    await _check(s);
-    final current = await review(row, item);
-    await _check(s);
-    await box.delete(key);
-    return current ? item : null;
+    final item = saved.containsKey('item')
+        ? saved['item'] as String?
+        : await command.resolve(row, s.session, validate: () async => await scope() == s && isCurrent(s));
+    if (item != null && !validScanItem(item)) throw _blocked();
+    await _complete(box, key, s, saved, item, notify: true);
+    return;
   }
 
-  Future<List<SeparationItemModel>> insert(SeparationItemModel scan) async {
+  Future<ScanBalance> _complete(
+    Box<String> box,
+    String key,
+    ScanScope s,
+    ScanPayload saved,
+    String? item, {
+    required bool notify,
+  }) async {
+    await _check(s);
+    final row = saved['command'] as ScanPayload;
+    saved['item'] = item;
+    await box.put(key, jsonEncode(saved));
+    await box.flush();
+    await _check(s);
+    final balance = await review(row, item);
+    if (saved['demandItem'] != null && saved['demandItem'] != balance.line.item) throw _blocked();
+    await _check(s);
+    final owner = '${s.server}|${s.user}';
+    final inform = notify || !balance.active;
+    if (inform) {
+      final outcome = item == null
+          ? RecoveryOutcome.scanSealed
+          : balance.active
+          ? RecoveryOutcome.scanApplied
+          : balance.present
+          ? RecoveryOutcome.scanClosed
+          : RecoveryOutcome.scanRemoved;
+      await inbox.save(
+        owner,
+        s.login,
+        StockShortageLine(s.company, row['CodSepararEstoque'], balance.line.item),
+        row['Operacao'],
+        outcome,
+      );
+      await _check(s);
+    }
+    await box.delete(key);
+    if (inform) await inbox.restore(owner, s.company, s.login, () => isCurrent(s));
+    return balance;
+  }
+
+  Future<List<SeparationItemModel>> insert(SeparationItemModel scan) async => [(await insertReviewed(scan)).scan];
+
+  Future<ReviewedScan> insertReviewed(SeparationItemModel scan, {String? demandItem}) async {
     final allowed = beginEdit?.call(scan.codEmpresa, scan.codSepararEstoque);
     final s = await scope();
     if (s.company != scan.codEmpresa ||
@@ -146,10 +210,12 @@ class PendingScans {
       validateScan(row);
       await _check(s);
       if (allowed?.call() == false) throw _blocked();
-      await box.put(key, jsonEncode(row));
+      final saved = <String, dynamic>{'command': row, 'login': s.login, 'demandItem': ?demandItem};
+      await box.put(key, jsonEncode(saved));
       await box.flush();
       var emitted = false;
-      String item;
+      String? item;
+      var recovered = false;
       try {
         await _check(s);
         item = await command.send(row, s.session, () {
@@ -163,14 +229,14 @@ class PendingScans {
           await box.delete(key);
           rethrow;
         }
-        final applied = await _resolve(box, key, s);
-        if (applied == null) rethrow;
-        item = applied;
+        await _check(s);
+        recovered = true;
+        item = await command.resolve(row, s.session, validate: () async => await scope() == s && isCurrent(s));
       }
+      final balance = await _complete(box, key, s, saved, item, notify: recovered);
       await _check(s);
-      if (box.containsKey(key)) await box.delete(key);
-      if (allowed?.call() == false) throw _blocked();
-      return [scan.copyWith(item: item)];
+      if (item == null || !balance.active || allowed?.call() == false) throw _blocked();
+      return (scan: scan.copyWith(item: item), balance: balance.line);
     });
   }
 }

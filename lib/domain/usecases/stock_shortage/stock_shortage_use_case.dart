@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'package:data7_expedicao/domain/services/recovery_inbox.dart';
 import 'package:data7_expedicao/domain/services/active_separations.dart';
 import 'package:data7_expedicao/core/utils/app_logger.dart';
 import 'package:data7_expedicao/domain/services/cart_registration.dart';
@@ -7,8 +8,6 @@ import 'package:data7_expedicao/domain/models/stock_shortage.dart';
 import 'package:data7_expedicao/domain/models/stock_shortage_quantity.dart';
 import 'package:data7_expedicao/domain/repositories/i_stock_shortage_repository.dart';
 import 'package:data7_expedicao/domain/services/i_stock_shortage_pending_store.dart';
-
-typedef ShortageRecovery = ({StockShortageLine line, bool applied, bool Function() current});
 
 class StockShortageUseCase {
   final IStockShortageRepository repository;
@@ -22,9 +21,7 @@ class StockShortageUseCase {
   }
 
   final Future<void> Function(StockShortageCommand command, bool background, bool Function() current) review;
-  // Assinatura única do aplicativo. Preserva avisos recebidos antes do primeiro frame.
-  final _results = StreamController<ShortageRecovery>();
-  Stream<ShortageRecovery> get results => _results.stream;
+  final IRecoveryInbox inbox;
 
   Future<void> _finish(
     String scope,
@@ -32,6 +29,7 @@ class StockShortageUseCase {
     StockShortageCommand command,
     bool Function() current, {
     bool background = false,
+    bool? applied,
   }) async {
     if (!current()) throw const StockShortageFailure('Sessão alterada. Confira a pendência.');
     try {
@@ -52,12 +50,24 @@ class StockShortageUseCase {
         command.payload.entries.any((e) => latest.payload[e.key] != e.value)) {
       throw const StockShortageFailure('Sessão ou pendência alterada. Consulte os saldos novamente.');
     }
+    if (applied != null) {
+      await inbox.save(
+        scope,
+        command.loginId!,
+        line,
+        command.payload['Operacao'] as String,
+        applied ? RecoveryOutcome.shortageApplied : RecoveryOutcome.shortageSealed,
+      );
+      if (!current()) throw const StockShortageFailure('Sessão alterada. Confira a pendência.');
+    }
     await store.remove(scope, line);
+    if (applied != null && current()) await inbox.restore(scope, line.company, command.loginId!, current);
   }
 
   final GuardCartItems? guardItems;
   final EditPermission? beginEdit;
   StockShortageUseCase({
+    required this.inbox,
     this.beginEdit,
     this.guardItems,
     required this.review,
@@ -77,6 +87,7 @@ class StockShortageUseCase {
     required bool Function() current,
   }) async {
     if (login <= 0 || company <= 0 || user <= 0 || !current()) return;
+    await inbox.restore(scope, company, login, current);
     for (final line in await store.lines(scope, company)) {
       if (!current()) return;
       final key = '$scope/${line.key}';
@@ -97,8 +108,7 @@ class StockShortageUseCase {
         }
         final decision = await repository.resolve(command, allowed: current);
         if (!current() || decision.isError()) continue;
-        await _finish(scope, line, command, current, background: true);
-        if (current()) _results.add((line: line, applied: decision.getOrNull()!, current: current));
+        await _finish(scope, line, command, current, background: true, applied: decision.getOrThrow());
       } catch (error, stack) {
         AppLogger.warning(
           'Falha ao recuperar pendência F9',
@@ -196,7 +206,7 @@ class StockShortageUseCase {
           if (allowed?.call() == false) {
             return Failure(const StockShortageFailure('Sessão alterada. Verifique a operação novamente.'));
           }
-          await _finish(scope, line, pending, () => allowed?.call() != false);
+          await _finish(scope, line, pending, () => allowed?.call() != false, applied: decision.getOrThrow());
           if (decision.getOrNull() != true) {
             return Failure(
               const StockShortageFailure('Falta não aplicada. Recarregue o saldo antes de um novo lançamento.'),
@@ -218,7 +228,7 @@ class StockShortageUseCase {
         if (result.isSuccess()) {
           await _finish(scope, line, command, () => allowed?.call() != false);
         } else if (failure is StockShortageNotSent ||
-            (failure is AppFailure && const ['50090', '50091', '50092', 'NOT_FOUND'].contains(failure.code))) {
+            (failure is AppFailure && const ['50090', '50092', 'NOT_FOUND'].contains(failure.code))) {
           await store.remove(scope, line);
         }
         return result;

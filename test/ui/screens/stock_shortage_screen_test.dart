@@ -1,3 +1,4 @@
+import 'package:data7_expedicao/domain/services/recovery_inbox.dart';
 import 'dart:async';
 import 'package:data7_expedicao/domain/models/user/app_user.dart';
 import 'package:data7_expedicao/domain/services/active_separations.dart';
@@ -13,7 +14,7 @@ import 'package:data7_expedicao/presentation/viewmodels/stock_shortage_viewmodel
 import 'package:data7_expedicao/ui/screens/stock_shortage_screen.dart';
 import '../../support/fake_user_session_service.dart';
 import '../../domain/usecases/stock_shortage/stock_shortage_use_case_test.dart'
-    show MemoryPendingStore, FakeShortageRepository, shortageContext;
+    show MemoryInbox, MemoryPendingStore, FakeShortageRepository, shortageContext;
 
 class _DelayedSession extends FakeUserSessionService {
   final waiting = Completer<AppUser?>();
@@ -40,7 +41,7 @@ class Late extends FakeShortageRepository {
 void main() {
   testWidgets('aviso F9 mostra decisão e some ao mudar de operador', (tester) async {
     final auth = ValueNotifier<int>(1);
-    final events = StreamController<ShortageRecovery>();
+    final events = StreamController<RecoveryNotice>();
     addTearDown(events.close);
     await tester.pumpWidget(
       MaterialApp(
@@ -50,7 +51,16 @@ void main() {
       ),
     );
     for (final applied in [true, false]) {
-      events.add((line: shortageContext().line, applied: applied, current: () => auth.value == 1));
+      final notice = RecoveryNotice(
+        '$applied',
+        shortageContext().line,
+        applied ? RecoveryOutcome.shortageApplied : RecoveryOutcome.shortageSealed,
+        () => auth.value == 1,
+        () async {},
+      );
+      events
+        ..add(notice)
+        ..add(notice);
     }
     await tester.pumpAndSettle();
     expect(find.text('F9 aplicado'), findsOneWidget);
@@ -68,6 +78,7 @@ void main() {
     final vm = StockShortageViewModel(
       active: active,
       useCase: StockShortageUseCase(
+        inbox: MemoryInbox(),
         review: (_, _, _) async {},
         beginEdit: active.beginEdit,
         repository: repo,
@@ -100,6 +111,7 @@ void main() {
     final vm = StockShortageViewModel(
       active: active,
       useCase: StockShortageUseCase(
+        inbox: MemoryInbox(),
         review: (_, _, _) async {},
         repository: repo,
         store: MemoryPendingStore(),
@@ -127,6 +139,7 @@ void main() {
   late StockShortageViewModel vm;
   StockShortageViewModel createViewModel() => StockShortageViewModel(
     useCase: StockShortageUseCase(
+      inbox: MemoryInbox(),
       review: (_, _, _) async {},
       repository: repo,
       store: MemoryPendingStore(),
@@ -209,6 +222,7 @@ void main() {
       final store = MemoryPendingStore();
       final model = StockShortageViewModel(
         useCase: StockShortageUseCase(
+          inbox: MemoryInbox(),
           review: (_, _, _) async {},
           repository: repo,
           store: store,

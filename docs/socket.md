@@ -633,13 +633,21 @@ casas decimais. O recibo repete a linha com o `Item` gerado pelo servidor.
 O coletor aceita códigos positivos até 2147483647 e unidade de 1 a 6
 caracteres sem espaços nas extremidades nem caracteres de controle. Uma
 recusa explícita INVALID_PAYLOAD na emissão encerra a tentativa inválida.
-Uma pendência anterior com código acima do limite ou unidade incompatível
+Uma pendência com login comprovado e código acima do limite ou unidade incompatível
 com a V51 é preservada em `invalid_se_scans` para conferência, sem reenvio.
-Pendências com identidade divergente permanecem bloqueadas.
+Pendências com login divergente ou sem identificação do login original
+permanecem bloqueadas para conferência. Não atribuir uma tentativa de versão
+antiga ao login atual apenas pela coincidência do usuário do processo.
 Os avisos remotos de inclusão SP e de atualização de saldo com a mesma
 sessão e ResponseIn provocam uma única recarga por empresa e separação.
 
-Em perda de resposta, reinício ou reconexão, `separacao.item.bipar.resolver`
+O recibo SP ou a decisão do resolvedor fica no Hive até confirmar a linha
+da demanda, o saldo e a leitura no estágio exato. Se a consulta falhar após
+persistir a decisão, a recuperação repete somente a leitura. A tela recebe
+o saldo conferido pela mesma operação. O aviso distingue uma bipagem aplicada,
+não aplicada, encerrada ou removida posteriormente.
+
+Se faltar decisão após queda, reinício ou reconexão, `separacao.item.bipar.resolver`
 recebe os mesmos dez campos na sessão atual do operador original. A decisão
 `Aplicada` exige o item gerado ou, quando falsa, item nulo e bloqueio da
 execução tardia. O coletor relê estágio, saldo e leituras. Falha de consulta
@@ -801,7 +809,11 @@ O UUID de `Operacao` identifica a gravação mesmo após reconexão.
   com a separação e o item. O resultado identifica a tentativa original.
   O saldo atual pode refletir uma alteração posterior.
 - O coletor também remove a pendência por recusa com código `50090`,
-  `50091`, `50092` ou `NOT_FOUND`. Após recusa, use **Recarregar contexto**.
+  `50092` ou `NOT_FOUND`. Após recusa, use **Recarregar contexto**.
+  O código `50091` pode indicar conflito de UUID. Preservar o comando
+  e verificar pelo resolvedor. Se o conflito persistir, revisar a operação.
+- Avisos de recuperação SP e F9 ficam no Hive até **Entendi**. Somente o
+  login original na mesma base, empresa e usuário recebe o aviso novamente.
   Em caso de revisão desatualizada (`50092`), confira os valores atuais
   antes de confirmar uma nova operação.
 - Resposta inconclusiva mantém conteúdo, UUID e `SessionId`. Na reconexão

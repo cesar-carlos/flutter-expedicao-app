@@ -1,5 +1,5 @@
 import 'dart:async';
-import 'package:data7_expedicao/domain/usecases/stock_shortage/stock_shortage_use_case.dart';
+import 'package:data7_expedicao/domain/services/recovery_inbox.dart';
 import 'package:go_router/go_router.dart';
 import 'package:material_ui/material_ui.dart';
 
@@ -285,7 +285,7 @@ class _ShortageBalance extends StatelessWidget {
 
 class ShortageRecoveryNotices extends StatefulWidget {
   const ShortageRecoveryNotices({super.key, required this.results, required this.auth, required this.socket});
-  final Stream<ShortageRecovery> results;
+  final Stream<RecoveryNotice> results;
   final Listenable auth;
   final Listenable socket;
   @override
@@ -293,13 +293,33 @@ class ShortageRecoveryNotices extends StatefulWidget {
 }
 
 class _ShortageRecoveryNoticesState extends State<ShortageRecoveryNotices> {
-  final _queue = <ShortageRecovery>[];
-  late final StreamSubscription<ShortageRecovery> _subscription;
+  final _queue = <RecoveryNotice>[];
+  late final StreamSubscription<RecoveryNotice> _subscription;
+  bool _saving = false;
+  String? _failed;
+
+  Future<void> _acknowledge(RecoveryNotice result) async {
+    if (_saving || !result.current()) return;
+    setState(() => _saving = true);
+    try {
+      await result.acknowledge();
+      if (mounted) setState(() => _queue.remove(result));
+    } catch (_) {
+      if (mounted) setState(() => _failed = result.key);
+    } finally {
+      if (mounted) setState(() => _saving = false);
+    }
+  }
+
   @override
   void initState() {
     super.initState();
     _subscription = widget.results.listen((result) {
-      if (mounted && result.current()) setState(() => _queue.add(result));
+      if (!mounted || !result.current()) return;
+      setState(() {
+        _queue.removeWhere((entry) => !entry.current());
+        if (!_queue.any((entry) => entry.key == result.key)) _queue.add(result);
+      });
     });
   }
 
@@ -322,9 +342,12 @@ class _ShortageRecoveryNoticesState extends State<ShortageRecoveryNotices> {
         child: Material(
           elevation: 6,
           child: ListTile(
-            title: Text(result.applied ? 'F9 aplicado' : 'F9 não aplicado'),
+            title: Text(result.outcome.title),
             subtitle: Text('Separação ${line.separation}, item ${line.item}. Saldos e carrinho conferidos.'),
-            trailing: TextButton(onPressed: () => setState(() => _queue.remove(result)), child: const Text('Entendi')),
+            trailing: TextButton(
+              onPressed: _saving ? null : () => _acknowledge(result),
+              child: Text(_failed == result.key ? 'Tentar novamente' : 'Entendi'),
+            ),
           ),
         ),
       );

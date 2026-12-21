@@ -1,3 +1,4 @@
+import 'package:data7_expedicao/domain/repositories/i_reviewed_scan_repository.dart';
 import 'package:data7_expedicao/domain/services/active_separations.dart';
 import 'package:data7_expedicao/domain/models/stock_shortage_quantity.dart';
 import 'package:data7_expedicao/domain/services/cart_registration.dart';
@@ -160,12 +161,16 @@ class AddItemSeparationUseCase {
     final scan = _createSeparationItem(params, params.codEmpresa);
     SeparationItemModel? inserted;
     try {
-      final receipt = await _separationItemRepository.insert(scan);
+      final repository = _separationItemRepository;
+      final checked = repository is IReviewedScanRepository
+          ? await (repository as IReviewedScanRepository).insertReviewed(scan, params.itemSepararEstoque)
+          : null;
+      final receipt = checked == null ? await repository.insert(scan) : [checked.scan];
       if (receipt.length != 1 || !_matchesScan(receipt.single, scan)) {
         throw DataFailure(message: 'Recibo da leitura inválido.');
       }
       inserted = receipt.single;
-      final current = await _findSeparateItem(params);
+      final current = checked?.balance ?? await _findSeparateItem(params);
       if (current == null) {
         throw DataFailure(message: 'Saldo da leitura sem confirmação.');
       }

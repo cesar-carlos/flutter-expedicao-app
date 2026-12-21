@@ -7,6 +7,8 @@ import 'package:data7_expedicao/domain/models/separation_item_model.dart';
 import 'package:data7_expedicao/domain/repositories/basic_consultation_repository.dart';
 import 'package:data7_expedicao/domain/repositories/basic_repository.dart';
 
+typedef ScanBalance = ({SeparateItemModel line, bool active, bool present});
+
 class ScanReview {
   ScanReview(this.stages, this.lines, this.scans);
   final BasicConsultationRepository<ExpeditionCartRouteInternshipConsultationModel> stages;
@@ -101,7 +103,7 @@ class ScanReview {
     check();
   }
 
-  Future<bool> review(ScanPayload row, String? item) async {
+  Future<ScanBalance> review(ScanPayload row, String? item) async {
     final stage = await _readStage(row, opening: false);
     QueryBuilder query() => QueryBuilder()
       ..equals('CodEmpresa', row['CodEmpresa'])
@@ -146,8 +148,24 @@ class ScanReview {
     // O F8 ou a lixeira pode ter removido a leitura após o commit. Só o UUID prova a autoria.
     if (rows.where((r) => r.item == item).length > 1) _invalid();
     final current = rows.where((r) => r.item == item && r.situacao.code == 'SP');
-    if (current.isEmpty || stage.situacao.code != 'SEPARANDO') return false;
-    if (line.exactPhysical.compareTo(current.single.exactQuantity) < 0) _invalid();
-    return true;
+    final active = current.isNotEmpty && stage.situacao.code == 'SEPARANDO';
+    if (active && line.exactPhysical.compareTo(current.single.exactQuantity) < 0) _invalid();
+    final latest = (await lines.select(
+      query()
+        ..equals('Item', line.item)
+        ..allRows(),
+    )).single;
+    if (latest.codEmpresa != line.codEmpresa ||
+        latest.codSepararEstoque != line.codSepararEstoque ||
+        latest.item != line.item ||
+        latest.codProduto != line.codProduto ||
+        latest.codUnidadeMedida != line.codUnidadeMedida ||
+        latest.exactPhysical != line.exactPhysical ||
+        latest.exactShortage != line.exactShortage ||
+        latest.exactQuantity != line.exactQuantity ||
+        (await _readStage(row, opening: false)).situacao != stage.situacao) {
+      _invalid();
+    }
+    return (line: latest, active: active, present: rows.any((r) => r.item == item));
   }
 }

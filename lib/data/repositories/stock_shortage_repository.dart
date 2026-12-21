@@ -149,6 +149,8 @@ class StockShortageRepository implements IStockShortageRepository {
       final data = _single(
         await SocketRequestHelper.mutation<Map<String, dynamic>>(
           baseEvent: command.event,
+          singleElementList: true,
+          expectedSession: command.payload['SessionId'] as String?,
           beforeEmit: () => emitting = true,
           entityJson: command.payload,
           fromJson: (data) => data,

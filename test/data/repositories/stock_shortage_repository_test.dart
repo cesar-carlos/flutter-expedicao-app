@@ -147,6 +147,13 @@ void main() {
       );
     });
   }
+  test('F9 não emite confirmação preparada antes da troca de sessão', () async {
+    final socket = ShortageSocket({});
+    final command = StockShortageCommand('separacao.falta.registro', {'SessionId': 'anterior'});
+    final result = await StockShortageRepository(socket: socket).execute(command);
+    expect(result.exceptionOrNull(), isA<StockShortageNotSent>());
+    expect(socket.sent, isNull);
+  });
   test('should preserve business error identifier', () async {
     final repo = StockShortageRepository(
       socket: ShortageSocket({

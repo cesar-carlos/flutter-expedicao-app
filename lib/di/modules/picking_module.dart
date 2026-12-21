@@ -1,3 +1,4 @@
+import 'package:data7_expedicao/domain/services/recovery_inbox.dart';
 import 'package:data7_expedicao/domain/services/active_separations.dart';
 import 'package:data7_expedicao/data/repositories/scan_review.dart';
 import 'package:data7_expedicao/data/services/cart_cancellation_events.dart';
@@ -65,6 +66,7 @@ void registerPickingModule(GetIt locator) {
   locator.registerLazySingleton<IStockShortagePendingStore>(() => StockShortagePendingStore());
   locator.registerLazySingleton<StockShortageUseCase>(
     () => StockShortageUseCase(
+      inbox: locator<IRecoveryInbox>(),
       review: (command, background, current) async {
         final row = command.payload;
         await locator<ScanReview>().reviewShortage(row, current: current);
