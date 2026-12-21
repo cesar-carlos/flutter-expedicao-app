@@ -1,3 +1,4 @@
+import 'package:data7_expedicao/core/network/socket_request_helper.dart';
 import 'package:data7_expedicao/core/results/index.dart';
 import 'package:data7_expedicao/data/repositories/scan_command.dart';
 import 'package:data7_expedicao/domain/models/expedition_cart_route_internship_consultation_model.dart';
@@ -10,7 +11,8 @@ import 'package:data7_expedicao/domain/repositories/basic_repository.dart';
 typedef ScanBalance = ({SeparateItemModel line, bool active, bool present});
 
 class ScanReview {
-  ScanReview(this.stages, this.lines, this.scans);
+  ScanReview(this.stages, this.lines, this.scans, {this.socket});
+  final Object? socket;
   final BasicConsultationRepository<ExpeditionCartRouteInternshipConsultationModel> stages;
   final BasicRepository<SeparateItemModel> lines;
   final BasicRepository<SeparationItemModel> scans;
@@ -91,8 +93,35 @@ class ScanReview {
         _invalid();
       }
     }
+    // O servidor cruza ItemSolicitado e ItemMarcaQuebra em todos os carrinhos.
+    // A decisão histórica do UUID não determina o total atual.
+    final where = QueryBuilder();
+    for (final key in ['CodEmpresa', 'CodSepararEstoque', 'Item', 'CodUsuario', 'CodSetorEstoqueUsuario']) {
+      where.equals(key, row[key]);
+    }
+    final coverage = (await SocketRequestHelper.select<ScanPayload>(
+      baseEvent: 'separacao.falta.cobertura',
+      queryBuilder: where,
+      fromJson: (data) => data,
+      socket: socket,
+    )).single;
+    check();
+    if (coverage.length != 6 ||
+        coverage['CodEmpresa'] is! int ||
+        coverage['CodEmpresa'] != line.codEmpresa ||
+        coverage['CodSepararEstoque'] is! int ||
+        coverage['CodSepararEstoque'] != line.codSepararEstoque ||
+        coverage['Item'] != line.item ||
+        coverage['CodProduto'] is! int ||
+        coverage['CodProduto'] != line.codProduto ||
+        coverage['CodUnidadeMedida'] != line.codUnidadeMedida ||
+        line.shortageText == null ||
+        coverage['Falta'] != line.exactShortage.wireValue) {
+      _invalid();
+    }
     final latest = await readLine();
-    if (latest.codProduto != line.codProduto ||
+    if (latest.shortageText == null ||
+        latest.codProduto != line.codProduto ||
         latest.codUnidadeMedida != line.codUnidadeMedida ||
         latest.exactQuantity.compareTo(line.exactQuantity) != 0 ||
         latest.exactPhysical.compareTo(line.exactPhysical) != 0 ||

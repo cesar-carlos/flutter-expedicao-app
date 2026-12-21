@@ -85,10 +85,12 @@ class DocumentFinalizationEvents {
   int? _operator;
   int? _company;
   int? _login;
+  int _sector = 0;
   bool acceptsCompany(int company) => _company == null || _company == company;
 
   // O ciclo da sessão continua mesmo sem telas inscritas nos eventos.
-  void setOperator(int? operator, {int? company, int? login}) {
+  void setOperator(int? operator, {int? company, int? login, int? sector}) {
+    _sector = sector ?? 0;
     _company = company;
     _login = login;
     if (!_background && _publish == null) socket.addListener(_connectionChanged);
@@ -283,7 +285,7 @@ class DocumentFinalizationEvents {
   }
 
   void _connectionChanged() {
-    final context = _background ? '${server?.call()}|$_company|$_login|$_operator' : socket.userId;
+    final context = _background ? '${server?.call()}|$_company|$_login|$_operator|$_sector' : socket.userId;
     final connected = socket.isConnected && (!_background || _operator != null);
     final changed = _user != context;
     if (changed) {

@@ -805,6 +805,13 @@ O UUID de `Operacao` identifica a gravação mesmo após reconexão.
   todas as leituras do carrinho original. Confere novamente o saldo e o
   estágio para detectar alterações concorrentes. Se a consulta falhar ou
   a sessão mudar, preserva o comando no dispositivo para nova verificação.
+  Antes da primeira releitura, o Hive guarda a decisão com operação,
+  ação e linha separadas da mutação original. Após queda com decisão salva,
+  repetir somente as consultas. A consulta `separacao.falta.cobertura` usa
+  os cinco filtros de contexto e confere a marca vinculada à linha em
+  todos os carrinhos. A falta atual precisa coincidir com o saldo da linha
+  em quatro casas. Sem essa consulta no servidor a revisão fica pendente.
+  Atualize o servidor antes do coletor.
   A recuperação automática mostra **F9 aplicado** ou **F9 não aplicado**
   com a separação e o item. O resultado identifica a tentativa original.
   O saldo atual pode refletir uma alteração posterior.
@@ -814,12 +821,15 @@ O UUID de `Operacao` identifica a gravação mesmo após reconexão.
   e verificar pelo resolvedor. Se o conflito persistir, revisar a operação.
 - Avisos de recuperação SP e F9 ficam no Hive até **Entendi**. Somente o
   login original na mesma base, empresa e usuário recebe o aviso novamente.
+  Avisos inválidos são preservados para diagnóstico e não interrompem a fila.
+  Trocar de setor invalida verificações em andamento e reavalia as pendências
+  compatíveis com o novo setor, mesmo sem trocar de login ou de socket.
   Em caso de revisão desatualizada (`50092`), confira os valores atuais
   antes de confirmar uma nova operação.
 - Resposta inconclusiva mantém conteúdo, UUID e `SessionId`. Na reconexão
   ou reinício, o coletor verifica as pendências do servidor, empresa, login,
   operador e setor originais mesmo sem a tela aberta. A recuperação automática
-  e **Verificar operação** usam `separacao.falta.registro.resolver` ou
+  e **Verificar operação**, quando ainda não há decisão, usam `separacao.falta.registro.resolver` ou
   `separacao.falta.correcao.resolver` com a foto original, sem repetir a
   gravação. Uma decisão negativa sela o UUID e exige novo contexto. Se a
   resposta divergir ou faltar, a pendência permanece.

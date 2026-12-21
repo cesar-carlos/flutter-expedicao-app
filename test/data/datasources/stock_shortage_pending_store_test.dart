@@ -1,4 +1,5 @@
 import 'dart:io';
+import 'dart:convert';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:hive/hive.dart';
 import 'package:data7_expedicao/data/datasources/stock_shortage_pending_store.dart';
@@ -15,18 +16,26 @@ void main() {
         'Total': '2.5000',
         'SessionId': 'old-session',
       }, loginId: 42);
-      await StockShortagePendingStore().write('server|1', line, command);
+      await StockShortagePendingStore().write('server|1', line, command.decided(false));
       await Hive.close();
       final reopened = StockShortagePendingStore();
       final stored = (await reopened.read('server|1', line))!;
       expect(stored.payload, command.payload);
       expect(stored.loginId, 42);
+      expect(stored.applied, isFalse);
+      expect(stored.payload.containsKey('Aplicada'), isFalse);
       expect((await reopened.lines('server|1', 1)).single.key, line.key);
       expect(await reopened.lines('server|1', 2), isEmpty);
       expect(await reopened.lines('server|2', 1), isEmpty);
       expect(stored.payload.containsKey('loginId'), isFalse);
       expect(await reopened.read('server|2', line), isNull);
       expect(await reopened.read('other-server|1', line), isNull);
+      expect(await reopened.hasPending('server|1', 1, 20), isTrue);
+      final box = Hive.box<String>('stock_shortage_pending');
+      final record = jsonDecode(box.values.single);
+      record['decision']['Operacao'] = 'outro';
+      await box.put(box.keys.single, jsonEncode(record));
+      await expectLater(reopened.read('server|1', line), throwsA(isA<StockShortageFailure>()));
       expect(await reopened.hasPending('server|1', 1, 20), isTrue);
       await reopened.remove('server|1', line);
       expect(await reopened.hasPending('server|1', 1, 20), isFalse);

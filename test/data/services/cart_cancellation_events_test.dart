@@ -759,6 +759,39 @@ void main() {
       expect(pending, throwsStateError);
     });
 
+    test('troca de setor invalida o contexto e reavalia pendências no mesmo socket', () async {
+      SharedPreferences.setMockInitialValues({});
+      final sessions = UserSessionService();
+      final user = FakeUserSessionService.defaultLoggedInAppUser();
+      var calls = 0;
+      final monitor = DocumentFinalizationEvents(
+        _Events(),
+        _Socket(),
+        checks,
+        routes,
+        documents,
+        receipts,
+        recoverPending: () async {
+          calls++;
+        },
+      );
+      await sessions.monitorOperator(monitor.setOperator);
+      Future<void> sector(int n) => sessions.saveUserSession(
+        user.copyWith(
+          userSystemModel: UserSystemModel.fromJson({...user.userSystemModel!.toMap(), 'CodSetorEstoque': n}),
+        ),
+      );
+      await sector(1);
+      final allowed = monitor.active.beginEdit(1, 12);
+      expect(allowed(), isTrue);
+      final pending = sector(2);
+      expect(allowed(), isFalse);
+      await pending;
+      await sector(2);
+      expect(calls, 2);
+      await sector(1);
+      expect(calls, 3);
+    });
     test('logout invalida o salvamento antes de remover as preferências', () async {
       SharedPreferences.setMockInitialValues({});
       final session = UserSessionService();

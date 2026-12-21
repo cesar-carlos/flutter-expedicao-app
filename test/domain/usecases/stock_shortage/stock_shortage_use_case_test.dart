@@ -239,14 +239,21 @@ void main() {
         newOperation: () => throw StateError('novo UUID'),
         review: (command, background, valid) async {
           reviews++;
-          expect(await store.read('scope', line), same(original));
+          final stored = await store.read('scope', line);
+          expect(stored!.payload, original.payload);
+          expect(stored.applied, applied);
           if (fail) throw StateError('offline');
           if (reviews == 3) current = false;
         },
       );
       repo.applied = applied;
+      if (!applied) repo.result = Failure(const StockShortageFailure('Timeout'));
       final first = start();
       final saved = await first('scope', line, original);
+      if (!applied) {
+        repo.result = Success(<String, dynamic>{});
+        await first('scope', line, original, resolveOnly: true);
+      }
       expect(saved.isError(), isTrue);
       expect(await store.hasPending('scope', 1, 20), isTrue);
       expect((await first('scope', line, original, resolveOnly: true)).isError(), isTrue);
@@ -267,7 +274,7 @@ void main() {
       expect(notices.single.outcome == RecoveryOutcome.shortageApplied, applied);
       expect(await store.hasPending('scope', 1, 20), isFalse);
       expect(repo.calls, [original]);
-      expect(repo.resolved, [original, original, original]);
+      expect(repo.resolved, applied ? isEmpty : [original]);
     });
   }
 
@@ -288,6 +295,29 @@ void main() {
       expect(repo.resolved, [command, command]);
     });
   }
+  test('correção aplicada por UUID não repete o resolvedor se a grade falhar', () async {
+    final original = prepare(correction: true);
+    final line = shortageContext().line;
+    await store.write('scope', line, original);
+    var fails = true;
+    Future<void> reconnect() => StockShortageUseCase(
+      inbox: inbox,
+      store: store,
+      repository: repo,
+      newOperation: () => throw StateError('UUID inesperado'),
+      review: (_, _, _) async {
+        if (fails) throw StateError('conexão perdida');
+      },
+    ).recover(scope: 'scope', company: 1, login: 11, user: 1, sector: 0, current: () => true);
+    await reconnect();
+    expect((await store.read('scope', line))!.applied, isTrue);
+    fails = false;
+    repo.result = Failure(const StockShortageFailure('Serviço indisponível'));
+    await reconnect();
+    expect(await store.read('scope', line), isNull);
+    expect(repo.calls, isEmpty);
+    expect(repo.resolved, [original]);
+  });
   test('resolve o UUID de falta sem repetir o lançamento', () async {
     repo.result = Failure(const StockShortageFailure('Timeout', code: 'UNCONFIRMED'));
     final command = prepare();

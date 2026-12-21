@@ -23,6 +23,12 @@ class StockShortageUseCase {
   final Future<void> Function(StockShortageCommand command, bool background, bool Function() current) review;
   final IRecoveryInbox inbox;
 
+  Future<Result<bool>> _decision(StockShortageCommand pending, bool Function()? current) async {
+    final applied = pending.applied;
+    if (applied != null) return Success(applied);
+    return repository.resolve(pending, allowed: current);
+  }
+
   Future<void> _finish(
     String scope,
     StockShortageLine line,
@@ -32,6 +38,11 @@ class StockShortageUseCase {
     bool? applied,
   }) async {
     if (!current()) throw const StockShortageFailure('Sessão alterada. Confira a pendência.');
+    final confirmed = applied ?? true;
+    if (command.applied == null) {
+      await store.write(scope, line, command.decided(confirmed));
+      if (!current()) throw const StockShortageFailure('Sessão alterada. Confira a pendência.');
+    }
     try {
       await review(command, background, current);
     } catch (error) {
@@ -44,6 +55,7 @@ class StockShortageUseCase {
     final latest = await store.read(scope, line);
     if (!current() ||
         latest == null ||
+        latest.applied != confirmed ||
         latest.loginId != command.loginId ||
         latest.event != command.event ||
         latest.payload.length != command.payload.length ||
@@ -106,7 +118,7 @@ class StockShortageUseCase {
             line.fields.entries.any((e) => command.payload[e.key] != e.value)) {
           continue;
         }
-        final decision = await repository.resolve(command, allowed: current);
+        final decision = await _decision(command, current);
         if (!current() || decision.isError()) continue;
         await _finish(scope, line, command, current, background: true, applied: decision.getOrThrow());
       } catch (error, stack) {
@@ -197,11 +209,11 @@ class StockShortageUseCase {
           return Failure(const StockShortageFailure('Existe uma operação sem confirmação para esta linha.'));
         }
         if (allowed?.call() == false) return Failure(const StockShortageFailure('Separação bloqueada pelo ERP.'));
-        if (pending != null || resolveOnly) {
+        if (pending != null || resolveOnly || command.applied != null) {
           if (pending == null) {
             return Failure(const StockShortageFailure('Pendência alterada. Consulte os saldos novamente.'));
           }
-          final decision = await repository.resolve(pending, allowed: allowed);
+          final decision = await _decision(pending, allowed);
           if (decision.isError()) return Failure(decision.exceptionOrNull()!);
           if (allowed?.call() == false) {
             return Failure(const StockShortageFailure('Sessão alterada. Verifique a operação novamente.'));

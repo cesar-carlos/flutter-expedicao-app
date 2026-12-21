@@ -7,6 +7,29 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:hive/hive.dart';
 
 void main() {
+  test('um aviso corrompido não impede restaurar os demais e permanece para diagnóstico', () async {
+    final directory = await Directory.systemTemp.createTemp('inbox-invalid-');
+    Hive.init(directory.path);
+    addTearDown(() async {
+      await Hive.close();
+      await directory.delete(recursive: true);
+    });
+    final box = await Hive.openBox<String>('se_recovery_notices');
+    final prefix = '${Uri.encodeComponent('server|1')}/1/11/';
+    await box.put('${prefix}old', '{');
+    await box.put('${prefix}bad', '{"CodEmpresa":1,"CodSepararEstoque":20,"Item":"00001","outcome":"novo"}');
+    final inbox = RecoveryInbox();
+    await inbox.save('server|1', 11, StockShortageLine(1, 20, '00001'), 'ok', RecoveryOutcome.scanApplied);
+    final notices = <RecoveryNotice>[];
+    final sub = inbox.results.listen(notices.add);
+    addTearDown(sub.cancel);
+    await inbox.restore('server|1', 1, 11, () => true);
+    await Future<void>.delayed(Duration.zero);
+    await notices.single.acknowledge();
+    expect(box.length, 2);
+    expect(box.get('${prefix}old'), '{');
+  });
+
   for (final outcome in RecoveryOutcome.values) {
     test('aviso ${outcome.name} sobrevive até ciência pelo login original', () async {
       final directory = await Directory.systemTemp.createTemp('review-inbox-');

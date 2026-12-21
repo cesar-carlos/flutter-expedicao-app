@@ -21,18 +21,23 @@ class UserSessionService implements IUserSessionService {
     return operation;
   }
 
-  void Function(int?, {int? company, int? login})? _onOperatorChanged;
+  void Function(int?, {int? company, int? login, int? sector})? _onOperatorChanged;
 
-  (int?, int?, int?)? _operator;
+  (int?, int?, int?, int)? _operator;
   int _revision = 0;
 
   void _notifyOperator(AppUser? user) {
-    final identity = (user?.userSystemModel?.codUsuario, user?.userSystemModel?.codEmpresa, user?.codLoginApp);
+    final identity = (
+      user?.userSystemModel?.codUsuario,
+      user?.userSystemModel?.codEmpresa,
+      user?.codLoginApp,
+      user?.userSystemModel?.codSetorEstoque ?? 0,
+    );
     _operator = user == null ? null : identity;
-    _onOperatorChanged?.call(identity.$1, company: identity.$2, login: identity.$3);
+    _onOperatorChanged?.call(identity.$1, company: identity.$2, login: identity.$3, sector: identity.$4);
   }
 
-  Future<void> monitorOperator(void Function(int?, {int? company, int? login}) listener) async {
+  Future<void> monitorOperator(void Function(int?, {int? company, int? login, int? sector}) listener) async {
     _onOperatorChanged = listener;
     final revision = _revision;
     final user = await hasActiveSession() ? await loadUserSession() : null;
@@ -46,7 +51,12 @@ class UserSessionService implements IUserSessionService {
   Future<void> saveUserSession(AppUser appUser) {
     final generation = SessionGeneration.current;
     final revision = ++_revision;
-    final next = (appUser.userSystemModel?.codUsuario, appUser.userSystemModel?.codEmpresa, appUser.codLoginApp);
+    final next = (
+      appUser.userSystemModel?.codUsuario,
+      appUser.userSystemModel?.codEmpresa,
+      appUser.codLoginApp,
+      appUser.userSystemModel?.codSetorEstoque ?? 0,
+    );
     // Invalida o operador anterior antes de esperar pela fila de persistência.
     if (_operator != null && _operator != next) _notifyOperator(null);
     return _serialize(() async {

@@ -1,4 +1,6 @@
 import 'dart:convert';
+import '../repositories/stock_shortage_repository_test.dart' show ShortageSocket;
+import 'package:data7_expedicao/domain/models/separate_item_model.dart';
 import 'package:data7_expedicao/data/datasources/recovery_inbox.dart';
 import 'package:data7_expedicao/domain/services/recovery_inbox.dart';
 import 'dart:io';
@@ -114,9 +116,21 @@ void main() {
 
   test('releitura F9 exige linha, estágio e itens exatos mesmo sem tela aberta', () async {
     final stages = _Stages();
-    final lines = InMemorySeparateItemRepository([createTestItem()]);
+    final line = SeparateItemModel.fromJson({...createTestItem().toJson(), 'QuantidadeFaltaEstoque': '1.0001'});
+    final lines = InMemorySeparateItemRepository([line]);
     final scans = InMemorySeparationItemRepository([scan]);
-    final review = ScanReview(stages, lines, scans);
+    final proof = {
+      'CodEmpresa': 1,
+      'CodSepararEstoque': 999999,
+      'Item': '00001',
+      'CodProduto': 1,
+      'CodUnidadeMedida': 'UN',
+      'Falta': '1.0001',
+    };
+    final source = ShortageSocket({
+      'Data': [proof],
+    });
+    final review = ScanReview(stages, lines, scans, socket: source);
     final row = <String, dynamic>{
       'CodEmpresa': 1,
       'CodSepararEstoque': 999999,
@@ -124,8 +138,33 @@ void main() {
       'CodCarrinho': 61,
       'ItemCarrinhoPercurso': '00001',
       'Item': '00001',
+      'CodUsuario': 1,
+      'CodSetorEstoqueUsuario': 0,
+      'Total': '0.0001',
     };
     await review.reviewShortage(row);
+    expect(source.event, 'socket-id separacao.falta.cobertura');
+    expect(source.sent!['Where'], hasLength(5));
+    for (final patch in [
+      {'Falta': '1.0000'},
+      {'Falta': 1.0001},
+      {'Item': '00002'},
+      {'CodProduto': 9},
+      {'CodEmpresa': 2},
+      {'CodUnidadeMedida': 'CX'},
+    ]) {
+      source.response = {
+        'Data': [
+          {...proof, ...patch},
+        ],
+      };
+      await expectLater(review.reviewShortage(row), throwsA(anything));
+    }
+    source.response = {'Data': []};
+    await expectLater(review.reviewShortage(row), throwsA(anything));
+    source.response = {
+      'Data': [proof],
+    };
     var checks = 0;
     await expectLater(review.reviewShortage(row, current: () => ++checks < 3), throwsA(anything));
     for (final delta in [

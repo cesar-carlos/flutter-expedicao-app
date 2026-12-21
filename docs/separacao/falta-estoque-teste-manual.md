@@ -228,6 +228,11 @@ testa indisponibilidade, mas não comprova recuperação de uma gravação incer
    a decisão negativa, que exige recarregar o contexto antes de novo registro.
 6. Após a resposta do resolver, interromper a leitura do saldo ou do carrinho.
    Reiniciar e verificar que a pendência continua bloqueando a linha.
+   Com a decisão já salva, confirmar que o coletor consulta o saldo e a
+   cobertura sem chamar o resolvedor novamente. Alterar o setor mantendo
+   o login e verificar que somente o setor original retoma a tentativa.
+   Simular uma QE divergente em outro carrinho, depois uma correção válida
+   por outra estação. Liberar apenas após conferir o saldo atual.
    Restabelecer a conexão e conferir o aviso **F9 aplicado** ou **F9 não
    aplicado** com o item correto. Trocar de operador durante a releitura e
    confirmar que o aviso da sessão antiga não é exibido na nova.

@@ -1,5 +1,6 @@
 import 'dart:async';
 import 'dart:convert';
+import 'package:data7_expedicao/core/utils/app_logger.dart';
 
 import 'package:data7_expedicao/domain/models/stock_shortage.dart';
 import 'package:data7_expedicao/domain/services/recovery_inbox.dart';
@@ -29,18 +30,27 @@ class RecoveryInbox implements IRecoveryInbox {
     final prefix = _prefix(scope, company, login);
     for (final key in box.keys.whereType<String>().where((k) => k.startsWith(prefix))) {
       if (!current()) return;
-      final value = box.get(key)!;
-      final row = jsonDecode(value);
-      if (row['CodEmpresa'] != company) throw StateError('Empresa divergente no aviso.');
-      final line = StockShortageLine(company, row['CodSepararEstoque'], row['Item']);
-      bool valid() => current() && box.isOpen && box.get(key) == value;
-      _events.add(
-        RecoveryNotice(key, line, RecoveryOutcome.values.byName(row['outcome']), valid, () async {
-          if (!valid()) return;
-          await box.delete(key);
-          await box.flush();
-        }),
-      );
+      try {
+        final value = box.get(key)!;
+        final row = jsonDecode(value);
+        if (row['CodEmpresa'] != company) throw StateError('Empresa divergente no aviso.');
+        final line = StockShortageLine(company, row['CodSepararEstoque'], row['Item']);
+        bool valid() => current() && box.isOpen && box.get(key) == value;
+        _events.add(
+          RecoveryNotice(key, line, RecoveryOutcome.values.byName(row['outcome']), valid, () async {
+            if (!valid()) return;
+            await box.delete(key);
+            await box.flush();
+          }),
+        );
+      } catch (error, stack) {
+        // Manter o registro no Hive para diagnóstico sem expor conteúdo da operação.
+        AppLogger.warning(
+          'Aviso inválido preservado para revisão (${error.runtimeType}).',
+          tag: 'RecoveryInbox',
+          stackTrace: stack,
+        );
+      }
     }
   }
 }

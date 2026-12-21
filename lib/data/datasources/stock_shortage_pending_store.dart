@@ -47,10 +47,21 @@ class StockShortagePendingStore implements IStockShortagePendingStore {
     if (login != null && (login is! int || login <= 0)) {
       throw const StockShortageFailure('Login inválido na pendência de falta. Confira o lançamento original.');
     }
+    final decision = raw['decision'];
+    if (raw.containsKey('decision') &&
+        (decision is! Map ||
+            decision['Aplicada'] is! bool ||
+            decision['Operacao'] is! String ||
+            decision['Operacao'] != raw['payload']['Operacao'] ||
+            decision['event'] != raw['event'] ||
+            line.fields.entries.any((e) => decision[e.key] != e.value))) {
+      throw const StockShortageFailure('Decisão de falta divergente. Confira a pendência original.');
+    }
     return StockShortageCommand(
       raw['event'] as String,
       Map<String, dynamic>.from(raw['payload'] as Map),
       loginId: login as int?,
+      applied: decision?['Aplicada'] as bool?,
     );
   }
 
@@ -59,7 +70,18 @@ class StockShortagePendingStore implements IStockShortagePendingStore {
     final box = await _box();
     await box.put(
       _key(scope, line),
-      jsonEncode({'event': command.event, 'payload': command.payload, 'loginId': ?command.loginId}),
+      jsonEncode({
+        'event': command.event,
+        'payload': command.payload,
+        'loginId': ?command.loginId,
+        if (command.applied != null)
+          'decision': {
+            ...line.fields,
+            'event': command.event,
+            'Operacao': command.payload['Operacao'],
+            'Aplicada': command.applied,
+          },
+      }),
     );
     await box.flush();
   }
