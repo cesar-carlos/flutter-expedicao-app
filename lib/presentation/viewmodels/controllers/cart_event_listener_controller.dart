@@ -29,12 +29,14 @@ class CartEventListenerController {
   final SeparateCartInternshipEventRepository _eventRepository;
   final void Function(ExpeditionCartRouteInternshipConsultationModel cart) _onCartUpdated;
   final void Function(String message)? _onProcessingError;
+  final Future<void> Function(int, int)? refreshBalance;
 
   ExpeditionCartRouteInternshipConsultationModel? _currentCart;
   bool _registered = false;
   bool _disposed = false;
 
   CartEventListenerController({
+    this.refreshBalance,
     required SeparateCartInternshipEventRepository eventRepository,
     required void Function(ExpeditionCartRouteInternshipConsultationModel cart) onCartUpdated,
     void Function(String message)? onProcessingError,
@@ -55,6 +57,7 @@ class CartEventListenerController {
           id: _cartUpdateListenerId,
           event: Event.update,
           callback: _onEvent,
+          refreshBalance: refreshBalance,
           // Ver [EventServiceImpl]: allEvent=false descarta atualizacoes do proprio socket.
           allEvent: true,
         ),

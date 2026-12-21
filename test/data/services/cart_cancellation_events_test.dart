@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'package:data7_expedicao/domain/services/separation_cancellation_lock.dart';
 import 'package:data7_expedicao/domain/models/user_system_models.dart';
 import 'package:data7_expedicao/domain/services/cart_edit_guard.dart';
@@ -270,6 +271,50 @@ void main() {
     await expectLater(service.refreshBalance(1, 5, requireConfirmation: true), throwsStateError);
     expect(docs.reads, 3);
   });
+  test('should retain refresh until every affected screen confirms success', () async {
+    final docs = _Query(
+      SeparateConsultationModel.fromJson({
+        'CodEmpresa': 1,
+        'CodSepararEstoque': 5,
+        'DataEmissao': '2026-12-12',
+        'Situacao': 'SEPARANDO',
+      }),
+    );
+    final service = CartCancellationEvents(
+      _Events(),
+      _Query(ExpeditionCartRouteInternshipConsultationModel.fromJson({})),
+      docs,
+    );
+    final retried = Completer<void>();
+    var calls = 0;
+    var failed = true;
+    service.add(
+      EventListenerModel(
+        id: 'cart',
+        event: Event.update,
+        callback: (_) {},
+        refreshBalance: (company, document) async {
+          expect((company, document), (1, 5));
+          await Future<void>.delayed(Duration.zero);
+          calls++;
+          if (calls == 3) retried.complete();
+          if (failed) throw StateError('offline');
+        },
+      ),
+      cart: true,
+    );
+    await expectLater(service.refreshBalance(1, 5, requireConfirmation: true), throwsStateError);
+    expect(calls, 1);
+    await service.refreshBalance(1, 5, source: 'desktop');
+    await retried.future;
+    await Future<void>.delayed(Duration.zero);
+    expect(calls, 3);
+    failed = false;
+    await service.retryPendingBalances();
+    await service.retryPendingBalances();
+    expect(calls, 4);
+  });
+
   test('falha remota mantém releitura para reconexão sem novo aviso ou escrita', () async {
     final docs = _Query(
       SeparateConsultationModel.fromJson({

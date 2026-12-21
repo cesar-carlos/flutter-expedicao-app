@@ -33,6 +33,23 @@ void main() {
       expect(await reopened.hasPending('server|1', 1, 20), isTrue);
       final box = Hive.box<String>('stock_shortage_pending');
       final record = jsonDecode(box.values.single);
+      for (final change in ['Total', 'SessionId', 'Aplicada', 'loginId']) {
+        final copy = jsonDecode(jsonEncode(record));
+        if (change == 'Aplicada') {
+          copy['decision'][change] = true;
+        } else if (change == 'loginId') {
+          copy[change] = 43;
+        } else {
+          copy['payload'][change] = 'alterado';
+        }
+        await box.put(box.keys.single, jsonEncode(copy));
+        await expectLater(reopened.read('server|1', line), throwsA(isA<StockShortageFailure>()));
+      }
+      final legacy = {...record as Map}
+        ..remove('version')
+        ..remove('checksum');
+      await box.put(box.keys.single, jsonEncode(legacy));
+      expect((await reopened.read('server|1', line))!.applied, isNull);
       record['decision']['Operacao'] = 'outro';
       await box.put(box.keys.single, jsonEncode(record));
       await expectLater(reopened.read('server|1', line), throwsA(isA<StockShortageFailure>()));

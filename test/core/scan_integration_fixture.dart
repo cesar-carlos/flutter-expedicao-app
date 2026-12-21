@@ -36,7 +36,7 @@ SeparationItemRepositoryImpl scanFixture() {
         generation: 1,
       ),
       (row) => review.stage(row),
-      review.review,
+      (row, item) => review.review({...row, 'CodSetorEstoqueUsuario': const int.fromEnvironment('TEST_SECTOR')}, item),
       inbox: RecoveryInbox(),
       isCurrent: (scope) =>
           SocketConfig.isConnected && SocketConfig.sessionId == scope.session && SocketConfig.socketUrl == scope.server,

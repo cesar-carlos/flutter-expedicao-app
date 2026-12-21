@@ -30,7 +30,7 @@ class CartCancellationEvents {
   final _pendingBalances = <(int, int), ({int? owner, String? event})>{};
   final _readingGeneration = <(int, int), int?>{};
   int? _identity;
-  final _listeners = <String, ({bool cart, EventCallback callback})>{};
+  final _listeners = <String, ({bool cart, EventCallback callback, Future<void> Function(int, int)? refresh})>{};
   final DocumentFinalizationEvents? finalizations;
   CartCancellationEvents(
     this.events,
@@ -144,7 +144,7 @@ class CartCancellationEvents {
         );
       }
     }
-    _listeners[listener.id] = (cart: cart, callback: listener.callback);
+    _listeners[listener.id] = (cart: cart, callback: listener.callback, refresh: listener.refreshBalance);
     unawaited(retryPendingBalances());
   }
 
@@ -277,15 +277,8 @@ class CartCancellationEvents {
     if (!requireConfirmation) _pendingBalances[target] = (owner: owner, event: key);
     try {
       if (source == null || source != session?.call()) finalizations?.active.balanceChanged(company, document);
-      if (_listeners.isNotEmpty) {
-        _dispatch(
-          true,
-          null,
-          source,
-          bulkSeparation: {'CodEmpresa': company, 'CodSepararEstoque': document, 'Falta': true},
-        );
-      }
       await Future.wait<void>([
+        _refreshListeners(true, company, document, source),
         if (recover != null) recover(company, document),
         if (retry || requireConfirmation || _listeners.values.any((listener) => !listener.cart))
           documents
@@ -294,7 +287,7 @@ class CartCancellationEvents {
                   ..equals('CodEmpresa', company)
                   ..equals('CodSepararEstoque', document),
               )
-              .then((rows) {
+              .then<void>((rows) async {
                 if (_shortageReads[target] != request ||
                     generation != finalizations?.generation ||
                     finalizations?.acceptsEvents == false) {
@@ -305,7 +298,7 @@ class CartCancellationEvents {
                 if (current.codEmpresa != company || current.codSepararEstoque != document) {
                   throw StateError('Documento divergente após alteração de falta.');
                 }
-                _dispatch(false, current.toJson(), source);
+                await _refreshListeners(false, company, document, source, row: current.toJson());
               }),
       ]);
       if (_shortageReads[target] != request ||
@@ -626,6 +619,34 @@ class CartCancellationEvents {
         stage != '00000' &&
         row['ItensRecuperados'] is int &&
         (row['ItensRecuperados'] as int) <= 99999;
+  }
+
+  Future<void> _refreshListeners(
+    bool cart,
+    int company,
+    int document,
+    String? source, {
+    Map<String, dynamic>? row,
+  }) async {
+    final event = BasicEventModel.create(
+      session: source,
+      eventType: Event.update,
+      data: {
+        'Mutation': [?row],
+        if (!cart) 'ConfirmBalance': true,
+        if (cart) 'BulkSeparation': {'CodEmpresa': company, 'CodSepararEstoque': document, 'Falta': true},
+      },
+    );
+    final listeners = _listeners.values.where((l) => l.cart == cart).toList();
+    await Future.wait<void>(
+      listeners.map((listener) async {
+        final refresh = listener.refresh;
+        if (refresh != null) return refresh(company, document);
+        final callback = listener.callback;
+        if (callback is Future<void> Function(BasicEventModel)) return callback(event);
+        callback(event);
+      }),
+    );
   }
 
   void _dispatch(

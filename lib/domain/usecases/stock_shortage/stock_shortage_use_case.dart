@@ -39,8 +39,22 @@ class StockShortageUseCase {
     bool? applied,
   }) async {
     if (!current()) throw const StockShortageFailure('Sessão alterada. Confira a pendência.');
+    Future<void> verifyStored(bool? expected) async {
+      final latest = await store.read(scope, line);
+      if (!current() ||
+          latest == null ||
+          latest.applied != expected ||
+          latest.loginId != command.loginId ||
+          latest.event != command.event ||
+          latest.payload.length != command.payload.length ||
+          command.payload.entries.any((e) => latest.payload[e.key] != e.value)) {
+        throw const StockShortageFailure('Sessão ou pendência alterada. Consulte os saldos novamente.');
+      }
+    }
+
     final confirmed = applied ?? true;
     if (command.applied == null) {
+      await verifyStored(null);
       await store.write(scope, line, command.decided(confirmed));
       if (!current()) throw const StockShortageFailure('Sessão alterada. Confira a pendência.');
     }
@@ -53,16 +67,7 @@ class StockShortageUseCase {
         cause: error,
       );
     }
-    final latest = await store.read(scope, line);
-    if (!current() ||
-        latest == null ||
-        latest.applied != confirmed ||
-        latest.loginId != command.loginId ||
-        latest.event != command.event ||
-        latest.payload.length != command.payload.length ||
-        command.payload.entries.any((e) => latest.payload[e.key] != e.value)) {
-      throw const StockShortageFailure('Sessão ou pendência alterada. Consulte os saldos novamente.');
-    }
+    await verifyStored(confirmed);
     if (applied != null) {
       await inbox.save(
         scope,
@@ -71,7 +76,7 @@ class StockShortageUseCase {
         command.payload['Operacao'] as String,
         applied ? RecoveryOutcome.shortageApplied : RecoveryOutcome.shortageSealed,
       );
-      if (!current()) throw const StockShortageFailure('Sessão alterada. Confira a pendência.');
+      await verifyStored(confirmed);
     }
     await store.remove(scope, line);
     if (applied != null && current()) await inbox.restore(scope, line.company, command.loginId!, current);

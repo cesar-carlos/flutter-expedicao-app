@@ -661,6 +661,8 @@ antiga ao login atual apenas pela coincidência do usuário do processo.
 sessão e ResponseIn provocam uma única recarga por empresa e separação.
 Após falha, o coletor tenta reler uma vez e guarda em memória a atualização
 para a reconexão ou a próxima abertura da tela na mesma identidade.
+As telas de itens, picking e produtos separados confirmam a recarga. Uma
+leitura adiada, substituída ou com erro não confirma o saldo.
 
 **Concorrência.** O F9 exige exclusividade na linha da demanda desde o início da operação
 até a releitura. As bipagens da linha podem usar a fila enquanto não houver
@@ -668,6 +670,13 @@ F9 em curso. Uma ação incompatível exige nova confirmação do operador.
 Os avisos de recuperação só podem ser apresentados e reconhecidos após
 a baixa da pendência do mesmo UUID, inclusive se o aplicativo reiniciar
 entre a gravação do aviso e a baixa.
+
+**Conferência do saldo.** Na revisão SP, o coletor soma as leituras físicas
+do estágio e consulta `separacao.falta.cobertura` pelo item solicitado e pelo
+setor do operador atual. Para o produto único da bipagem, o servidor compara
+o físico da demanda com a soma de SP e FN em todos os estágios válidos.
+A consulta também verifica a autoria e o vínculo das marcas QE. Ela permanece
+disponível com o F9 desligado. Instale o servidor atualizado antes do coletor.
 
 O recibo SP ou a decisão do resolvedor fica no Hive até confirmar a linha
 da demanda, o saldo e a leitura no estágio exato. Se a consulta falhar após
@@ -696,7 +705,8 @@ falha com `READ_ONLY` antes de acessar o socket, inclusive para saldo zero.
 Os testes de integração usam uma linha já preparada no servidor isolado
 de teste (empresa 1, separação 999999, item 00001, produto 1, unidade UN).
 O destino padrão é `localhost:3001`. Use `--dart-define=TEST_SOCKET_PORT=<porta>`
-para apontar para outra porta local. Reserve a linha para a suíte, sem
+para apontar para outra porta local e `--dart-define=TEST_SECTOR=<setor>`
+para informar o setor cadastrado do usuário de teste (padrão zero). Reserve a linha para a suíte, sem
 bipagens concorrentes. O teste do repositório usa o estágio SE 00001 do
 percurso 1 aberto para o separador 1. Os cenários de bipagem do caso de
 uso também usam 00005, 00011 e 00012. Os testes consultam o saldo após
@@ -840,7 +850,10 @@ O UUID de `Operacao` identifica a gravação mesmo após reconexão.
   estágio para detectar alterações concorrentes. Se a consulta falhar ou
   a sessão mudar, preserva o comando no dispositivo para nova verificação.
   Antes da primeira releitura, o Hive guarda a decisão com operação,
-  ação e linha separadas da mutação original. Após queda com decisão salva,
+  ação e linha separadas da mutação original. A soma de verificação inclui
+  a chave local, login, comando e decisão. Divergências mantêm a pendência
+  bloqueada. Registros antigos sem versão e sem soma de verificação exigem
+  nova resolução por UUID, mesmo com decisão local. Após queda com decisão salva,
   repetir somente as consultas. A consulta `separacao.falta.cobertura` usa
   os cinco filtros de contexto e confere a marca vinculada à linha em
   todos os carrinhos. A falta atual precisa coincidir com o saldo da linha

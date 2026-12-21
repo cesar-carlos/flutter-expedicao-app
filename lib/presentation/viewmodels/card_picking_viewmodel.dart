@@ -499,6 +499,7 @@ class CardPickingViewModel extends ChangeNotifier {
     _cartEventController = CartEventListenerController(
       eventRepository: _cartEventRepository,
       onCartUpdated: _handleCartUpdate,
+      refreshBalance: _refreshBalance,
       onProcessingError: _setError,
     );
     _filtersController = PickingFiltersController(storage: _filtersStorage, onChanged: _safeNotifyListeners);
@@ -1096,6 +1097,25 @@ class CardPickingViewModel extends ChangeNotifier {
   /// Callback do `CartEventListenerController` quando chega evento de
   /// atualização do mesmo carrinho (filtrado pelo controller).
   /// Aqui aplicamos a regra de UI: só notificamos se a situação mudou.
+  Future<void> _refreshBalance(int company, int document) async {
+    final cart = _cart;
+    if (_disposed ||
+        cart == null ||
+        cart.origem.code != 'SE' ||
+        cart.codEmpresa != company ||
+        cart.codOrigem != document) {
+      return;
+    }
+    _resyncDebounce?.cancel();
+    final revision = ++_stageRevision;
+    _stageVerified = false;
+    _safeNotifyListeners();
+    await resyncVisibleDataSilently();
+    if (!_disposed && (!_stageVerified || revision != _stageRevision)) {
+      throw StateError('Releitura do picking pendente.');
+    }
+  }
+
   void _handleCartUpdate(ExpeditionCartRouteInternshipConsultationModel cartData) {
     if (_disposed || _cart == null) return;
 

@@ -399,7 +399,13 @@ class SeparatedProductsViewModel extends ChangeNotifier {
     try {
       // Ver [EventServiceImpl]: com allEvent=false, eventos com Session == socket atual sao ignorados.
       _cartEventRepository.addListener(
-        EventListenerModel(id: _cartUpdateListenerId, event: Event.update, callback: _onCartEvent, allEvent: true),
+        EventListenerModel(
+          id: _cartUpdateListenerId,
+          event: Event.update,
+          callback: _onCartEvent,
+          refreshBalance: _refreshBalance,
+          allEvent: true,
+        ),
       );
 
       _cartEventListenersRegistered = true;
@@ -420,6 +426,24 @@ class SeparatedProductsViewModel extends ChangeNotifier {
       if (kDebugMode) {
         AppLogger.error('Erro ao desregistrar evento de carrinho', tag: 'SeparatedProductsVM', error: e);
       }
+    }
+  }
+
+  Future<void> _refreshBalance(int company, int document) async {
+    final cart = _cartRouteInternshipConsultation;
+    if (_disposed ||
+        cart == null ||
+        cart.origem.code != 'SE' ||
+        cart.codEmpresa != company ||
+        cart.codOrigem != document) {
+      return;
+    }
+    final revision = ++_revision;
+    _verified = false;
+    _safeNotifyListeners();
+    await resyncVisibleDataSilently();
+    if (!_disposed && (!_verified || revision != _revision || _hasError)) {
+      throw StateError('Releitura dos produtos pendente.');
     }
   }
 

@@ -739,6 +739,20 @@ void main() {
       expect(repository.selectCallCount, greaterThan(before));
     });
 
+    test('should acknowledge balance only after the active cart reloads', () async {
+      final cart = buildCart();
+      await viewModel.initializeCart(cart, userModel: buildUserModel());
+      final refresh = eventRepository.listeners.firstWhere((l) => l.refreshBalance != null).refreshBalance!;
+      final before = repository.selectCallCount;
+      await refresh(cart.codEmpresa + 1, cart.codOrigem);
+      expect(repository.selectCallCount, before);
+      repository.onSelect = (_) async => throw StateError('offline');
+      await expectLater(refresh(cart.codEmpresa, cart.codOrigem), throwsStateError);
+      repository.onSelect = (_) async => [buildPendingItem(item: '1', codProduto: 1)];
+      await refresh(cart.codEmpresa, cart.codOrigem);
+      expect(viewModel.items.single.codProduto, 1);
+    });
+
     test('resyncVisibleDataSilently updates items without entering loading state', () async {
       final cart = buildCart();
       final firstItem = buildPendingItem(item: '1', codProduto: 1);

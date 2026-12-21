@@ -1,5 +1,6 @@
 import 'dart:convert';
 
+import 'package:crypto/crypto.dart';
 import 'package:hive/hive.dart';
 
 import 'package:data7_expedicao/domain/models/stock_shortage.dart';
@@ -35,6 +36,17 @@ class StockShortagePendingStore implements IStockShortagePendingStore {
     return result;
   }
 
+  String _checksum(String key, Map record) => sha256
+      .convert(
+        utf8.encode(
+          jsonEncode([
+            key,
+            {...record}..remove('checksum'),
+          ]),
+        ),
+      )
+      .toString();
+
   @override
   Future<StockShortageCommand?> read(String scope, StockShortageLine line) async {
     final text = (await _box()).get(_key(scope, line));
@@ -42,6 +54,10 @@ class StockShortagePendingStore implements IStockShortagePendingStore {
     final raw = jsonDecode(text);
     if (raw is! Map || raw['event'] is! String || raw['payload'] is! Map) {
       throw const StockShortageFailure('Pendência local inválida. Não envie outro lançamento para esta linha.');
+    }
+    final legacy = !raw.containsKey('version') && !raw.containsKey('checksum');
+    if (!legacy && (raw['version'] != 51 || raw['checksum'] != _checksum(_key(scope, line), raw))) {
+      throw const StockShortageFailure('Integridade da pendência F9 divergente. Confira a operação original.');
     }
     final login = raw['loginId'];
     if (login != null && (login is! int || login <= 0)) {
@@ -61,28 +77,29 @@ class StockShortagePendingStore implements IStockShortagePendingStore {
       raw['event'] as String,
       Map<String, dynamic>.from(raw['payload'] as Map),
       loginId: login as int?,
-      applied: decision?['Aplicada'] as bool?,
+      applied: legacy ? null : decision?['Aplicada'] as bool?,
     );
   }
 
   @override
   Future<void> write(String scope, StockShortageLine line, StockShortageCommand command) async {
     final box = await _box();
-    await box.put(
-      _key(scope, line),
-      jsonEncode({
-        'event': command.event,
-        'payload': command.payload,
-        'loginId': ?command.loginId,
-        if (command.applied != null)
-          'decision': {
-            ...line.fields,
-            'event': command.event,
-            'Operacao': command.payload['Operacao'],
-            'Aplicada': command.applied,
-          },
-      }),
-    );
+    final key = _key(scope, line);
+    final record = <String, dynamic>{
+      'version': 51,
+      'event': command.event,
+      'payload': command.payload,
+      'loginId': ?command.loginId,
+      if (command.applied != null)
+        'decision': {
+          ...line.fields,
+          'event': command.event,
+          'Operacao': command.payload['Operacao'],
+          'Aplicada': command.applied,
+        },
+    };
+    record['checksum'] = _checksum(key, record);
+    await box.put(key, jsonEncode(record));
     await box.flush();
   }
 

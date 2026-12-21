@@ -127,7 +127,13 @@ void registerSocketModule(GetIt locator) {
         );
       },
       (row) => locator<ScanReview>().stage(row),
-      (row, item) => locator<ScanReview>().review(row, item),
+      (row, item) async {
+        final user = (await locator<IUserSessionService>().loadUserSession())?.userSystemModel;
+        if (user == null || user.codEmpresa != row['CodEmpresa'] || user.codUsuario != row['CodUsuario']) {
+          throw StateError('Operador alterado durante a revisão da bipagem.');
+        }
+        return locator<ScanReview>().review({...row, 'CodSetorEstoqueUsuario': user.codSetorEstoque ?? 0}, item);
+      },
       inbox: locator<IRecoveryInbox>(),
       isCurrent: (s) {
         final monitor = locator<DocumentFinalizationEvents>();

@@ -189,12 +189,40 @@ void main() {
     final stages = _Stages();
     final lines = InMemorySeparateItemRepository([createTestItem()]);
     final scans = InMemorySeparationItemRepository([scan]);
-    final review = ScanReview(stages, lines, scans);
-    final row = {...scan.toJson(), 'CodUsuario': scan.codSeparador, 'CodCarrinho': 61};
+    final line = createTestItem();
+    final proof = {
+      'CodEmpresa': line.codEmpresa,
+      'CodSepararEstoque': line.codSepararEstoque,
+      'Item': line.item,
+      'CodProduto': line.codProduto,
+      'CodUnidadeMedida': line.codUnidadeMedida,
+      'Falta': '0.0000',
+    };
+    final source = ShortageSocket({
+      'Data': [proof],
+    });
+    final review = ScanReview(stages, lines, scans, socket: source);
+    final row = {...scan.toJson(), 'CodUsuario': scan.codSeparador, 'CodCarrinho': 61, 'CodSetorEstoqueUsuario': 4};
     expect(await review.stage(row), 61);
     await expectLater(review.review(row, scan.item), throwsA(anything));
     await lines.update(createTestItem().copyWith(quantidadeSeparacao: 0.375));
     expect((await review.review(row, scan.item)).active, isTrue);
+    expect(source.sent!['Where'], contains(equals({'key': 'CodSetorEstoqueUsuario', 'value': 4})));
+    source.response = {
+      'Data': [
+        {...proof, 'Falta': '0.0001'},
+      ],
+    };
+    await expectLater(review.review(row, scan.item), throwsA(anything));
+    source.response = {'Error': '[50092] Físico divergente'};
+    await expectLater(review.review(row, scan.item), throwsA(anything));
+    source.response = {
+      'Data': [proof],
+    };
+    final other = scan.copyWith(item: '00002');
+    await scans.insert(other);
+    await expectLater(review.review(row, scan.item), throwsA(anything));
+    await scans.delete(other);
     await expectLater(review.review({...row, 'Quantidade': '0.3751'}, scan.item), throwsA(anything));
     await scans.delete(scan);
     await lines.update(createTestItem());

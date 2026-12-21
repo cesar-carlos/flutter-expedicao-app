@@ -336,6 +336,19 @@ void main() {
     expect(repo.calls, isEmpty);
     expect(repo.resolved, [original]);
   });
+  test('should preserve a replacement when a previous UUID resolves late', () async {
+    final line = shortageContext().line;
+    final original = prepare();
+    final replacement = prepare(correction: true);
+    await store.write('scope', line, original);
+    repo.onResolve = () => store.values['scope/${line.key}'] = replacement;
+    final result = await useCase('scope', line, original, resolveOnly: true);
+    expect(result.isError(), isTrue);
+    expect(await store.read('scope', line), same(replacement));
+    expect(repo.calls, isEmpty);
+    expect(repo.resolved, [original]);
+  });
+
   test('resolve o UUID de falta sem repetir o lançamento', () async {
     repo.result = Failure(const StockShortageFailure('Timeout', code: 'UNCONFIRMED'));
     final command = prepare();

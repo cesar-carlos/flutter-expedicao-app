@@ -8,9 +8,16 @@ class EventListenerModel {
   final String id;
   final Event event;
   final EventCallback callback;
+  final Future<void> Function(int company, int document)? refreshBalance;
   final bool allEvent;
 
-  const EventListenerModel({required this.id, required this.event, required this.callback, this.allEvent = false});
+  const EventListenerModel({
+    required this.id,
+    required this.event,
+    required this.callback,
+    this.refreshBalance,
+    this.allEvent = false,
+  });
 
   @override
   bool operator ==(Object other) {

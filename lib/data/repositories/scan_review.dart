@@ -93,32 +93,7 @@ class ScanReview {
         _invalid();
       }
     }
-    // O servidor cruza ItemSolicitado e ItemMarcaQuebra em todos os carrinhos.
-    // A decisão histórica do UUID não determina o total atual.
-    final where = QueryBuilder();
-    for (final key in ['CodEmpresa', 'CodSepararEstoque', 'Item', 'CodUsuario', 'CodSetorEstoqueUsuario']) {
-      where.equals(key, row[key]);
-    }
-    final coverage = (await SocketRequestHelper.select<ScanPayload>(
-      baseEvent: 'separacao.falta.cobertura',
-      queryBuilder: where,
-      fromJson: (data) => data,
-      socket: socket,
-    )).single;
-    check();
-    if (coverage.length != 6 ||
-        coverage['CodEmpresa'] is! int ||
-        coverage['CodEmpresa'] != line.codEmpresa ||
-        coverage['CodSepararEstoque'] is! int ||
-        coverage['CodSepararEstoque'] != line.codSepararEstoque ||
-        coverage['Item'] != line.item ||
-        coverage['CodProduto'] is! int ||
-        coverage['CodProduto'] != line.codProduto ||
-        coverage['CodUnidadeMedida'] != line.codUnidadeMedida ||
-        line.shortageText == null ||
-        coverage['Falta'] != line.exactShortage.wireValue) {
-      _invalid();
-    }
+    await _coverage(row, line, check);
     final latest = await readLine();
     if (latest.shortageText == null ||
         latest.codProduto != line.codProduto ||
@@ -132,22 +107,46 @@ class ScanReview {
     check();
   }
 
+  Future<void> _coverage(ScanPayload row, SeparateItemModel line, [void Function()? check]) async {
+    // O servidor cruza ItemSolicitado e ItemMarcaQuebra em todos os carrinhos.
+    // A decisão histórica do UUID não determina o total atual.
+    final where = QueryBuilder();
+    for (final key in ['CodEmpresa', 'CodSepararEstoque', 'Item', 'CodUsuario', 'CodSetorEstoqueUsuario']) {
+      where.equals(key, key == 'Item' ? line.item : row[key]);
+    }
+    final coverage = (await SocketRequestHelper.select<ScanPayload>(
+      baseEvent: 'separacao.falta.cobertura',
+      queryBuilder: where,
+      fromJson: (data) => data,
+      socket: socket,
+    )).single;
+    check?.call();
+    if (coverage.length != 6 ||
+        coverage['CodEmpresa'] is! int ||
+        coverage['CodEmpresa'] != line.codEmpresa ||
+        coverage['CodSepararEstoque'] is! int ||
+        coverage['CodSepararEstoque'] != line.codSepararEstoque ||
+        coverage['Item'] != line.item ||
+        coverage['CodProduto'] is! int ||
+        coverage['CodProduto'] != line.codProduto ||
+        coverage['CodUnidadeMedida'] != line.codUnidadeMedida ||
+        coverage['Falta'] != line.exactShortage.wireValue) {
+      _invalid();
+    }
+  }
+
   Future<ScanBalance> review(ScanPayload row, String? item) async {
     final stage = await _readStage(row, opening: false);
     QueryBuilder query() => QueryBuilder()
       ..equals('CodEmpresa', row['CodEmpresa'])
       ..equals('CodSepararEstoque', row['CodSepararEstoque'])
       ..equals('CodProduto', row['CodProduto']);
-    final line = (await lines.select(query()..allRows()))
-        .where(
-          (l) =>
-              l.codEmpresa == row['CodEmpresa'] &&
-              l.codSepararEstoque == row['CodSepararEstoque'] &&
-              l.codProduto == row['CodProduto'] &&
-              l.codUnidadeMedida == row['CodUnidadeMedida'],
-        )
-        .single;
-    if (!validScanItem(line.item) ||
+    final line = (await lines.select(query()..allRows())).single;
+    if (line.codEmpresa != row['CodEmpresa'] ||
+        line.codSepararEstoque != row['CodSepararEstoque'] ||
+        line.codProduto != row['CodProduto'] ||
+        line.codUnidadeMedida != row['CodUnidadeMedida'] ||
+        !validScanItem(line.item) ||
         !line.exactQuantity.isPositive ||
         line.exactPhysical.scaledValue + line.exactShortage.scaledValue > line.exactQuantity.scaledValue) {
       _invalid();
@@ -158,7 +157,19 @@ class ScanReview {
         ..equals('ItemCarrinhoPercurso', row['ItemCarrinhoPercurso'])
         ..allRows(),
     );
+    final seen = <String>{};
+    var physical = BigInt.zero;
     for (final scan in rows) {
+      if (!validScanItem(scan.item) ||
+          !seen.add(scan.item) ||
+          !scan.exactQuantity.isPositive ||
+          !const {'SP', 'FN', 'CA', 'QE'}.contains(scan.situacao.code)) {
+        _invalid();
+      }
+      if (stage.situacao.code != 'CANCELADA' && const {'SP', 'FN'}.contains(scan.situacao.code)) {
+        if (scan.codUnidadeMedida != line.codUnidadeMedida) _invalid();
+        physical += scan.exactQuantity.scaledValue;
+      }
       if (scan.codEmpresa != row['CodEmpresa'] ||
           scan.codSepararEstoque != row['CodSepararEstoque'] ||
           scan.codCarrinhoPercurso != row['CodCarrinhoPercurso'] ||
@@ -175,10 +186,11 @@ class ScanReview {
       }
     }
     // O F8 ou a lixeira pode ter removido a leitura após o commit. Só o UUID prova a autoria.
-    if (rows.where((r) => r.item == item).length > 1) _invalid();
+    if (physical > line.exactPhysical.scaledValue) _invalid();
     final current = rows.where((r) => r.item == item && r.situacao.code == 'SP');
     final active = current.isNotEmpty && stage.situacao.code == 'SEPARANDO';
-    if (active && line.exactPhysical.compareTo(current.single.exactQuantity) < 0) _invalid();
+    // O servidor também confronta o físico da linha única com todas as SP/FN válidas.
+    await _coverage(row, line);
     final latest = (await lines.select(
       query()
         ..equals('Item', line.item)

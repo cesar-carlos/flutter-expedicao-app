@@ -324,7 +324,7 @@ class SeparationItemsViewModel extends ChangeNotifier {
     }
   }
 
-  Future<void> resyncVisibleDataSilently() async {
+  Future<void> resyncVisibleDataSilently({void Function()? onApplied}) async {
     if (_disposed || _separation == null) return;
 
     if (_silentResyncInFlight) {
@@ -346,6 +346,7 @@ class SeparationItemsViewModel extends ChangeNotifier {
       if (!valid()) return;
       _items = result.$1;
       _carts = result.$2;
+      onApplied?.call();
 
       _cartsLoaded = true;
       _clearError();
@@ -657,7 +658,13 @@ class SeparationItemsViewModel extends ChangeNotifier {
       );
 
       _cartEventRepository.addListener(
-        EventListenerModel(id: _cartUpdateListenerId, event: Event.update, callback: _onCartEvent, allEvent: true),
+        EventListenerModel(
+          id: _cartUpdateListenerId,
+          event: Event.update,
+          callback: _onCartEvent,
+          refreshBalance: _refreshBalance,
+          allEvent: true,
+        ),
       );
 
       _cartEventRepository.addListener(
@@ -683,6 +690,13 @@ class SeparationItemsViewModel extends ChangeNotifier {
         AppLogger.error('Erro ao desregistrar evento de carrinho', tag: 'SeparationItemsVM', error: e);
       }
     }
+  }
+
+  Future<void> _refreshBalance(int company, int document) async {
+    if (_disposed || _separation?.codEmpresa != company || _separation?.codSepararEstoque != document) return;
+    var applied = false;
+    await resyncVisibleDataSilently(onApplied: () => applied = true);
+    if (!_disposed && !applied) throw StateError('Releitura dos saldos pendente.');
   }
 
   void _onCartEvent(BasicEventModel event) {

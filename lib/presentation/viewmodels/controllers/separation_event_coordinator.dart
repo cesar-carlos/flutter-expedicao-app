@@ -147,6 +147,7 @@ class SeparationEventCoordinator {
     try {
       _processEventData(event);
     } catch (e, s) {
+      if (event.data?['ConfirmBalance'] == true) rethrow;
       developer.log('Erro ao processar evento de separação', error: e, stackTrace: s);
     }
   }
@@ -174,6 +175,7 @@ class SeparationEventCoordinator {
         }
       }
     } catch (e, s) {
+      if (event.data?['ConfirmBalance'] == true) rethrow;
       developer.log('Erro ao processar evento de separação', error: e, stackTrace: s);
     }
   }
