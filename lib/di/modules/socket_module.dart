@@ -238,6 +238,7 @@ void registerSocketModule(GetIt locator) {
             locator<PendingCartStore>().recover(),
             locator<PendingScans>().recover(),
             recoverShortages(),
+            locator<CartCancellationEvents>().retryPendingBalances(),
           ]);
         }
       },

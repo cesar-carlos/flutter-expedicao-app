@@ -28,6 +28,9 @@ class RecoveryInbox implements IRecoveryInbox {
   Future<void> restore(String scope, int company, int login, bool Function() current) async {
     final box = await _box();
     final prefix = _prefix(scope, company, login);
+    final scans = await Hive.openBox<String>('pending_se_scans');
+    final shortages = await Hive.openBox<String>('stock_shortage_pending');
+    await Future.wait([scans.flush(), shortages.flush()]);
     for (final key in box.keys.whereType<String>().where((k) => k.startsWith(prefix))) {
       if (!current()) return;
       try {
@@ -35,9 +38,29 @@ class RecoveryInbox implements IRecoveryInbox {
         final row = jsonDecode(value);
         if (row['CodEmpresa'] != company) throw StateError('Empresa divergente no aviso.');
         final line = StockShortageLine(company, row['CodSepararEstoque'], row['Item']);
-        bool valid() => current() && box.isOpen && box.get(key) == value;
+        final outcome = RecoveryOutcome.values.byName(row['outcome']);
+        final f9 = outcome == RecoveryOutcome.shortageApplied || outcome == RecoveryOutcome.shortageSealed;
+        final split = scope.lastIndexOf('|');
+        final pending = f9 ? shortages : scans;
+        final pendingKey = f9
+            ? '${Uri.encodeComponent(scope)}/${line.key}'
+            : '${Uri.encodeComponent(scope.substring(0, split))}/$company/${scope.substring(split + 1)}/${line.separation}';
+        // Uma queda pode separar a gravação do aviso e a baixa da pendência.
+        bool valid() {
+          if (!current() || !box.isOpen || box.get(key) != value || !pending.isOpen) return false;
+          final raw = pending.get(pendingKey);
+          if (raw == null) return true;
+          try {
+            final uuid = jsonDecode(raw)[f9 ? 'payload' : 'command']['Operacao'];
+            return uuid is String && uuid.isNotEmpty && uuid.toLowerCase() != key.substring(prefix.length);
+          } catch (_) {
+            return false;
+          }
+        }
+
+        if (!valid()) continue;
         _events.add(
-          RecoveryNotice(key, line, RecoveryOutcome.values.byName(row['outcome']), valid, () async {
+          RecoveryNotice(key, line, outcome, valid, () async {
             if (!valid()) return;
             await box.delete(key);
             await box.flush();

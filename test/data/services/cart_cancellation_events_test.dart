@@ -270,6 +270,36 @@ void main() {
     await expectLater(service.refreshBalance(1, 5, requireConfirmation: true), throwsStateError);
     expect(docs.reads, 3);
   });
+  test('falha remota mantém releitura para reconexão sem novo aviso ou escrita', () async {
+    final docs = _Query(
+      SeparateConsultationModel.fromJson({
+        'CodEmpresa': 1,
+        'CodSepararEstoque': 5,
+        'DataEmissao': '2026-12-12',
+        'Situacao': 'SEPARANDO',
+      }),
+    );
+    final service = CartCancellationEvents(
+      _Events(),
+      _Query(ExpeditionCartRouteInternshipConsultationModel.fromJson({})),
+      docs,
+    );
+    var updates = 0;
+    service.add(EventListenerModel(id: 'list', event: Event.update, callback: (_) => updates++), cart: false);
+    var failures = 0;
+    docs.beforeRead = () {
+      failures++;
+      throw StateError('offline');
+    };
+    await service.refreshBalance(1, 5, source: 'desktop');
+    await Future<void>.delayed(Duration.zero);
+    expect(failures, 2);
+    expect(updates, 0);
+    docs.beforeRead = null;
+    await service.retryPendingBalances();
+    await service.retryPendingBalances();
+    expect(updates, 1);
+  });
   test('SP e saldo da mesma bipagem remota geram uma única recarga', () async {
     final events = _Events();
     final recovered = <(int, int)>[];

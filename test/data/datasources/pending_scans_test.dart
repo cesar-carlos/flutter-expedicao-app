@@ -82,6 +82,7 @@ void main() {
   late ScanScope scope;
   late RecoveryInbox inbox;
   late bool reviewFailed;
+  Future<void> Function()? duringReview;
   late List<String?> reviewed;
   final scan = createTestSeparationItem().copyWith(
     sessionId: 'original',
@@ -93,6 +94,7 @@ void main() {
     (_) async => 61,
     (row, item) async {
       reviewed.add(item);
+      await duringReview?.call();
       if (reviewFailed) throw StateError('Saldo indisponível');
       return (active: active && item != null, present: present && item != null, line: createTestItem());
     },
@@ -106,6 +108,7 @@ void main() {
     inbox = RecoveryInbox();
     socket = _Socket();
     scope = (server: 'local', user: 1, company: 1, login: 11, session: 'original', generation: 1);
+    duringReview = null;
     reviewed = [];
     reviewFailed = false;
   });
@@ -231,7 +234,7 @@ void main() {
     }
   });
 
-  test('arquiva foto antiga incompatível com V51 sem emitir outra bipagem', () async {
+  test('preserva foto antiga incompatível com V51 sem emitir outra bipagem', () async {
     socket.offline = true;
     await expectLater(store().insert(scan), throwsA(anything));
     final box = Hive.box<String>('pending_se_scans');
@@ -241,8 +244,54 @@ void main() {
     socket.events.clear();
     await store().recover();
     expect(socket.events, isEmpty);
+    expect(jsonDecode(box.values.single), old);
+  });
+  for (final applied in [true, false]) {
+    test('preserva decisão adulterada sem reler ou descartar UUID aplicado=$applied', () async {
+      socket
+        ..lose = true
+        ..applied = applied;
+      reviewFailed = true;
+      await expectLater(store().insert(scan), throwsA(anything));
+      final box = Hive.box<String>('pending_se_scans');
+      final pending = jsonDecode(box.values.single);
+      expect(pending.containsKey('item'), isTrue);
+      pending['command']['Quantidade'] = '3.0000';
+      await box.put(box.keys.single, jsonEncode(pending));
+      reviewed.clear();
+      socket.events.clear();
+      reviewFailed = false;
+      await store().recover();
+      expect(box.length, 1);
+      expect(reviewed, isEmpty);
+      expect(socket.events, isEmpty);
+    });
+  }
+  test('alteração no Hive durante a releitura impede apagar outra pendência', () async {
+    duringReview = () async {
+      final box = Hive.box<String>('pending_se_scans');
+      await box.put(box.keys.single, '{}');
+    };
+    await expectLater(store().insert(scan), throwsA(anything));
+    expect(Hive.box<String>('pending_se_scans').values.single, '{}');
+    expect(socket.events, hasLength(1));
+  });
+  test('decisão legada sem integridade exige prova do UUID antes da baixa', () async {
+    socket.offline = true;
+    await expectLater(store().insert(scan), throwsA(anything));
+    final box = Hive.box<String>('pending_se_scans');
+    final old = jsonDecode(box.values.single) as Map;
+    old
+      ..remove('version')
+      ..remove('checksum')
+      ..['item'] = null;
+    await box.put(box.keys.single, jsonEncode(old));
+    socket.events.clear();
+    socket.offline = false;
+    await store().recover();
+    expect(socket.events, ['original separacao.item.bipar.resolver']);
+    expect(reviewed, ['00012']);
     expect(box.isEmpty, isTrue);
-    expect(jsonDecode(Hive.box<String>('invalid_se_scans').values.single), old);
   });
   test('recusa definitiva do contrato dispensa resolver e não prende a próxima leitura', () async {
     socket.rejected = true;

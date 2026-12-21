@@ -55,6 +55,14 @@ void main() {
         await Future<void>.delayed(Duration.zero);
       }
 
+      final shortage = outcome.name.startsWith('shortage');
+      final pending = await Hive.openBox<String>(shortage ? 'stock_shortage_pending' : 'pending_se_scans');
+      final key = shortage ? '${Uri.encodeComponent('server|1')}/1/20/00001' : 'server/1/1/20';
+      final raw = '{"${shortage ? 'payload' : 'command'}":{"Operacao":"$uuid"}}';
+      await pending.put(key, raw);
+      await restore();
+      expect(notices, isEmpty);
+      await pending.delete(key);
       await restore(login: 12);
       await restore(scope: 'server|2');
       await restore(scope: 'other|1');
@@ -63,6 +71,9 @@ void main() {
       await restore();
       expect(notices.single.outcome, outcome);
       expect(notices.single.line.key, line.key);
+      await pending.put(key, raw);
+      await notices.single.acknowledge();
+      await pending.delete(key);
       generation++;
       expect(notices.single.current(), isFalse);
       await notices.single.acknowledge();

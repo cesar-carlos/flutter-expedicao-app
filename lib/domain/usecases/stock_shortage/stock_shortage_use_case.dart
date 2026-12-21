@@ -1,3 +1,4 @@
+import 'package:data7_expedicao/domain/services/separation_line_edits.dart';
 import 'dart:async';
 import 'package:data7_expedicao/domain/services/recovery_inbox.dart';
 import 'package:data7_expedicao/domain/services/active_separations.dart';
@@ -78,7 +79,9 @@ class StockShortageUseCase {
 
   final GuardCartItems? guardItems;
   final EditPermission? beginEdit;
+  final SeparationLineEdits lineEdits;
   StockShortageUseCase({
+    SeparationLineEdits? lineEdits,
     required this.inbox,
     this.beginEdit,
     this.guardItems,
@@ -86,7 +89,7 @@ class StockShortageUseCase {
     required this.repository,
     required this.store,
     required this.newOperation,
-  });
+  }) : lineEdits = lineEdits ?? SeparationLineEdits();
 
   // A resolução não executa a falta. Pode ocorrer mesmo com o documento
   // fechado, sem obter uma autorização para editar ou recriar o lançamento.
@@ -197,7 +200,9 @@ class StockShortageUseCase {
     }
     final key = '$scope/${line.key}';
     if (!_enter(key)) return Failure(const StockShortageFailure('Operação em andamento. Aguarde.'));
+    void Function()? release;
     try {
+      release = lineEdits.acquire(line.company, line.separation, line.item, shortage: true);
       final allowed = beginEdit?.call(line.company, line.separation);
       return await editCartItems(guardItems, line.company, line.separation, () async {
         final pending = await store.read(scope, line);
@@ -252,6 +257,7 @@ class StockShortageUseCase {
         StockShortageFailure(AppFailure.forUser(error), code: 'PENDING_STORAGE', cause: (error: error, stack: stack)),
       );
     } finally {
+      release?.call();
       _inFlight.remove(key)?.complete();
     }
   }

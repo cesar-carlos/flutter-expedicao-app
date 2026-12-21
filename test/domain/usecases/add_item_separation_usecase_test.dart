@@ -1,3 +1,4 @@
+import 'package:data7_expedicao/domain/models/stock_shortage.dart';
 import 'package:data7_expedicao/core/results/index.dart';
 import 'dart:async';
 import 'package:data7_expedicao/core/errors/app_error.dart';
@@ -144,6 +145,24 @@ void main() {
       expect(separationRepo._rows, hasLength(1));
     });
 
+    test('F9 na linha impede SP até liberação sem enfileirar a escrita', () async {
+      final repo = _TrackingSeparationRepo();
+      final uc = AddItemSeparationUseCase(
+        separateItemRepository: ServerBalanceRepository([separateAvailable()], 9),
+        separationItemRepository: repo,
+        userSessionService: FakeUserSessionService(),
+      );
+      final p = baseParams();
+      final release = uc.lineEdits.acquire(p.codEmpresa, p.codSepararEstoque, p.itemSepararEstoque, shortage: true);
+      expect(
+        (await uc(p, userSystem: user())).exceptionOrNull(),
+        isA<StockShortageFailure>().having((e) => e.code, 'code', 'LINE_BUSY'),
+      );
+      expect(repo._rows, isEmpty);
+      release();
+      expect((await uc(p, userSystem: user())).isSuccess(), isTrue);
+      expect(repo._rows, hasLength(1));
+    });
     test('usa o saldo concorrente relido após a bipagem', () async {
       final separationRepo = _TrackingSeparationRepo();
       final uc = AddItemSeparationUseCase(

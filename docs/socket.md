@@ -633,13 +633,23 @@ casas decimais. O recibo repete a linha com o `Item` gerado pelo servidor.
 O coletor aceita códigos positivos até 2147483647 e unidade de 1 a 6
 caracteres sem espaços nas extremidades nem caracteres de controle. Uma
 recusa explícita INVALID_PAYLOAD na emissão encerra a tentativa inválida.
-Uma pendência com login comprovado e código acima do limite ou unidade incompatível
-com a V51 é preservada em `invalid_se_scans` para conferência, sem reenvio.
+Uma foto inválida permanece bloqueada em `pending_se_scans` para revisão.
+O coletor confere a versão e a soma de verificação da foto e da decisão.
+Pendências antigas válidas sem esses campos passam pelo resolvedor do UUID,
+mesmo quando já têm decisão local. Nenhum desses caminhos repete a escrita.
 Pendências com login divergente ou sem identificação do login original
 permanecem bloqueadas para conferência. Não atribuir uma tentativa de versão
 antiga ao login atual apenas pela coincidência do usuário do processo.
 Os avisos remotos de inclusão SP e de atualização de saldo com a mesma
 sessão e ResponseIn provocam uma única recarga por empresa e separação.
+Após falha, o coletor tenta reler uma vez e guarda em memória a atualização
+para a reconexão ou a próxima abertura da tela na mesma identidade.
+O F9 exige exclusividade na linha da demanda desde o início da operação
+até a releitura. As bipagens da linha podem usar a fila enquanto não houver
+F9 em curso. Uma ação incompatível exige nova confirmação do operador.
+Os avisos de recuperação só podem ser apresentados e reconhecidos após
+a baixa da pendência do mesmo UUID, inclusive se o aplicativo reiniciar
+entre a gravação do aviso e a baixa.
 
 O recibo SP ou a decisão do resolvedor fica no Hive até confirmar a linha
 da demanda, o saldo e a leitura no estágio exato. Se a consulta falhar após

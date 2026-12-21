@@ -1,3 +1,4 @@
+import 'package:data7_expedicao/domain/services/separation_line_edits.dart';
 import 'package:data7_expedicao/domain/services/recovery_inbox.dart';
 import 'package:data7_expedicao/domain/services/active_separations.dart';
 import 'package:data7_expedicao/data/repositories/scan_review.dart';
@@ -64,8 +65,10 @@ void registerPickingModule(GetIt locator) {
   );
   locator.registerLazySingleton<IStockShortageRepository>(() => StockShortageRepository());
   locator.registerLazySingleton<IStockShortagePendingStore>(() => StockShortagePendingStore());
+  final lineEdits = SeparationLineEdits();
   locator.registerLazySingleton<StockShortageUseCase>(
     () => StockShortageUseCase(
+      lineEdits: lineEdits,
       inbox: locator<IRecoveryInbox>(),
       review: (command, background, current) async {
         final row = command.payload;
@@ -112,6 +115,7 @@ void registerPickingModule(GetIt locator) {
 
   locator.registerLazySingleton<AddItemSeparationUseCase>(
     () => AddItemSeparationUseCase(
+      lineEdits: lineEdits,
       beginEdit: locator<ActiveSeparations>().beginEdit,
       generation: () => locator<DocumentFinalizationEvents>().generation,
       guardItems: locator<PendingCartStore>().editItems,

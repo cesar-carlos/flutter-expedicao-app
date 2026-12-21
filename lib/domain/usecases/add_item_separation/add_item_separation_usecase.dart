@@ -1,3 +1,4 @@
+import 'package:data7_expedicao/domain/services/separation_line_edits.dart';
 import 'package:data7_expedicao/domain/repositories/i_reviewed_scan_repository.dart';
 import 'package:data7_expedicao/domain/services/active_separations.dart';
 import 'package:data7_expedicao/domain/models/stock_shortage_quantity.dart';
@@ -42,7 +43,9 @@ class AddItemSeparationUseCase {
   final MetricsCollector? _metricsCollector;
   static const _uuid = Uuid();
 
+  final SeparationLineEdits lineEdits;
   AddItemSeparationUseCase({
+    SeparationLineEdits? lineEdits,
     this.beginEdit,
     this.generation,
     this.guardItems,
@@ -51,7 +54,8 @@ class AddItemSeparationUseCase {
     required BasicRepository<SeparationItemModel> separationItemRepository,
     required IUserSessionService userSessionService,
     MetricsCollector? metricsCollector,
-  }) : _separateItemRepository = separateItemRepository,
+  }) : lineEdits = lineEdits ?? SeparationLineEdits(),
+       _separateItemRepository = separateItemRepository,
        _separationItemRepository = separationItemRepository,
        _userSessionService = userSessionService,
        _metricsCollector = metricsCollector;
@@ -67,6 +71,7 @@ class AddItemSeparationUseCase {
     final started = DateTime.now();
     _metricsCollector?.recordOperationStart(operationId);
 
+    void Function()? release;
     try {
       // 1. Validar parâmetros
       if (!params.isValid) {
@@ -75,6 +80,12 @@ class AddItemSeparationUseCase {
         return failure(AddItemSeparationFailure.invalidParams('Parâmetros inválidos: ${errors.join(', ')}'));
       }
 
+      release = lineEdits.acquire(
+        params.codEmpresa,
+        params.codSepararEstoque,
+        params.itemSepararEstoque,
+        shortage: false,
+      );
       // 2. Verificar usuário autenticado (usar fornecido ou carregar)
       final allowed = beginEdit?.call(params.codEmpresa, params.codSepararEstoque);
       final initial = generation?.call();
@@ -131,6 +142,8 @@ class AddItemSeparationUseCase {
       // que `on Exception` nao captura, evitando crash do app.
       _recordOperationEnd(operationId, started, false);
       return failure(AddItemSeparationFailure.unknown('Erro inesperado: $e', Exception(e.toString())));
+    } finally {
+      release?.call();
     }
   }
 

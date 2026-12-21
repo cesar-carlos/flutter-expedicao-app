@@ -142,6 +142,24 @@ void main() {
         selection: {'CodCarrinho': 5, 'CodCarrinhoPercurso': 6, 'ItemCarrinhoPercurso': '00001'},
       );
 
+  test('F9 aguarda todas as bipagens da mesma linha sem bloquear outra', () async {
+    final line = shortageContext().line;
+    final release1 = useCase.lineEdits.acquire(1, 20, line.item, shortage: false);
+    final release2 = useCase.lineEdits.acquire(1, 20, line.item, shortage: false);
+    final other = useCase.lineEdits.acquire(1, 20, '00002', shortage: false);
+    for (final release in [release1, release2]) {
+      expect(
+        (await useCase('scope', line, prepare())).exceptionOrNull(),
+        isA<StockShortageFailure>().having((e) => e.code, 'code', 'LINE_BUSY'),
+      );
+      release();
+    }
+    expect(repo.calls, isEmpty);
+    expect(store.values, isEmpty);
+    await useCase('scope', line, prepare());
+    expect(repo.calls, hasLength(1));
+    other();
+  });
   for (final correction in [true, false]) {
     test('reconexão resolve F9 por UUID original, isolando o operador, correção=$correction', () async {
       final line = shortageContext().line;

@@ -1,3 +1,4 @@
+import 'package:crypto/crypto.dart';
 import 'dart:async';
 import 'package:data7_expedicao/domain/models/stock_shortage.dart';
 import 'package:data7_expedicao/domain/repositories/i_reviewed_scan_repository.dart';
@@ -97,9 +98,31 @@ class PendingScans {
     }
   }
 
+  String _checksum(ScanPayload saved) => sha256
+      .convert(
+        utf8.encode(
+          jsonEncode([
+            saved['version'],
+            saved['command'],
+            saved['login'],
+            saved['demandItem'],
+            saved.containsKey('item'),
+            saved['item'],
+          ]),
+        ),
+      )
+      .toString();
+
+  String _encode(ScanPayload saved) {
+    saved['version'] = 51;
+    saved['checksum'] = _checksum(saved);
+    return jsonEncode(saved);
+  }
+
   Future<void> _resolve(Box<String> box, String key, ScanScope s) async {
     await _check(s);
-    final saved = jsonDecode(box.get(key)!) as ScanPayload;
+    final original = box.get(key)!;
+    final saved = jsonDecode(original) as ScanPayload;
     if (saved['login'] != s.login || saved['command'] is! ScanPayload) {
       throw DataFailure(
         code: 'SCAN_UNCONFIRMED',
@@ -112,24 +135,19 @@ class PendingScans {
         key != '${_prefix(s)}${row['CodSepararEstoque']}') {
       throw _blocked();
     }
-    try {
-      validateScan(row);
-    } on DataFailure catch (error) {
-      // A V51 recusa esses campos antes de registrar o UUID, inclusive no resolver.
-      if (error.code != 'SCAN_OUT_OF_RANGE') rethrow;
-      final archive = await Hive.openBox<String>('invalid_se_scans');
-      await archive.put('$key/${row['Operacao']}', jsonEncode(saved));
-      await archive.flush();
-      await _check(s);
-      await box.delete(key);
-      AppLogger.warning('Bipagem antiga fora do contrato arquivada', tag: 'PendingScans');
-      return;
+    validateScan(row);
+    final legacy = !saved.containsKey('version') && !saved.containsKey('checksum');
+    if (!legacy && (saved['version'] != 51 || saved['checksum'] != _checksum(saved))) {
+      throw DataFailure(
+        code: 'SCAN_UNCONFIRMED',
+        message: 'Pendência de bipagem inconsistente. Preserve os dados e solicite revisão do UUID.',
+      );
     }
-    final item = saved.containsKey('item')
+    final item = !legacy && saved.containsKey('item')
         ? saved['item'] as String?
         : await command.resolve(row, s.session, validate: () async => await scope() == s && isCurrent(s));
     if (item != null && !validScanItem(item)) throw _blocked();
-    await _complete(box, key, s, saved, item, notify: true);
+    await _complete(box, key, s, saved, item, original, notify: true);
     return;
   }
 
@@ -138,18 +156,22 @@ class PendingScans {
     String key,
     ScanScope s,
     ScanPayload saved,
-    String? item, {
+    String? item,
+    String original, {
     required bool notify,
   }) async {
     await _check(s);
     final row = saved['command'] as ScanPayload;
+    if (box.get(key) != original) throw _blocked();
     saved['item'] = item;
-    await box.put(key, jsonEncode(saved));
+    final decision = _encode(saved);
+    await box.put(key, decision);
     await box.flush();
     await _check(s);
     final balance = await review(row, item);
     if (saved['demandItem'] != null && saved['demandItem'] != balance.line.item) throw _blocked();
     await _check(s);
+    if (box.get(key) != decision) throw _blocked();
     final owner = '${s.server}|${s.user}';
     final inform = notify || !balance.active;
     if (inform) {
@@ -169,6 +191,7 @@ class PendingScans {
       );
       await _check(s);
     }
+    if (box.get(key) != decision) throw _blocked();
     await box.delete(key);
     if (inform) await inbox.restore(owner, s.company, s.login, () => isCurrent(s));
     return balance;
@@ -211,7 +234,8 @@ class PendingScans {
       await _check(s);
       if (allowed?.call() == false) throw _blocked();
       final saved = <String, dynamic>{'command': row, 'login': s.login, 'demandItem': ?demandItem};
-      await box.put(key, jsonEncode(saved));
+      final original = _encode(saved);
+      await box.put(key, original);
       await box.flush();
       var emitted = false;
       String? item;
@@ -233,7 +257,7 @@ class PendingScans {
         recovered = true;
         item = await command.resolve(row, s.session, validate: () async => await scope() == s && isCurrent(s));
       }
-      final balance = await _complete(box, key, s, saved, item, notify: recovered);
+      final balance = await _complete(box, key, s, saved, item, original, notify: recovered);
       await _check(s);
       if (item == null || !balance.active || allowed?.call() == false) throw _blocked();
       return (scan: scan.copyWith(item: item), balance: balance.line);

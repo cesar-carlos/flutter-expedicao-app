@@ -27,6 +27,8 @@ class CartCancellationEvents {
   final BasicConsultationRepository<SeparateConsultationModel> documents;
   final _seen = <String>{};
   final _shortageReads = <(int, int), Object>{};
+  final _pendingBalances = <(int, int), ({int? owner, String? event})>{};
+  final _readingGeneration = <(int, int), int?>{};
   int? _identity;
   final _listeners = <String, ({bool cart, EventCallback callback})>{};
   final DocumentFinalizationEvents? finalizations;
@@ -143,6 +145,7 @@ class CartCancellationEvents {
       }
     }
     _listeners[listener.id] = (cart: cart, callback: listener.callback);
+    unawaited(retryPendingBalances());
   }
 
   void remove(String id) {
@@ -237,12 +240,28 @@ class CartCancellationEvents {
     await refreshBalance(company, document, source: event.session, key: key);
   }
 
+  Future<void> retryPendingBalances({(int, int)? only}) async {
+    _pendingBalances.removeWhere((_, pending) => pending.owner != finalizations?.identity);
+    for (final target in _pendingBalances.keys.toList()) {
+      if (finalizations?.acceptsEvents == false) return;
+      final pending = _pendingBalances[target];
+      if ((only != null && target != only) ||
+          pending == null ||
+          pending.owner != finalizations?.identity ||
+          (_shortageReads.containsKey(target) && _readingGeneration[target] == finalizations?.generation)) {
+        continue;
+      }
+      await refreshBalance(target.$1, target.$2, key: pending.event, retry: true);
+    }
+  }
+
   Future<void> refreshBalance(
     int company,
     int document, {
     String? source,
     String? key,
     bool requireConfirmation = false,
+    bool retry = false,
   }) async {
     final generation = finalizations?.generation;
     if (finalizations?.acceptsEvents == false || finalizations?.acceptsCompany(company) == false) {
@@ -253,6 +272,9 @@ class CartCancellationEvents {
     final target = (company, document);
     final request = Object();
     _shortageReads[target] = request;
+    _readingGeneration[target] = generation;
+    final owner = finalizations?.identity;
+    if (!requireConfirmation) _pendingBalances[target] = (owner: owner, event: key);
     try {
       if (source == null || source != session?.call()) finalizations?.active.balanceChanged(company, document);
       if (_listeners.isNotEmpty) {
@@ -265,7 +287,7 @@ class CartCancellationEvents {
       }
       await Future.wait<void>([
         if (recover != null) recover(company, document),
-        if (requireConfirmation || _listeners.values.any((listener) => !listener.cart))
+        if (retry || requireConfirmation || _listeners.values.any((listener) => !listener.cart))
           documents
               .selectConsultation(
                 QueryBuilder()
@@ -286,15 +308,24 @@ class CartCancellationEvents {
                 _dispatch(false, current.toJson(), source);
               }),
       ]);
-      if (requireConfirmation &&
-          (_shortageReads[target] != request ||
-              generation != finalizations?.generation ||
-              finalizations?.acceptsEvents == false)) {
-        throw StateError('Releitura substituída');
+      if (_shortageReads[target] != request ||
+          generation != finalizations?.generation ||
+          finalizations?.acceptsEvents == false) {
+        if (requireConfirmation) throw StateError('Releitura substituída');
+        return;
       }
+      _pendingBalances.remove(target);
     } catch (error, stack) {
       if (requireConfirmation) rethrow;
-      _seen.remove(key);
+      if (_shortageReads[target] == request &&
+          owner == finalizations?.identity &&
+          generation == finalizations?.generation) {
+        if (retry) {
+          _seen.remove(key);
+        } else {
+          scheduleMicrotask(() => unawaited(retryPendingBalances(only: target)));
+        }
+      }
       AppLogger.warning(
         'Pendência mantida após alteração de falta',
         tag: 'CartCancellationEvents',
@@ -302,7 +333,10 @@ class CartCancellationEvents {
         stackTrace: stack,
       );
     } finally {
-      if (_shortageReads[target] == request) _shortageReads.remove(target);
+      if (_shortageReads[target] == request) {
+        _shortageReads.remove(target);
+        _readingGeneration.remove(target);
+      }
     }
   }
 
