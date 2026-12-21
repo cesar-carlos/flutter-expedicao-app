@@ -23,7 +23,7 @@ O [caso de uso de cancelamento](../../lib/domain/usecases/cancel_cart/cancel_car
 exige estágio de separação aberto e verifica as pendências de falta no
 documento. A lixeira individual confirma uma marca. O cancelamento integral
 confirma o conjunto inteiro, inclusive quando vazio. Consulte o
-[contrato de cancelamento](../socket.md#cancelamento-no-servidor-1140)
+[contrato de cancelamento](../socket.md#cancelamento-de-qe-e-do-carrinho)
 para versões, recibos e tratamento de conflitos.
 
 ## Consulta de itens por setor

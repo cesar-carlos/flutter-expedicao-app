@@ -1,11 +1,11 @@
 # Falta de estoque — roteiro de teste manual
 
-Revisado em 15/12/2026. Os cenários abaixo descrevem resultados esperados.
+Os cenários abaixo descrevem resultados esperados.
 A única [validação registrada neste roteiro](#validação-executada--reabertura-da-observação-2026-12-07)
 foi a reabertura da observação no emulador. A integração está em
 [Integração com o servidor](../socket.md#falta-de-estoque-no-exp).
 O contrato de negócio permanece nos documentos do servidor
-`docs/socket/falta-estoque-cliente.md`,
+`docs/socket/bipagem.md`, `docs/socket/falta-estoque-cliente.md`,
 `docs/socket/falta-estoque-correcao-implementacao.md`,
 `docs/socket/cancelamento-carrinho.md` e `docs/socket/salvamento-carrinho.md`.
 
@@ -124,7 +124,7 @@ Usar uma linha com 10 solicitadas, 7 físicas e falta 3 no estágio aberto.
 4. Verificar que o alerta permanece se a releitura falhar. Após atualizar,
    uma nova exclusão exige outra confirmação, agora do total `2,0000`.
 
-### Carrinho inteiro com servidor 1.1.40
+### Cancelamento integral em duas sessões
 
 Em cópia isolada, repetir cada caso com um estágio SE aberto e observar
 uma segunda sessão. A homologação do servidor não substitui este ensaio.
@@ -143,10 +143,12 @@ uma segunda sessão. A homologação do servidor não substitui este ensaio.
 3. Com falta desativada e sem QE, confirmar a lista vazia normalmente.
    Com QE, recusar. Recusar também QE de outro autor mesmo para supervisor,
    estágio fechado por F12, versão inválida e destino divergente.
-4. Simular perda da resposta após commit. Conferir o estágio original,
+4. Simular perda da resposta após commit. Conferir que o coletor usa
+   `separacao.carrinho.cancelar.resolver` com o UUID original e relê estágio,
    autor, físicos, QEs e auditoria CP mesmo se o carrinho já estiver em
-   novo uso. Não repetir. Sem auditoria e ainda aberto, revisar e confirmar
-   novamente. Em divergência, pedir revisão. Forçar falha de releitura e
+   novo uso. Não repetir a gravação. Testar também `Aplicada=false` com
+   estágio aberto e sem auditoria. Exigir revisão antes de nova confirmação.
+   Em divergência, manter a pendência. Forçar falha de releitura e
    conferir que o aviso original permanece tanto na lixeira quanto no
    carrinho. Nenhum erro deve iniciar a sequência antiga de gravações.
 5. Na releitura após cancelamento, conferir cada físico SP e FN pela chave
@@ -262,6 +264,22 @@ Também testar:
   chave persistida antes de nova decisão; não reinserir QE como compensação.
 - Falha ao atualizar após sucesso: informar a falha da consulta, sem apresentar
   a gravação confirmada como desfeita nem incentivar registro duplicado.
+
+### Casos adicionais de recuperação na V51
+
+Use as [regras de recuperação](../socket.md#recuperação-de-sp-e-f9) para
+conferir as mensagens e os pedidos enviados. Prepare os casos de divergência
+em dados sintéticos. Registre o UUID e o item solicitado separadamente do
+item da leitura ou da marca.
+
+| Cenário | Resultado esperado |
+| --- | --- |
+| Alterar o setor do operador entre a consulta e a confirmação do F9 | O servidor recusa o setor desatualizado com `50090`. Atualizar o cadastro antes de iniciar outra operação. |
+| Manter uma bipagem em andamento e iniciar o F9 da mesma linha. Inverter a ordem | A ação incompatível aguarda nova decisão do operador. Nenhuma segunda gravação sai enquanto a linha está ocupada. |
+| Divergir o total da ocorrência e o da marca QE de outro carrinho do produto | A bipagem falha com `50092`. Conferir que não surgiu uma SP e que o saldo físico permaneceu inalterado. |
+| Reiniciar entre a gravação do aviso de recuperação e a baixa da pendência | O aviso do mesmo UUID só fica disponível após concluir a revisão. Confirmar em **Entendi** e verificar que não reaparece. |
+| Receber inclusão e total da mesma bipagem remota e interromper a recarga | A tela agrupa os avisos. Se a segunda leitura falhar, reconectar na mesma identidade e conferir o saldo sem reenviar a bipagem. |
+| Simular uma pendência SP com soma de verificação divergente | A revisão permanece bloqueada. Preservar os dados para análise, sem enviar o comando alterado. |
 
 ## 8. Foco, teclado e scanner
 

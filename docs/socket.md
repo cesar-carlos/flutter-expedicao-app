@@ -3,8 +3,11 @@
 - [Login e usuários](#login-e-usuários)
 - [Consultas e atualizações parciais](#consultas-e-atualizações-parciais)
 - [Erros e emergência](#erros-e-emergência)
-- [Salvamento transacional](#salvamento-transacional)
-- [Falta de estoque](#falta-de-estoque-no-exp) e [cancelamento](#cancelamento-no-servidor-1140)
+- [Cancelamento pelo ERP e bloqueio de edição](#cancelamento-da-separação-pelo-erp)
+- [Abertura](#abertura-transacional), [F7 e F8](#f7-e-f8-por-setor-em-outro-coletor) e [F11](#recuperação-pelo-f11-do-desktop)
+- [Bipagem individual](#bipagem-individual) e [recuperação por UUID](#recuperação-de-sp-e-f9)
+- [Salvamento do carrinho](#salvamento-transacional) e [F12 do documento](#f12-do-documento-de-separação)
+- [Falta de estoque](#falta-de-estoque-no-exp) e [cancelamento](#cancelamento-de-qe-e-do-carrinho)
 
 O contrato de referência fica em `D:\Developer\Node\expedicao-server\docs`.
 Consulte `comunicacao.md`, `socket/protecoes-cliente.md` e `expedicao/regras.md`
@@ -624,6 +627,8 @@ somam quantidade física. O total geral e o de cada separador usam inteiros
 escalados e preservam quatro casas decimais. CA e QE continuam visíveis no histórico. O saldo
 do documento depende da consulta do servidor que exclui estágios cancelados.
 
+## Bipagem individual
+
 A bipagem individual usa exclusivamente `separacao.item.bipar`. O coletor valida
 o estágio SE aberto e persiste no Hive a operação UUID v4 antes da emissão.
 A lista `Mutation` contém uma linha com `CodEmpresa`, `CodSepararEstoque`,
@@ -633,18 +638,31 @@ casas decimais. O recibo repete a linha com o `Item` gerado pelo servidor.
 O coletor aceita códigos positivos até 2147483647 e unidade de 1 a 6
 caracteres sem espaços nas extremidades nem caracteres de controle. Uma
 recusa explícita INVALID_PAYLOAD na emissão encerra a tentativa inválida.
-Uma foto inválida permanece bloqueada em `pending_se_scans` para revisão.
+
+### Recuperação de SP e F9
+
+| Situação | Como prosseguir |
+| --- | --- |
+| Envio sem decisão confirmada | Usar o canal original com sufixo `.resolver`, a mesma operação e os dados originais. Renovar `Session` e `ResponseIn` no envelope. Preservar o `SessionId` enviado no F9. |
+| `Aplicada=true` | Conferir o estado atual. Outra estação pode ter removido a leitura ou corrigido a falta depois da gravação. |
+| `Aplicada=false` | O servidor impede a execução tardia desse UUID. Reler os saldos antes de aceitar uma nova decisão do operador. |
+| Decisão persistida e releitura incompleta | Manter a pendência e repetir apenas as consultas. Para o F9, conferir também a [cobertura das marcas QE](#gravação-sem-resposta). |
+| Aviso de recuperação pendente | Conferir a separação e o item. Reconhecer o resultado em **Entendi**. |
+
+**Integridade da bipagem.** Uma foto inválida permanece bloqueada em `pending_se_scans` para revisão.
 O coletor confere a versão e a soma de verificação da foto e da decisão.
 Pendências antigas válidas sem esses campos passam pelo resolvedor do UUID,
 mesmo quando já têm decisão local. Nenhum desses caminhos repete a escrita.
 Pendências com login divergente ou sem identificação do login original
 permanecem bloqueadas para conferência. Não atribuir uma tentativa de versão
 antiga ao login atual apenas pela coincidência do usuário do processo.
-Os avisos remotos de inclusão SP e de atualização de saldo com a mesma
+
+**Atualização entre coletores.** Os avisos remotos de inclusão SP e de atualização de saldo com a mesma
 sessão e ResponseIn provocam uma única recarga por empresa e separação.
 Após falha, o coletor tenta reler uma vez e guarda em memória a atualização
 para a reconexão ou a próxima abertura da tela na mesma identidade.
-O F9 exige exclusividade na linha da demanda desde o início da operação
+
+**Concorrência.** O F9 exige exclusividade na linha da demanda desde o início da operação
 até a releitura. As bipagens da linha podem usar a fila enquanto não houver
 F9 em curso. Uma ação incompatível exige nova confirmação do operador.
 Os avisos de recuperação só podem ser apresentados e reconhecidos após
@@ -664,6 +682,8 @@ execução tardia. O coletor relê estágio, saldo e leituras. Falha de consulta
 mantém a pendência isolada por servidor, empresa, operador e documento.
 Uma leitura removida posteriormente não é recriada. A resolução não repete a
 bipagem. Use uma versão do servidor que ofereça os comandos e os resolvers.
+
+### Exclusão física e saldo
 
 A exclusão física envia apenas `separacao.item.delete` com a leitura SP.
 O servidor recalcula `QuantidadeSeparacao` sob trava na mesma transação.
@@ -769,13 +789,17 @@ cobre a reabertura da observação em 07/12/2026.
 
 O acesso à tela e à rota exige debug ou `--dart-define=FALTA_ESTOQUE_TESTE=true`.
 Conferir também a versão instalada do servidor e a linhagem da base.
+Os marcos abaixo indicam quando cada recurso entrou no contrato. Para o
+código atual, verificar em todas as instâncias os canais de recuperação
+da V51 e a consulta de cobertura, inclusive após uma reconexão.
 
 | Operação | O que conferir no servidor |
 | --- | --- |
+| Bipar e recuperar SP ou F9 | V000051, `separacao.item.bipar`, os três [resolvedores](#recuperação-de-sp-e-f9) e `separacao.falta.cobertura`. |
 | Registrar e corrigir | Eventos de falta habilitados e contrato de correção V000015 ou equivalente. Na linhagem Estacao V9 limpa, V000016 habilita o contrato sem exigir V000014 e V000015. |
 | Registrar e corrigir compra (`CP`) | O servidor verifica também a V000018 e seu checksum na consulta e na gravação. Em caso de `50090` por migração ausente, inválida ou pendente, solicitar revisão do histórico da base. |
-| Cancelar o carrinho | [Evento da versão 1.1.40](#cancelamento-no-servidor-1140) e cadeia verificada até V000019, inclusive sem QE. |
-| Salvar o carrinho | [Evento de salvamento](#salvamento-transacional) posterior à 1.1.40, inclusive sem QE. |
+| Cancelar o carrinho | [Cancelamento integral](#cancelamento-de-qe-e-do-carrinho) desde a V000019 e resolução por UUID da V000029, inclusive sem QE. |
+| Salvar o carrinho | [Salvamento transacional](#salvamento-transacional), fechamento automático da V000026 e resolução por UUID da V000029. |
 
 ### Registro e correção
 
@@ -853,9 +877,11 @@ O UUID de `Operacao` identifica a gravação mesmo após reconexão.
   do documento. Trocar operador ou URL mantém as pendências isoladas.
   Resolva-as antes de trocar a base por trás da mesma URL.
 
-### Cancelamento no servidor 1.1.40
+<a id="cancelamento-no-servidor-1140"></a>
 
-Confira `socket/cancelamento-carrinho.md` e as migrações até V000019.
+### Cancelamento de QE e do carrinho
+
+Confira `socket/cancelamento-carrinho.md` e os [pré-requisitos atuais](#pré-requisitos-por-operação).
 A homologação em cópia da Copecal não comprova implantação em outras bases.
 O cancelamento integral exige o evento transacional mesmo sem faltas.
 

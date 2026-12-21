@@ -30,7 +30,7 @@ e a [configuração do leitor Android](../scanner-broadcast-android.md).
    usa o saldo retornado, que pode incluir alterações de outros operadores.
    Apenas a prévia da tela inclui as leituras locais ainda na fila.
    A exclusão física também usa uma única mutação seguida de releitura.
-   Consulte o [contrato de gravação](../socket.md#separar-tudo-em-outro-coletor).
+   Consulte o [contrato de gravação](../socket.md#bipagem-individual).
 5. Sem recibo, o coletor resolve o UUID em `separacao.item.bipar.resolver` e consulta as leituras e o saldo sem reenviar
    a operação nem tentar compensar a gravação. Em conflito `50092` ou
    resultado incerto na bipagem, desfaz a indicação
@@ -64,4 +64,4 @@ o recurso está habilitado. A lista de pendentes permite selecionar uma
 linha. Em **Produtos Separados**, a lixeira de uma QE cancela somente
 essa falta. A lista de carrinhos oferece o cancelamento integral.
 Consulte as [permissões](cart-validation-service.md) e o
-[contrato de cancelamento](../socket.md#cancelamento-no-servidor-1140).
+[contrato de cancelamento](../socket.md#cancelamento-de-qe-e-do-carrinho).

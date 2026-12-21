@@ -22,14 +22,10 @@ A restrição `environment.sdk: ^3.9.0` define o limite inferior da linguagem
 Dart. Para reproduzir a resolução das dependências, use o Flutter dos dois
 jobs do [CI](.github/workflows/ci.yml) e o [lockfile](pubspec.lock) versionado.
 
-**Antes de distribuir esta revisão**, confirme que o servidor implementa
-[o salvamento transacional](docs/socket.md#salvamento-transacional).
-A versão 1.1.40 original não contém esse evento.
-
-**Compatibilidade para cancelamento integral:** o coletor requer o servidor
-1.1.40 ou posterior compatível, mesmo em carrinhos sem faltas. Verifique
-[o contrato e as migrações](docs/socket.md#cancelamento-no-servidor-1140)
-antes de distribuir uma nova versão.
+**Antes de distribuir esta revisão**, verifique os [requisitos do servidor](docs/socket.md#pré-requisitos-por-operação)
+em todas as instâncias. Mesmo sem faltas, o coletor usa a [bipagem da V51](docs/socket.md#bipagem-individual),
+o salvamento transacional e a recuperação por UUID. O instalador 1.1.40
+original cobre apenas parte desses recursos.
 
 O registro e a correção de faltas ficam desativados no APK de release padrão.
 Para homologar essas operações, use uma compilação de depuração ou siga o

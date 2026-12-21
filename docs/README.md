@@ -2,7 +2,7 @@
 
 ## Preparar e validar
 
-- [Ambiente de desenvolvimento](../README.md#pre-requisitos) e [validação local e CI](../README.md#validação-local-e-ci)
+- [Ambiente de desenvolvimento](../README.md#pré-requisitos) e [validação local e CI](../README.md#validação-local-e-ci)
 - [Arquitetura](../.cursor/rules/architecture.mdc), [injeção de dependências](../lib/di/README.md) e [testes dos modelos](../test/domain/models/README.md)
 - [Integração HTTP e Socket.IO](socket.md) com referências ao contrato do servidor
 
@@ -14,15 +14,17 @@
 | Conferir setor, permissões, leitura e fechamento | [Separação e picking](separacao/README.md) |
 | Configurar o leitor físico | [Scanner por broadcast no Android](scanner-broadcast-android.md) |
 | Registrar, corrigir ou cancelar faltas | [Roteiro manual e evidências](separacao/falta-estoque-teste-manual.md) |
-| Verificar versões, autoria e resposta perdida | [Cancelamento transacional](socket.md#cancelamento-no-servidor-1140) |
+| Recuperar bipagem ou F9 após queda | [Decisão por UUID e releitura](socket.md#recuperação-de-sp-e-f9) |
+| Cancelar uma marca ou o carrinho inteiro | [Autoria e versões](socket.md#cancelamento-de-qe-e-do-carrinho) |
 
 ## Distribuir
 
-Para compilações com [salvamento transacional](socket.md#salvamento-transacional),
-homologue primeiro o servidor atualizado. As notas abaixo descrevem a
-versão anterior à mudança do salvamento.
+**Código atual.** Confira os [pré-requisitos por operação](socket.md#pré-requisitos-por-operação).
+Homologue o servidor em todas as instâncias antes dos coletores. Teste a
+[bipagem](socket.md#bipagem-individual), a recuperação por UUID e o
+[salvamento](socket.md#salvamento-transacional) também com o F9 desabilitado.
 
-Para a [versão 2.1.9+10](release/RELEASE_NOTES_v2.1.9+10.md), confirme a
+**Referência histórica.** Para a [versão 2.1.9+10](release/RELEASE_NOTES_v2.1.9+10.md), confirme a
 compatibilidade com o servidor 1.1.40 e as migrações até V000019. Teste o
 cancelamento sem faltas em duas sessões, inclusive no APK padrão.
 Confira também o [conteúdo dos arquivos de ambiente](app-update.md#ambiente)
