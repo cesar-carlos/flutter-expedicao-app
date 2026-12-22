@@ -116,7 +116,45 @@ void main() {
     expect(cancelled, 1);
   });
 
+  for (final linked in [true, false]) {
+    test('login manual com vínculo $linked não persiste após falha de ativação', () async {
+      final service = _FakeUserSessionService();
+      final repo = _FakeUserRepository()
+        ..response = LoginResponse(
+          message: 'ok',
+          user: AppUser(codLoginApp: 10, nome: 'Maria', ativo: Situation.ativo, codUsuario: linked ? 1 : null),
+          activate: () async {
+            throw StateError('falha');
+          },
+        );
+      final vm = AuthViewModel(
+        loginUserUseCase: LoginUserUseCase(repo),
+        userSessionService: service,
+        userSystemRepository: _FakeUserSystemRepository(user: _userSystemModel(codUsuario: 1, nomeUsuario: 'Maria')),
+      );
+      await vm.login('Maria', 'Abcd');
+      expect(vm.status, AuthStatus.error);
+      expect(service.savedSessions, isEmpty);
+      expect(vm.currentUser, isNull);
+    });
+  }
+
   group('AuthViewModel.checkAuthStatus', () {
+    test('recusa restauração com outro login vinculado ao mesmo operador', () async {
+      final user = _userSystemModel(codUsuario: 1, nomeUsuario: 'Maria');
+      final service = _FakeUserSessionService(
+        session: AppUser(codLoginApp: 77, ativo: Situation.ativo, nome: 'Maria', codUsuario: 1, userSystemModel: user),
+      );
+      final auth = AuthViewModel(
+        loginUserUseCase: LoginUserUseCase(_FakeUserRepository()),
+        userSessionService: service,
+        userSystemRepository: _FakeUserSystemRepository(user: user),
+      );
+      await auth.checkAuthStatus();
+      expect(auth.status, AuthStatus.unauthenticated);
+      expect(service.session, isNull);
+    });
+
     for (final mode in ['missing', 'denied', 'write', 'invalid']) {
       test('complete session rejected after $mode', () async {
         final user = _userSystemModel(codUsuario: 1, nomeUsuario: 'Maria');
@@ -373,6 +411,7 @@ class _FakeUserRepository implements UserRepository {
 UserSystemModel _userSystemModel({required int codUsuario, required String nomeUsuario}) {
   return UserSystemModel(
     codUsuario: codUsuario,
+    codLoginApp: nomeUsuario == 'Ana' ? 9 : 10,
     nomeUsuario: nomeUsuario,
     ativo: Situation.ativo,
     codEmpresa: 1,

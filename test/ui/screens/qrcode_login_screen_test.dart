@@ -7,6 +7,8 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:provider/provider.dart';
 import 'package:result_dart/result_dart.dart';
 
+import 'package:data7_expedicao/domain/services/session_generation.dart';
+import 'package:data7_expedicao/domain/models/user/system_qrcode_data.dart';
 import 'package:data7_expedicao/core/constants/scan_failure_codes.dart';
 import 'package:data7_expedicao/domain/models/user_system/user_system_list_page.dart';
 import 'package:data7_expedicao/domain/models/pagination/pagination.dart';
@@ -140,6 +142,58 @@ void main() {
       expect(authViewModel.status, AuthStatus.authenticated);
       expect(sessionService.session?.userSystemModel, same(confirmed));
       expect(authViewModel.currentUser?.userSystemModel?.editaCarrinhoOutroUsuario, Situation.inativo);
+    });
+
+    testWidgets('dois toques no mesmo quadro iniciam uma única leitura', (tester) async {
+      final pending = Completer<Result<String>>();
+      scanService.nextResultBuilder = () => pending.future;
+      await tester.pumpWidget(_buildScreen(authViewModel, scanService, registerUseCase));
+      await tester.tap(find.text('Escanear QR Code'));
+      await tester.tap(find.text('Escanear QR Code'));
+      expect(scanService.callCount, 1);
+      pending.complete(Failure(DataFailure(message: 'cancelado')));
+      await tester.pump();
+    });
+
+    for (final leave in [true, false]) {
+      testWidgets('descarta retorno tardio após ${leave ? 'sair da tela' : 'trocar operador'}', (tester) async {
+        final repo = _FakeUserRepository()..pause = Completer<void>();
+        userSystemRepository.user = _userSystemModel(codUsuario: 123, nomeUsuario: 'Maria');
+        scanService.nextResult = Success(_validQrJson);
+        final useCase = RegisterViaQRCodeUseCase(
+          userRepository: repo,
+          userSessionService: sessionService,
+          userSystemRepository: userSystemRepository,
+        );
+        await tester.pumpWidget(_buildScreen(authViewModel, scanService, useCase));
+        await tester.tap(find.text('Escanear QR Code'));
+        await tester.pump();
+        if (leave) {
+          await tester.pumpWidget(const SizedBox());
+        } else {
+          SessionGeneration.advance();
+          sessionService.session = AppUser(codLoginApp: 222, ativo: Situation.ativo, nome: 'Outro');
+        }
+        repo.pause!.complete();
+        await tester.pump();
+        expect(sessionService.session?.codLoginApp, leave ? null : 222);
+        expect(authViewModel.isAuthenticated, false);
+      });
+    }
+
+    testWidgets('sem confirmação da sessão não anuncia sucesso', (tester) async {
+      scanService.nextResult = Success(_validQrJson);
+      registerUseCase.nextResult = Success(
+        RegisterViaQRCodeSuccess(
+          user: AppUser(codLoginApp: 99, ativo: Situation.ativo, nome: 'Maria'),
+        ),
+      );
+      await tester.pumpWidget(_buildScreen(authViewModel, scanService, registerUseCase));
+      await tester.tap(find.text('Escanear QR Code'));
+      await tester.pump();
+      expect(authViewModel.isAuthenticated, false);
+      expect(find.textContaining('Login realizado com sucesso'), findsNothing);
+      expect(find.text('Tentar novamente'), findsOneWidget);
     });
 
     testWidgets('should refresh auth status after successful registration', (tester) async {
@@ -283,7 +337,14 @@ class _FakeUserSystemRepository implements UserSystemRepository {
   }
 }
 
-class _FakeUserRepository implements UserRepository {
+class _FakeUserRepository implements UserRepository, IQRCodeLoginRepository {
+  Completer<void>? pause;
+  @override
+  Future<LoginResponse> loginViaQRCode(SystemQRCodeData qr, {required bool Function() isCurrent}) async {
+    await pause?.future;
+    return login(qr.nomeUsuario, qr.senhaUsuario);
+  }
+
   final logins = <(String, String)>[];
 
   @override
@@ -329,6 +390,7 @@ class _FakeUserRepository implements UserRepository {
 UserSystemModel _userSystemModel({required int codUsuario, required String nomeUsuario}) {
   return UserSystemModel(
     codUsuario: codUsuario,
+    codLoginApp: 99,
     nomeUsuario: nomeUsuario,
     ativo: Situation.ativo,
     codEmpresa: 1,

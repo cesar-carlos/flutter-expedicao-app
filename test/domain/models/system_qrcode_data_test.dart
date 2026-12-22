@@ -89,6 +89,27 @@ void main() {
       });
     }
 
+    for (final (field, value) in <(String, Object?)>[
+      ('CodEmpresa', 1.9),
+      ('CodUsuario', 123.7),
+      ('CodUsuario', '123'),
+      ('CodEmpresa', true),
+      ('SenhaUsuario', 1234),
+      ('SenhaUsuario', 'x' * 21),
+      ('SenhaUsuario', '    '),
+      ('NomeUsuario', 123),
+      ('NomeUsuario', 'x' * 31),
+      ('Ativo', 'N'),
+      ('Ativo', null),
+    ]) {
+      test('rejeita $field inválido com tipo ${value.runtimeType} e tamanho ${value.toString().length}', () {
+        final payload = jsonEncode({...jsonDecode(valid) as Map<String, dynamic>, field: value});
+        for (final text in [payload, encode(payload)]) {
+          expect(SystemQRCodeData.fromQRCodeString(text).isError(), true);
+        }
+      });
+    }
+
     test('retorna sucesso quando JSON contem os campos obrigatorios', () {
       const qrCodeContent = '{"CodUsuario":123,"NomeUsuario":"Maria","SenhaUsuario":"1234","CodEmpresa":1}';
 

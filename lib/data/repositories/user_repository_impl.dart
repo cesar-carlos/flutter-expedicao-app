@@ -1,3 +1,4 @@
+import 'package:data7_expedicao/domain/models/user/system_qrcode_data.dart';
 import 'package:data7_expedicao/data/services/queue_operator.dart';
 import 'dart:io';
 import 'package:data7_expedicao/data/services/queue_revocations.dart';
@@ -12,7 +13,7 @@ import 'package:data7_expedicao/data/dtos/login_response_dto.dart';
 import 'package:data7_expedicao/data/dtos/api_error_dto.dart';
 import 'package:data7_expedicao/domain/repositories/user_repository.dart';
 
-class UserRepositoryImpl implements UserRepository {
+class UserRepositoryImpl implements UserRepository, IQRCodeLoginRepository {
   UserRepositoryImpl({Dio? dio}) : _dioOverride = dio;
 
   final Dio? _dioOverride;
@@ -56,7 +57,17 @@ class UserRepositoryImpl implements UserRepository {
   @override
   Future<LoginResponse> login(String nome, String senha) => _authenticate(nome, senha, session: true);
 
-  Future<LoginResponse> _authenticate(String nome, String senha, {required bool session}) async {
+  @override
+  Future<LoginResponse> loginViaQRCode(SystemQRCodeData qr, {required bool Function() isCurrent}) =>
+      _authenticate(qr.nomeUsuario, qr.senhaUsuario, session: true, qr: qr, isCurrent: isCurrent);
+
+  Future<LoginResponse> _authenticate(
+    String nome,
+    String senha, {
+    required bool session,
+    SystemQRCodeData? qr,
+    bool Function()? isCurrent,
+  }) async {
     final attempt = session ? QueueOperator.beginLogin() : null;
     try {
       if (attempt != null) {
@@ -67,11 +78,15 @@ class UserRepositoryImpl implements UserRepository {
       final loginDto = LoginDto(nome: nome, senha: senha);
 
       final url = '$_baseUrl/expedicao/login-app';
+      if (isCurrent?.call() == false) throw StateError('Leitura encerrada.');
       final client = _dio;
       final response = await client.post(
-        url,
-        data: loginDto.toApiRequest(),
-        options: session ? Options(headers: {'X-Fila': '1'}) : null,
+        qr == null ? url : '$url/qr',
+        data: {
+          ...loginDto.toApiRequest(),
+          if (qr != null) ...{'CodUsuario': qr.codUsuario, 'CodEmpresa': qr.codEmpresa},
+        },
+        options: Options(headers: {if (session) 'X-Fila': '1'}, followRedirects: false),
       );
 
       if (response.statusCode == 200) {
@@ -95,6 +110,20 @@ class UserRepositoryImpl implements UserRepository {
             'Resposta de login em formato invalido (esperava JSON object, recebeu ${data.runtimeType})',
             statusCode: 200,
           );
+        }
+        if (qr != null) {
+          final user = data['user'];
+          if (user is! Map ||
+              user['CodUsuario'] is! int ||
+              user['CodUsuario'] != qr.codUsuario ||
+              user['CodLoginApp'] is! int ||
+              (user['CodLoginApp'] as int) <= 0 ||
+              user['Ativo'] != 'S' ||
+              user['Nome'] is! String ||
+              (user['Nome'] as String).trim().isEmpty ||
+              !QueueOperator.hasTicket) {
+            throw UserApiException('Resposta de autenticação inválida.', statusCode: 409);
+          }
         }
         final loginResponseDto = LoginResponseDto.fromJson(data);
         final result = loginResponseDto.toDomain();
@@ -248,7 +277,7 @@ class UserRepositoryImpl implements UserRepository {
         data: {
           if (linkOperator) 'CodUsuario': appUser.codUsuario,
           if (!linkOperator) 'FotoUsuario': appUser.fotoUsuario,
-          if (!linkOperator && appUser.senha != null) 'Senha': appUser.senha!.toLowerCase(),
+          if (!linkOperator && appUser.senha != null) 'Senha': appUser.senha,
         },
       );
       if (response.statusCode == 200) {
@@ -305,7 +334,6 @@ class UserRepositoryImpl implements UserRepository {
   Future<bool> validateCurrentPassword({required String nome, required String currentPassword}) async {
     try {
       // Usar o endpoint de login para validar a senha atual
-      // A senha já será convertida para lowercase no LoginDto
       await _authenticate(nome, currentPassword, session: false);
       return true; // Se não deu erro, a senha está correta
     } on UserApiException catch (e) {
@@ -349,9 +377,7 @@ class UserRepositoryImpl implements UserRepository {
       final response = await _dio.put(
         url,
         queryParameters: {'CodLoginApp': user.codLoginApp},
-        data: {
-          'Senha': newPassword.toLowerCase(), // Nova senha em lowercase
-        },
+        data: {'Senha': newPassword},
       );
 
       if (response.statusCode == 200) {

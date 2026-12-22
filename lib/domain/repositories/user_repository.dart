@@ -1,5 +1,6 @@
 import 'dart:io';
 
+import 'package:data7_expedicao/domain/models/user/system_qrcode_data.dart';
 import 'package:data7_expedicao/domain/models/user/user_models.dart';
 
 abstract class UserRepository {
@@ -19,4 +20,8 @@ abstract class UserRepository {
   Future<bool> validateCurrentPassword({required String nome, required String currentPassword});
 
   Future<bool> changePassword({required String nome, required String currentPassword, required String newPassword});
+}
+
+abstract interface class IQRCodeLoginRepository {
+  Future<LoginResponse> loginViaQRCode(SystemQRCodeData qr, {required bool Function() isCurrent});
 }

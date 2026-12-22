@@ -121,6 +121,7 @@ class AppRouter {
     if (authStatus == AuthStatus.authenticated) {
       if (currentLocation == splash ||
           currentLocation == login ||
+          currentLocation == qrcodeLogin ||
           currentLocation == register ||
           currentLocation == userSelection) {
         return home;

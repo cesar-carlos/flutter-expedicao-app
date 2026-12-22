@@ -17,7 +17,9 @@ import 'package:data7_expedicao/presentation/viewmodels/register_viewmodel.dart'
 import 'package:data7_expedicao/presentation/viewmodels/user_selection_viewmodel.dart';
 
 void registerAuthModule(GetIt locator) {
-  locator.registerLazySingleton<UserRepository>(() => UserRepositoryImpl());
+  locator.registerLazySingleton<UserRepositoryImpl>(() => UserRepositoryImpl());
+  locator.registerLazySingleton<UserRepository>(() => locator<UserRepositoryImpl>());
+  locator.registerLazySingleton<IQRCodeLoginRepository>(() => locator<UserRepositoryImpl>());
   locator.registerLazySingleton<UserSystemRepository>(() => UserSystemRepositoryImpl());
 
   locator.registerLazySingleton<UserSessionService>(() => UserSessionService());
@@ -28,7 +30,7 @@ void registerAuthModule(GetIt locator) {
 
   locator.registerLazySingleton<RegisterViaQRCodeUseCase>(
     () => RegisterViaQRCodeUseCase(
-      userRepository: locator<UserRepository>(),
+      userRepository: locator<IQRCodeLoginRepository>(),
       userSystemRepository: locator<UserSystemRepository>(),
       userSessionService: locator<IUserSessionService>(),
     ),

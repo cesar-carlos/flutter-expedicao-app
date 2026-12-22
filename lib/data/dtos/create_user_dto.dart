@@ -12,7 +12,7 @@ class CreateUserDto {
   CreateUserDto({required this.nome, required this.senha, this.profileImage, this.codUsuario});
 
   Future<Map<String, dynamic>> toApiRequest() async {
-    final Map<String, dynamic> request = {'Nome': nome.trim(), 'Senha': senha.toLowerCase()};
+    final Map<String, dynamic> request = {'Nome': nome.trim(), 'Senha': senha};
 
     if (codUsuario != null) {
       request['CodUsuario'] = codUsuario!;

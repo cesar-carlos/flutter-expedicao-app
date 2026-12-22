@@ -9,7 +9,7 @@ import 'package:data7_expedicao/presentation/viewmodels/register_viewmodel.dart'
 
 void main() {
   for (final length in [4, 20, 21, 60]) {
-    test('should consistently validate password length $length while preserving lowercase normalization', () async {
+    test('should consistently validate password length $length without changing the password', () async {
       final password = 'A' * length;
       final valid = length <= 20;
       final login = LoginDto(nome: 'user', senha: password);
@@ -32,8 +32,8 @@ void main() {
         }).isSuccess(),
         valid,
       );
-      expect(login.toApiRequest()['Senha'], password.toLowerCase());
-      expect((await create.toApiRequest())['Senha'], password.toLowerCase());
+      expect(login.toApiRequest()['Senha'], password);
+      expect((await create.toApiRequest())['Senha'], password);
     });
   }
   test('should keep the existing minimum password length', () {

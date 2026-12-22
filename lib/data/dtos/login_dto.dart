@@ -5,7 +5,7 @@ class LoginDto {
   LoginDto({required this.nome, required this.senha});
 
   Map<String, dynamic> toApiRequest() {
-    return {'Nome': nome.trim(), 'Senha': senha.toLowerCase()};
+    return {'Nome': nome.trim(), 'Senha': senha};
   }
 
   factory LoginDto.fromDomainParams({required String nome, required String senha}) {

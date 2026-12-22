@@ -58,8 +58,11 @@ class UserSystemApiService extends BaseApiService {
         if (data.containsKey('data') && data['data'] is Map<String, dynamic>) {
           final userData = data['data'] as Map<String, dynamic>;
           final user = UserSystemModel.fromJson(userData);
-          if (user.codUsuario != codUsuario ||
-              (codEmpresa != null && userData['CodEmpresa'] != codEmpresa) ||
+          if (userData['CodUsuario'] is! int ||
+              user.codUsuario != codUsuario ||
+              (userData['CodLoginApp'] != null && (userData['CodLoginApp'] is! int || (user.codLoginApp ?? 0) <= 0)) ||
+              (refreshQueue && user.codLoginApp == null) ||
+              (codEmpresa != null && (userData['CodEmpresa'] is! int || userData['CodEmpresa'] != codEmpresa)) ||
               userData['NomeUsuario'] is! String ||
               user.nomeUsuario.trim().isEmpty) {
             throw const FormatException('Identidade do usuário ausente ou incompatível com a consulta.');

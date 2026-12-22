@@ -88,7 +88,11 @@ class AuthViewModel extends ChangeNotifier {
     try {
       final model = await _userSystemRepository.getUserById(code, codEmpresa: company, refreshQueue: true);
       if (!current()) return;
-      if (model == null || model.ativo != Situation.ativo || model.codEmpresa != company || model.codUsuario != code) {
+      if (model == null ||
+          model.ativo != Situation.ativo ||
+          model.codEmpresa != company ||
+          model.codUsuario != code ||
+          model.codLoginApp != user.codLoginApp) {
         await invalidateCredential?.call();
         return;
       }
@@ -132,6 +136,40 @@ class AuthViewModel extends ChangeNotifier {
   bool get isAuthenticated => _status == AuthStatus.authenticated;
   bool get needsUserSelection => _status == AuthStatus.needsUserSelection;
 
+  Future<bool> confirmQRCodeLogin(AppUser expected, int generation, bool Function() visible) async {
+    bool current() => !_disposed && generation == SessionGeneration.current && !SessionGeneration.changingServer;
+    if (!current()) return false;
+    try {
+      final saved = await _userSessionService.loadUserSession();
+      if (!current()) return false;
+      if (visible() &&
+          saved != null &&
+          saved.isActive &&
+          expected.codLoginApp > 0 &&
+          (expected.codUsuario ?? 0) > 0 &&
+          (expected.userSystemModel?.codEmpresa ?? 0) > 0 &&
+          saved.codLoginApp == expected.codLoginApp &&
+          saved.codUsuario == expected.codUsuario &&
+          saved.userSystemModel?.codEmpresa == expected.userSystemModel?.codEmpresa &&
+          saved.userSystemModel?.codUsuario == expected.codUsuario &&
+          saved.userSystemModel?.codLoginApp == expected.codLoginApp &&
+          saved.userSystemModel?.ativo == Situation.ativo &&
+          (hasCredential?.call(saved) ?? true)) {
+        _currentUser = saved;
+        _username = saved.nome;
+        _errorMessage = '';
+        _status = AuthStatus.authenticated;
+        _confirmed = true;
+        notifyListeners();
+        return current() && isAuthenticated && identical(saved, _currentUser);
+      }
+    } catch (_) {
+      AppLogger.warning('Falha ao confirmar a sessão do QR Code.', tag: 'AuthViewModel');
+    }
+    if (current()) await logout();
+    return false;
+  }
+
   Future<void> checkAuthStatus() async {
     if (const bool.fromEnvironment('INTEGRATION_TEST', defaultValue: false)) {
       _status = AuthStatus.loading;
@@ -159,6 +197,7 @@ class AuthViewModel extends ChangeNotifier {
       }
 
       if (savedUser == null) {
+        _clearInMemorySession();
         _status = AuthStatus.unauthenticated;
         notifyListeners();
         return;
@@ -167,7 +206,7 @@ class AuthViewModel extends ChangeNotifier {
       _currentUser = savedUser;
       _username = savedUser.nome;
 
-      if (savedUser.ativo != Situation.ativo) {
+      if (savedUser.codLoginApp <= 0 || savedUser.ativo != Situation.ativo) {
         await logout();
         return;
       }
@@ -221,34 +260,47 @@ class AuthViewModel extends ChangeNotifier {
     notifyListeners();
 
     LoginResponse? candidate;
+    var generation = SessionGeneration.current;
+    var activating = false;
     try {
       final params = LoginUserParams(nome: username, senha: password);
-      final loginResponse = candidate = await _loginUserUseCase.call(params);
+      final pending = _loginUserUseCase.call(params);
+      generation = SessionGeneration.current;
+      final loginResponse = candidate = await pending;
+      SessionGeneration.check(generation);
 
       if (!loginResponse.isCurrent) return;
       _username = loginResponse.user.nome;
       _currentUser = loginResponse.user;
 
-      if (_requiresUserSelection(loginResponse.user)) {
-        await _userSessionService.saveUserSession(loginResponse.user);
-        await loginResponse.activateSession();
-        _status = AuthStatus.needsUserSelection;
-      } else {
+      final select = _requiresUserSelection(loginResponse.user);
+      if (!select) {
         final loaded = await _loadAndAttachUserSystemModel(isCurrent: () => loginResponse.isCurrent);
-        if (!loginResponse.isCurrent) return;
-        if (loaded) {
-          await loginResponse.activateSession();
-          await _authenticated();
-        } else {
+        if (!loginResponse.isCurrent || generation != SessionGeneration.current) return;
+        if (!loaded) {
           _clearInMemorySession();
           _setError('Nao foi possivel carregar os dados do usuario no sistema. Tente novamente.');
+          return;
         }
       }
+
+      activating = true;
+      await loginResponse.activateSession();
+      SessionGeneration.check(generation);
+      await _userSessionService.saveUserSession(_currentUser!);
+      SessionGeneration.check(generation);
+      if (select) {
+        _status = AuthStatus.needsUserSelection;
+      } else {
+        await _authenticated();
+      }
+      activating = false;
 
       if (_status != AuthStatus.error) {
         _errorMessage = '';
       }
     } on UserApiException catch (e) {
+      if (generation != SessionGeneration.current) return;
       if (e.statusCode == 401) {
         _setError('Credenciais invalidas');
       } else if (e.isValidationError) {
@@ -257,12 +309,19 @@ class AuthViewModel extends ChangeNotifier {
         _setError('Erro no servidor: ${e.message}');
       }
     } catch (e) {
-      _setError('Erro inesperado: $e');
+      if (generation != SessionGeneration.current) return;
+      _setError('Não foi possível concluir o login. Tente novamente.');
     } finally {
-      if (_status == AuthStatus.error && candidate?.isCurrent == true) _clearInMemorySession();
-      await candidate?.cancelIfPending();
-      _isLoginLoading = false;
-      notifyListeners();
+      try {
+        if (_status == AuthStatus.error && generation == SessionGeneration.current) {
+          _clearInMemorySession();
+          if (activating) await _userSessionService.clearUserSession();
+        }
+      } finally {
+        await candidate?.cancelIfPending();
+        _isLoginLoading = false;
+        if (!_disposed) notifyListeners();
+      }
     }
   }
 
@@ -349,7 +408,8 @@ class AuthViewModel extends ChangeNotifier {
         return generation == SessionGeneration.current &&
             identical(original, _currentUser) &&
             original.userSystemModel?.ativo == Situation.ativo &&
-            original.userSystemModel?.codUsuario == original.codUsuario;
+            original.userSystemModel?.codUsuario == original.codUsuario &&
+            original.userSystemModel?.codLoginApp == original.codLoginApp;
       }
       if (generation != SessionGeneration.current || !identical(_currentUser, original)) return false;
 
@@ -364,12 +424,14 @@ class AuthViewModel extends ChangeNotifier {
 
       if ((original.userSystemModel?.codEmpresa != null &&
               original.userSystemModel?.codEmpresa != userSystemModel.codEmpresa) ||
+          userSystemModel.codLoginApp != original.codLoginApp ||
           userSystemModel.codUsuario != original.codUsuario ||
           userSystemModel.ativo != Situation.ativo) {
         return false;
       }
       final updated = original.copyWith(userSystemModel: userSystemModel);
-      await _userSessionService.saveUserSession(updated);
+      // No login manual a sessão só é gravada após ativar a credencial.
+      if (isCurrent == null) await _userSessionService.saveUserSession(updated);
       if (generation != SessionGeneration.current || !identical(_currentUser, original)) return false;
       _currentUser = updated;
       return true;

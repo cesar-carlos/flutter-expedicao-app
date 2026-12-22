@@ -4,6 +4,7 @@ import 'package:material_ui/material_ui.dart';
 import 'package:go_router/go_router.dart';
 import 'package:provider/provider.dart';
 
+import 'package:data7_expedicao/domain/services/session_generation.dart';
 import 'package:data7_expedicao/core/constants/scan_failure_codes.dart';
 import 'package:data7_expedicao/core/localization/localization_extensions.dart';
 import 'package:data7_expedicao/core/results/app_failure.dart';
@@ -28,6 +29,15 @@ class QRCodeLoginScreen extends StatefulWidget {
 
 class _QRCodeLoginScreenState extends State<QRCodeLoginScreen> {
   bool _isProcessing = false;
+  bool _leaving = false;
+
+  bool _visible() => mounted && !_leaving && ModalRoute.of(context)?.isCurrent == true;
+
+  void _leave() {
+    _leaving = true;
+    context.go('/login');
+  }
+
   String? _errorMessage;
 
   CameraBarcodeScanService get _scanService => widget.scanService;
@@ -42,7 +52,7 @@ class _QRCodeLoginScreenState extends State<QRCodeLoginScreen> {
     return Scaffold(
       appBar: CustomAppBar.withoutSocket(
         title: context.l10n.loginSystem,
-        leading: IconButton(icon: const Icon(Icons.arrow_back), onPressed: () => context.go('/login')),
+        leading: IconButton(icon: const Icon(Icons.arrow_back), onPressed: _leave),
       ),
       body: SingleChildScrollView(
         padding: const EdgeInsets.all(24),
@@ -80,10 +90,7 @@ class _QRCodeLoginScreenState extends State<QRCodeLoginScreen> {
                 label: const Text('Tentar novamente'),
                 onPressed: _isProcessing ? null : _startScanFlow,
               ),
-              TextButton(
-                onPressed: _isProcessing ? null : () => context.go('/login'),
-                child: const Text('Voltar ao login'),
-              ),
+              TextButton(onPressed: _isProcessing ? null : _leave, child: const Text('Voltar ao login')),
             ],
             const SizedBox(height: 48),
             Container(
@@ -120,6 +127,7 @@ class _QRCodeLoginScreenState extends State<QRCodeLoginScreen> {
   }
 
   void _startScanFlow() {
+    if (_isProcessing || !_visible()) return;
     unawaited(
       _scanQRCode().catchError((Object error, StackTrace stackTrace) {
         AppLogger.warning(
@@ -138,7 +146,12 @@ class _QRCodeLoginScreenState extends State<QRCodeLoginScreen> {
     _setProcessingState(true);
 
     try {
+      final generation = SessionGeneration.current;
       final scanResult = await _scanService.scan(context);
+      if (!_visible() || generation != SessionGeneration.current || SessionGeneration.changingServer) {
+        _setProcessingState(false);
+        return;
+      }
 
       await scanResult.fold(
         (barcode) async {
@@ -178,7 +191,7 @@ class _QRCodeLoginScreenState extends State<QRCodeLoginScreen> {
     }
 
     try {
-      final params = RegisterViaQRCodeParams(qrCodeData: qrCodeData);
+      final params = RegisterViaQRCodeParams(qrCodeData: qrCodeData, isCurrent: _visible);
       final result = await _registerViaQRCodeUseCase(params);
 
       if (!mounted) {
@@ -224,21 +237,11 @@ class _QRCodeLoginScreenState extends State<QRCodeLoginScreen> {
       return;
     }
 
-    AppLogger.info('Cadastro via QR concluido; atualizando estado de autenticacao', tag: 'QRCodeLoginScreen');
-
-    try {
-      await _updateAuthStatus();
-    } catch (e, stackTrace) {
-      AppLogger.warning(
-        'Cadastro via QR concluido mas atualizacao de auth falhou',
-        tag: 'QRCodeLoginScreen',
-        error: e,
-        stackTrace: stackTrace,
-      );
-      return;
-    }
-
-    if (!mounted) {
+    final auth = context.read<AuthViewModel>();
+    final accepted = await auth.confirmQRCodeLogin(success.user, success.generation, _visible);
+    if (!_visible()) return;
+    if (!accepted || !auth.isAuthenticated || auth.currentUser?.codLoginApp != success.user.codLoginApp) {
+      _setErrorState('Não foi possível confirmar a sessão. Leia o QR Code novamente.');
       return;
     }
 
@@ -305,20 +308,6 @@ class _QRCodeLoginScreenState extends State<QRCodeLoginScreen> {
         error: e,
         stackTrace: stackTrace,
       );
-    }
-  }
-
-  Future<void> _updateAuthStatus() async {
-    if (!mounted) {
-      return;
-    }
-
-    try {
-      final authViewModel = context.read<AuthViewModel>();
-      await authViewModel.checkAuthStatus();
-    } catch (e) {
-      _setErrorState(AppFailure.forUser(e, fallback: 'Erro ao atualizar autenticação.'));
-      rethrow;
     }
   }
 }

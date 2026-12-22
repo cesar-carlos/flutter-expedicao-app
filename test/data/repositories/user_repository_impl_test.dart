@@ -1,3 +1,4 @@
+import 'package:data7_expedicao/domain/models/user/system_qrcode_data.dart';
 import 'package:data7_expedicao/data/services/queue_operator.dart';
 import 'package:dio/dio.dart';
 import 'package:shared_preferences/shared_preferences.dart';
@@ -208,7 +209,43 @@ void main() {
       expect(QueueOperator.available(7), isFalse);
     });
 
-    test('should preserve historical lowercase passwords in login, creation and updates', () async {
+    for (final status in [400, 401, 403, 404, 409, 500, 503]) {
+      test('QR com HTTP $status não repete login nem chama cadastro', () async {
+        final dio = Dio(BaseOptions(baseUrl: 'http://stub.test'));
+        addTearDown(dio.close);
+        final requests = <RequestOptions>[];
+        dio.interceptors.add(
+          InterceptorsWrapper(
+            onRequest: (options, handler) {
+              requests.add(options);
+              handler.reject(
+                DioException(
+                  requestOptions: options,
+                  response: Response(requestOptions: options, statusCode: status),
+                ),
+              );
+            },
+          ),
+        );
+        final qr = SystemQRCodeData.fromJson({
+          'NomeUsuario': 'Ana',
+          'SenhaUsuario': 'AbCd',
+          'CodUsuario': 2,
+          'CodEmpresa': 3,
+        });
+        await expectLater(
+          UserRepositoryImpl(dio: dio).loginViaQRCode(qr, isCurrent: () => true),
+          throwsA(isA<UserApiException>()),
+        );
+        final call = requests.single;
+        expect(call.uri.path, '/expedicao/login-app/qr');
+        expect(call.headers['X-Fila'], '1');
+        expect(call.followRedirects, false);
+        expect(call.data, {'Nome': 'Ana', 'Senha': 'AbCd', 'CodUsuario': 2, 'CodEmpresa': 3});
+      });
+    }
+
+    test('preserva a capitalização até o servidor em login, criação e alterações', () async {
       final sentPasswords = <String>[];
       final dio = Dio(BaseOptions(baseUrl: 'http://stub.test'));
       addTearDown(dio.close);
@@ -235,7 +272,7 @@ void main() {
       final user = (await repo.login('user', 'AnTiGa123')).user;
       await repo.putAppUser(user.copyWith(senha: 'NoVa123'));
       await repo.changePassword(nome: 'user', currentPassword: 'AnTiGa123', newPassword: 'NoVa123');
-      expect(sentPasswords, ['antiga123', 'antiga123', 'antiga123', 'nova123', 'antiga123', 'nova123']);
+      expect(sentPasswords, ['AnTiGa123', 'AnTiGa123', 'AnTiGa123', 'NoVa123', 'AnTiGa123', 'NoVa123']);
     });
 
     test('should reject passwords over 20 characters before issuing requests', () async {

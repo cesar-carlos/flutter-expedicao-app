@@ -130,6 +130,22 @@ class SystemQRCodeData {
         );
       }
 
+      bool isCode(Object? value) => value is int && value > 0 && value <= 2147483647;
+      final name = json['NomeUsuario'];
+      final password = json['SenhaUsuario'];
+      if (!isCode(json['CodEmpresa']) ||
+          !isCode(json['CodUsuario']) ||
+          name is! String ||
+          name.trim().isEmpty ||
+          name.trim().length > 30 ||
+          password is! String ||
+          password.trim().isEmpty ||
+          password.length < 4 ||
+          password.length > 20 ||
+          (json.containsKey('Ativo') && json['Ativo'] != 'S')) {
+        return Failure(const ValidationFailure(message: 'Dados de acesso inválidos. Solicite um novo QR Code no ERP.'));
+      }
+
       final data = SystemQRCodeData.fromJson(json);
       final validationResult = SystemQRCodeDataSchema.safeValidate(data.toMap());
       if (validationResult.isError()) {

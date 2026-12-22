@@ -1,5 +1,4 @@
 import 'package:data7_expedicao/core/results/index.dart';
-import 'package:data7_expedicao/core/utils/app_logger.dart';
 import 'package:data7_expedicao/domain/models/situation/situation_model.dart';
 import 'package:data7_expedicao/domain/models/user/app_user.dart';
 import 'package:data7_expedicao/domain/models/user/login_response.dart';
@@ -14,7 +13,9 @@ import 'package:data7_expedicao/domain/usecases/base_usecase.dart';
 class RegisterViaQRCodeParams {
   final SystemQRCodeData qrCodeData;
 
-  const RegisterViaQRCodeParams({required this.qrCodeData});
+  final bool Function()? isCurrent;
+
+  const RegisterViaQRCodeParams({required this.qrCodeData, this.isCurrent});
 
   bool get isValid => _validateFields().isEmpty;
 
@@ -23,11 +24,14 @@ class RegisterViaQRCodeParams {
   List<String> _validateFields() {
     final errors = <String>[];
 
-    if (qrCodeData.nomeUsuario.trim().isEmpty) {
-      errors.add('Nome de usuario e obrigatorio');
+    if (qrCodeData.ativo != 'S') errors.add('Operador inativo');
+    if (qrCodeData.nomeUsuario.trim().isEmpty || qrCodeData.nomeUsuario.trim().length > 30) {
+      errors.add('Nome de usuário inválido');
     }
-    if (qrCodeData.senhaUsuario.trim().isEmpty) {
-      errors.add('Senha e obrigatoria');
+    if (qrCodeData.senhaUsuario.trim().isEmpty ||
+        qrCodeData.senhaUsuario.length < 4 ||
+        qrCodeData.senhaUsuario.length > 20) {
+      errors.add('Senha inválida');
     }
     if (qrCodeData.codUsuario <= 0) {
       errors.add('Codigo do usuario deve ser maior que zero');
@@ -44,10 +48,10 @@ class RegisterViaQRCodeSuccess {
   final AppUser user;
   final String message;
 
-  const RegisterViaQRCodeSuccess({
-    required this.user,
-    this.message = 'Usuario cadastrado com sucesso via Login System',
-  });
+  final int generation;
+
+  RegisterViaQRCodeSuccess({required this.user, this.message = 'Login realizado com sucesso.'})
+    : generation = SessionGeneration.current;
 }
 
 class RegisterViaQRCodeFailure extends AppFailure {
@@ -60,17 +64,6 @@ class RegisterViaQRCodeFailure extends AppFailure {
     return RegisterViaQRCodeFailure(message: 'QR Code invalido: $details', code: 'INVALID_QRCODE');
   }
 
-  factory RegisterViaQRCodeFailure.wrongPassword() {
-    return const RegisterViaQRCodeFailure(
-      message: 'Usuario ja cadastrado, mas a senha nao confere',
-      code: 'WRONG_PASSWORD',
-    );
-  }
-
-  factory RegisterViaQRCodeFailure.registrationFailed(String details) {
-    return RegisterViaQRCodeFailure(message: 'Falha ao cadastrar: $details', code: 'REGISTRATION_FAILED');
-  }
-
   factory RegisterViaQRCodeFailure.userConfirmationFailed([Object? exception]) {
     return RegisterViaQRCodeFailure(
       message: 'Nao foi possivel confirmar o usuario no sistema apos o login. Tente novamente.',
@@ -78,26 +71,18 @@ class RegisterViaQRCodeFailure extends AppFailure {
       exception: exception is Exception ? exception : Exception(exception?.toString() ?? 'Falha ao confirmar usuario'),
     );
   }
-
-  factory RegisterViaQRCodeFailure.networkError(String details, [Object? exception]) {
-    return RegisterViaQRCodeFailure(
-      message: 'Erro de comunicacao com o servidor: $details',
-      code: 'NETWORK_ERROR',
-      exception: exception is Exception ? exception : Exception(exception?.toString() ?? details),
-    );
-  }
 }
 
 class RegisterViaQRCodeUseCase extends UseCase<RegisterViaQRCodeSuccess, RegisterViaQRCodeParams> {
   RegisterViaQRCodeUseCase({
-    required UserRepository userRepository,
+    required IQRCodeLoginRepository userRepository,
     required UserSystemRepository userSystemRepository,
     required IUserSessionService userSessionService,
   }) : _userRepository = userRepository,
        _userSystemRepository = userSystemRepository,
        _userSessionService = userSessionService;
 
-  final UserRepository _userRepository;
+  final IQRCodeLoginRepository _userRepository;
   final UserSystemRepository _userSystemRepository;
   final IUserSessionService _userSessionService;
 
@@ -105,165 +90,77 @@ class RegisterViaQRCodeUseCase extends UseCase<RegisterViaQRCodeSuccess, Registe
   Future<Result<RegisterViaQRCodeSuccess>> call(RegisterViaQRCodeParams params) async {
     if (!params.isValid) {
       final errors = params.validationErrors.join(', ');
-      AppLogger.warning('QR invalido recebido para login', tag: 'RegisterViaQRCodeUseCase');
       return failure(RegisterViaQRCodeFailure.invalidQRCode(errors));
     }
 
-    final qrData = params.qrCodeData;
-    final userName = qrData.nomeUsuario.trim();
-
-    AppLogger.operation(
-      'Iniciando autenticacao via QR para codUsuario=${qrData.codUsuario}',
-      tag: 'RegisterViaQRCodeUseCase',
-    );
+    final qr = params.qrCodeData;
+    bool visible() => params.isCurrent?.call() ?? true;
+    if (!visible()) return failure(RegisterViaQRCodeFailure.userConfirmationFailed());
 
     LoginResponse? candidate;
+    int? generation;
+    var activating = false;
+    var completed = false;
     try {
-      try {
-        AppLogger.info('Tentando login-app com credenciais do QR', tag: 'RegisterViaQRCodeUseCase');
-        final loginResponse = candidate = await _userRepository.login(userName, qrData.senhaUsuario);
-        if (loginResponse.user.codUsuario != qrData.codUsuario) {
-          return failure(RegisterViaQRCodeFailure.userConfirmationFailed());
-        }
-        final user = await _confirmUserInSystem(
-          codEmpresa: qrData.codEmpresa,
-          codLoginApp: loginResponse.user.codLoginApp,
-          ativo: loginResponse.user.ativo,
-          nome: loginResponse.user.nome,
-          codUsuario: qrData.codUsuario,
-        );
-
-        if (!loginResponse.isCurrent) return failure(RegisterViaQRCodeFailure.userConfirmationFailed());
-        await _userSessionService.saveUserSession(user);
-        await loginResponse.activateSession();
-
-        AppLogger.success('Login via QR confirmado em /usuarios', tag: 'RegisterViaQRCodeUseCase');
-        return success(
-          RegisterViaQRCodeSuccess(user: user, message: 'Bem-vindo de volta, $userName! Login realizado com sucesso.'),
-        );
-      } on UserApiException catch (loginError) {
-        if (loginError.statusCode != 401) {
-          AppLogger.warning(
-            'Falha nao credencial em login-app via QR (status=${loginError.statusCode})',
-            tag: 'RegisterViaQRCodeUseCase',
-            error: loginError,
-          );
-          return failure(RegisterViaQRCodeFailure.networkError(loginError.message, loginError));
-        }
-
-        AppLogger.info(
-          'Login-app retornou 401; tentando create-login-app para codUsuario=${qrData.codUsuario}',
-          tag: 'RegisterViaQRCodeUseCase',
-        );
-
-        try {
-          final generation = SessionGeneration.current;
-          final createResponse = await _userRepository.createUser(
-            nome: userName,
-            senha: qrData.senhaUsuario,
-            profileImage: null,
-            codUsuario: qrData.codUsuario,
-          );
-          SessionGeneration.check(generation);
-          final authenticated = candidate = await _userRepository.login(userName, qrData.senhaUsuario);
-          if (authenticated.user.codLoginApp != createResponse.codLoginApp ||
-              authenticated.user.codUsuario != qrData.codUsuario) {
-            throw UserApiException('Login divergente após cadastro.', statusCode: 401);
-          }
-          final user = await _confirmUserInSystem(
-            codEmpresa: qrData.codEmpresa,
-            codLoginApp: createResponse.codLoginApp,
-            ativo: Situation.fromCodeWithFallback(createResponse.ativo),
-            nome: createResponse.nome,
-            codUsuario: qrData.codUsuario,
-          );
-
-          if (!authenticated.isCurrent) return failure(RegisterViaQRCodeFailure.userConfirmationFailed());
-          await _userSessionService.saveUserSession(user);
-          await authenticated.activateSession();
-
-          AppLogger.success('Cadastro via QR confirmado em /usuarios', tag: 'RegisterViaQRCodeUseCase');
-          return success(
-            RegisterViaQRCodeSuccess(user: user, message: 'Bem-vindo, $userName! Cadastro realizado via Login System.'),
-          );
-        } on UserApiException catch (createError) {
-          if (createError.statusCode == 400 || createError.isValidationError) {
-            AppLogger.warning(
-              'create-login-app falhou com validacao apos 401 no login-app; senha divergente',
-              tag: 'RegisterViaQRCodeUseCase',
-              error: createError,
-            );
-            return failure(RegisterViaQRCodeFailure.wrongPassword());
-          }
-
-          AppLogger.warning(
-            'Falha em create-login-app via QR (status=${createError.statusCode})',
-            tag: 'RegisterViaQRCodeUseCase',
-            error: createError,
-          );
-          return failure(RegisterViaQRCodeFailure.registrationFailed(createError.message));
-        }
+      // O repositório inicia a geração de login antes do primeiro await.
+      final pending = _userRepository.loginViaQRCode(qr, isCurrent: visible);
+      generation = SessionGeneration.current;
+      void check() {
+        SessionGeneration.check(generation!);
+        if (!visible()) throw RegisterViaQRCodeFailure.userConfirmationFailed();
       }
-    } on RegisterViaQRCodeFailure catch (failureResult) {
-      return failure(failureResult);
-    } on UserApiException catch (e) {
-      return failure(RegisterViaQRCodeFailure.networkError(e.message, e));
-    } catch (e, s) {
-      AppLogger.error(
-        'Erro inesperado no fluxo de login via QR',
-        tag: 'RegisterViaQRCodeUseCase',
-        error: e,
-        stackTrace: s,
+
+      final response = candidate = await pending;
+      check();
+      final account = response.user;
+      if (!response.isCurrent || !account.isActive || account.codLoginApp <= 0 || account.codUsuario != qr.codUsuario) {
+        return failure(RegisterViaQRCodeFailure.userConfirmationFailed());
+      }
+      activating = true;
+      await response.activateSession();
+      check();
+      final profile = await _userSystemRepository.getUserById(
+        qr.codUsuario,
+        codEmpresa: qr.codEmpresa,
+        refreshQueue: true,
       );
-      return failure(RegisterViaQRCodeFailure.registrationFailed('Erro inesperado: ${e.toString()}'));
+      check();
+      if (profile == null ||
+          profile.codUsuario != qr.codUsuario ||
+          profile.codEmpresa != qr.codEmpresa ||
+          profile.codLoginApp != account.codLoginApp ||
+          profile.ativo != Situation.ativo) {
+        return failure(RegisterViaQRCodeFailure.userConfirmationFailed());
+      }
+
+      final user = account.copyWith(userSystemModel: profile);
+      await _userSessionService.saveUserSession(user);
+      check();
+      completed = true;
+      return success(RegisterViaQRCodeSuccess(user: user));
+    } on UserApiException catch (error) {
+      if (activating) return failure(RegisterViaQRCodeFailure.userConfirmationFailed());
+      final message = switch (error.statusCode) {
+        401 || 403 => 'Credenciais inválidas ou usuário inativo. Confira o cadastro no ERP.',
+        404 => 'Atualize o servidor para usar o login por QR Code.',
+        409 => 'Vínculo de operador divergente. Confira o cadastro no ERP.',
+        400 => 'Dados de autenticação inválidos. Confira o QR Code.',
+        503 => 'Validação do operador indisponível. Consulte o administrador.',
+        _ => 'Falha ao confirmar o login. Verifique a conexão e tente novamente.',
+      };
+      return failure(RegisterViaQRCodeFailure(message: message, code: 'QR_LOGIN_FAILED'));
+    } catch (_) {
+      return failure(RegisterViaQRCodeFailure.userConfirmationFailed());
     } finally {
-      await candidate?.cancelIfPending();
-    }
-  }
-
-  Future<AppUser> _confirmUserInSystem({
-    required int codEmpresa,
-    required int codLoginApp,
-    required Situation ativo,
-    required String nome,
-    required int codUsuario,
-  }) async {
-    try {
-      AppLogger.info(
-        'Confirmando usuario autenticado via /usuarios para codUsuario=$codUsuario',
-        tag: 'RegisterViaQRCodeUseCase',
-      );
-      final userSystemModel = await _userSystemRepository.getUserById(codUsuario, codEmpresa: codEmpresa);
-
-      if (userSystemModel == null ||
-          userSystemModel.codUsuario != codUsuario ||
-          userSystemModel.codEmpresa != codEmpresa ||
-          userSystemModel.ativo != Situation.ativo ||
-          ativo != Situation.ativo) {
-        AppLogger.warning(
-          'Confirmacao autoritativa retornou null para codUsuario=$codUsuario',
-          tag: 'RegisterViaQRCodeUseCase',
-        );
-        throw RegisterViaQRCodeFailure.userConfirmationFailed();
+      if (!completed) {
+        try {
+          if (activating && generation == SessionGeneration.current) {
+            await _userSessionService.clearUserSession();
+          }
+        } finally {
+          await candidate?.cancelIfPending();
+        }
       }
-
-      return AppUser(
-        codLoginApp: codLoginApp,
-        ativo: ativo,
-        nome: nome,
-        codUsuario: codUsuario,
-        userSystemModel: userSystemModel,
-      );
-    } on RegisterViaQRCodeFailure {
-      rethrow;
-    } catch (e, s) {
-      AppLogger.warning(
-        'Confirmacao autoritativa falhou para codUsuario=$codUsuario',
-        tag: 'RegisterViaQRCodeUseCase',
-        error: e,
-        stackTrace: s,
-      );
-      throw RegisterViaQRCodeFailure.userConfirmationFailed(e);
     }
   }
 }
