@@ -13,6 +13,7 @@ import 'package:data7_expedicao/domain/models/stock_shortage_quantity.dart';
 import 'package:data7_expedicao/presentation/viewmodels/card_picking_viewmodel.dart';
 import 'package:data7_expedicao/ui/widgets/card_picking/stock_shortage_button.dart';
 import 'package:data7_expedicao/ui/widgets/common/dialog_routes.dart';
+import 'package:data7_expedicao/ui/widgets/common/feedback/action_feedback.dart';
 
 class PickingItemCard extends StatelessWidget {
   final SeparateItemConsultationModel item;
@@ -404,8 +405,6 @@ class PickingItemCard extends StatelessWidget {
     if (!messenger.mounted) return;
     final message = result.message;
     final color = result.isSuccess ? AppColors.success : AppColors.error;
-    messenger.showSnackBar(
-      SnackBar(content: Text(message), backgroundColor: color, duration: UIConstants.snackBarShortDuration),
-    );
+    messenger.showMessage(message, color: color, duration: UIConstants.snackBarShortDuration);
   }
 }

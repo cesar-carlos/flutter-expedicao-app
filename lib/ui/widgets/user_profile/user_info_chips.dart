@@ -1,8 +1,9 @@
 import 'package:material_ui/material_ui.dart';
 import 'package:data7_expedicao/core/theme/app_colors.dart';
 
-import 'package:data7_expedicao/domain/models/user/app_user.dart';
 import 'package:data7_expedicao/domain/models/situation/situation_model.dart';
+import 'package:data7_expedicao/domain/models/user/app_user.dart';
+import 'package:data7_expedicao/ui/widgets/user_profile/profile_access.dart';
 import 'package:data7_expedicao/ui/widgets/user_profile/widgets/index.dart';
 
 class UserInfoChips extends StatefulWidget {
@@ -22,6 +23,7 @@ class _UserInfoChipsState extends State<UserInfoChips> {
   @override
   Widget build(BuildContext context) {
     final user = widget.user;
+    final access = ProfileAccess(user.userSystemModel);
 
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -44,7 +46,7 @@ class _UserInfoChipsState extends State<UserInfoChips> {
         _buildExpandableSection(
           context,
           title: 'Informações Corporativas',
-          subtitle: _buildCorporateSummary(user),
+          subtitle: _buildCorporateSummary(user, access),
           icon: Icons.business,
           iconBackgroundColor: Theme.of(context).colorScheme.secondaryContainer,
           iconColor: Theme.of(context).colorScheme.secondary,
@@ -59,7 +61,9 @@ class _UserInfoChipsState extends State<UserInfoChips> {
         _buildExpandableSection(
           context,
           title: 'Permissões e Acessos',
-          subtitle: _buildPermissionsSummary(user),
+          subtitle: user.userSystemModel == null
+              ? 'Permissões indisponíveis'
+              : '${access.granted} de ${access.permissions.length} permissões liberadas',
           icon: Icons.security,
           iconBackgroundColor: Theme.of(context).colorScheme.tertiaryContainer,
           iconColor: Theme.of(context).colorScheme.tertiary,
@@ -69,7 +73,9 @@ class _UserInfoChipsState extends State<UserInfoChips> {
               _isPermissionsExpanded = !_isPermissionsExpanded;
             });
           },
-          child: _buildPermissionsSection(context, user),
+          child: user.userSystemModel == null
+              ? const SizedBox.shrink()
+              : PermissionsGrid(permissions: access.permissions),
         ),
       ],
     );
@@ -344,91 +350,14 @@ class _UserInfoChipsState extends State<UserInfoChips> {
     );
   }
 
-  Widget _buildPermissionsSection(BuildContext context, AppUser user) {
-    final systemData = user.userSystemModel;
-
-    if (systemData == null) return const SizedBox.shrink();
-
-    final permissions = [
-      PermissionData(
-        title: 'Separar Fora da Sequência',
-        description: 'Permite executar separações sem seguir a ordem padrão',
-        icon: Icons.inventory_2,
-        hasPermission: systemData.permiteSepararForaSequencia == Situation.ativo,
-      ),
-      PermissionData(
-        title: 'Visualizar Todas as Separações',
-        description: 'Permite visualizar separações além da fila operacional',
-        icon: Icons.visibility,
-        hasPermission: systemData.visualizaTodasSeparacoes == Situation.ativo,
-      ),
-      PermissionData(
-        title: 'Conferir Fora da Sequência',
-        description: 'Permite realizar conferências sem seguir a ordem padrão',
-        icon: Icons.checklist,
-        hasPermission: systemData.permiteConferirForaSequencia == Situation.ativo,
-      ),
-      PermissionData(
-        title: 'Visualizar Todas as Conferências',
-        description: 'Permite acompanhar todas as conferências disponíveis',
-        icon: Icons.fact_check_outlined,
-        hasPermission: systemData.visualizaTodasConferencias == Situation.ativo,
-      ),
-      PermissionData(
-        title: 'Armazenar Fora da Sequência',
-        description: 'Permite armazenar itens sem seguir a ordem operacional',
-        icon: Icons.warehouse,
-        hasPermission: systemData.permiteArmazenarForaSequencia == Situation.ativo,
-      ),
-      PermissionData(
-        title: 'Visualizar Todas as Armazenagens',
-        description: 'Permite visualizar armazenagens além da fila padrão',
-        icon: Icons.inventory_outlined,
-        hasPermission: systemData.visualizaTodasArmazenagem == Situation.ativo,
-      ),
-      PermissionData(
-        title: 'Editar Carrinhos de Outros',
-        description: 'Permite editar carrinhos vinculados a outros usuários',
-        icon: Icons.shopping_cart,
-        hasPermission: systemData.editaCarrinhoOutroUsuario == Situation.ativo,
-      ),
-      PermissionData(
-        title: 'Salvar Carrinhos de Outros',
-        description: 'Permite concluir o salvamento de carrinhos de terceiros',
-        icon: Icons.save_outlined,
-        hasPermission: systemData.salvaCarrinhoOutroUsuario == Situation.ativo,
-      ),
-      PermissionData(
-        title: 'Excluir Carrinhos de Outros',
-        description: 'Permite excluir carrinhos vinculados a outros usuários',
-        icon: Icons.delete_outline,
-        hasPermission: systemData.excluiCarrinhoOutroUsuario == Situation.ativo,
-      ),
-      PermissionData(
-        title: 'Escaneamento de Prateleira',
-        description: 'Obrigar escaneamento de prateleira na expedição',
-        icon: Icons.qr_code_scanner,
-        hasPermission: systemData.expedicaoObrigaEscanearPrateleira == Situation.ativo,
-      ),
-      PermissionData(
-        title: 'Entrega em Balcão Pré-venda',
-        description: 'Permite operação de entrega em balcão para pré-venda',
-        icon: Icons.storefront_outlined,
-        hasPermission: systemData.expedicaoEntregaBalcaoPreVenda == Situation.ativo,
-      ),
-    ];
-
-    return PermissionsGrid(permissions: permissions);
-  }
-
-  String _buildCorporateSummary(AppUser user) {
+  String _buildCorporateSummary(AppUser user, ProfileAccess access) {
     final systemData = user.userSystemModel;
 
     if (systemData == null) {
       return 'Dados corporativos indisponíveis';
     }
 
-    final linkedSectors = _countLinkedSectors(systemData);
+    final linkedSectors = access.linkedSectors;
     final hasCompany = systemData.codEmpresa != null || systemData.nomeEmpresa != null;
 
     if (hasCompany) {
@@ -436,51 +365,5 @@ class _UserInfoChipsState extends State<UserInfoChips> {
     }
 
     return '$linkedSectors setores vinculados';
-  }
-
-  String _buildPermissionsSummary(AppUser user) {
-    final systemData = user.userSystemModel;
-    if (systemData == null) {
-      return 'Permissões indisponíveis';
-    }
-
-    final grantedPermissions = _countGrantedPermissions(systemData);
-    return '$grantedPermissions de 11 permissões liberadas';
-  }
-
-  int _countLinkedSectors(dynamic systemData) {
-    int total = 0;
-
-    if (systemData.nomeSetorEstoque != null) {
-      total++;
-    }
-
-    if (systemData.nomeSetorConferencia != null) {
-      total++;
-    }
-
-    if (systemData.nomeSetorArmazenagem != null) {
-      total++;
-    }
-
-    return total;
-  }
-
-  int _countGrantedPermissions(dynamic systemData) {
-    final permissions = [
-      systemData.permiteSepararForaSequencia,
-      systemData.visualizaTodasSeparacoes,
-      systemData.permiteConferirForaSequencia,
-      systemData.visualizaTodasConferencias,
-      systemData.permiteArmazenarForaSequencia,
-      systemData.visualizaTodasArmazenagem,
-      systemData.editaCarrinhoOutroUsuario,
-      systemData.salvaCarrinhoOutroUsuario,
-      systemData.excluiCarrinhoOutroUsuario,
-      systemData.expedicaoObrigaEscanearPrateleira,
-      systemData.expedicaoEntregaBalcaoPreVenda,
-    ];
-
-    return permissions.where((permission) => permission == Situation.ativo).length;
   }
 }

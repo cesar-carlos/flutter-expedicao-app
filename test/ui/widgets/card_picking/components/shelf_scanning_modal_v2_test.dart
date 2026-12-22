@@ -22,7 +22,7 @@ import 'package:data7_expedicao/presentation/viewmodels/config_viewmodel.dart';
 import 'package:data7_expedicao/presentation/viewmodels/servidor_emergencia_viewmodel.dart';
 import 'package:data7_expedicao/ui/widgets/card_picking/components/shelf_scanning_modal_v2.dart';
 import 'package:data7_expedicao/ui/widgets/card_picking/picking_card_scan.dart';
-import 'package:data7_expedicao/ui/widgets/card_picking/widgets/barcode_scanner_card_optimized.dart';
+import 'package:data7_expedicao/ui/widgets/card_picking/widgets/barcode_scanner_card.dart';
 import 'package:data7_expedicao/ui/widgets/common/dialog_routes.dart';
 import 'package:data7_expedicao/ui/widgets/common/servidor_emergencia_host.dart';
 
@@ -90,7 +90,7 @@ void main() {
         ),
       );
       TextField field() => tester.widget<TextField>(
-        find.descendant(of: find.byType(BarcodeScannerCardOptimized), matching: find.byType(TextField)),
+        find.descendant(of: find.byType(BarcodeScannerCard), matching: find.byType(TextField)),
       );
       await tester.pump(const Duration(milliseconds: 200));
       warnings.send('Primeiro');

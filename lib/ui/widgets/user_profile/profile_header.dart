@@ -1,11 +1,11 @@
 import 'package:material_ui/material_ui.dart';
 
+import 'package:data7_expedicao/core/theme/app_colors.dart';
 import 'package:data7_expedicao/domain/models/user/app_user.dart';
 import 'package:data7_expedicao/domain/models/user_system_models.dart';
-import 'package:data7_expedicao/domain/models/situation/situation_model.dart';
 import 'package:data7_expedicao/presentation/viewmodels/profile_viewmodel.dart';
 import 'package:data7_expedicao/ui/widgets/user_profile/editable_avatar.dart';
-import 'package:data7_expedicao/core/theme/app_colors.dart';
+import 'package:data7_expedicao/ui/widgets/user_profile/profile_access.dart';
 
 class ProfileHeader extends StatelessWidget {
   final ProfileViewModel viewModel;
@@ -22,6 +22,7 @@ class ProfileHeader extends StatelessWidget {
       return const SizedBox.shrink();
     }
 
+    final access = ProfileAccess(user.userSystemModel);
     return Container(
       margin: const EdgeInsets.only(bottom: 24),
       decoration: BoxDecoration(
@@ -121,13 +122,13 @@ class ProfileHeader extends StatelessWidget {
                       context,
                       icon: Icons.account_tree_outlined,
                       label: 'Setores',
-                      value: '${_countLinkedSectors(user.userSystemModel)} vinculados',
+                      value: '${access.linkedSectors} vinculados',
                     ),
                     _buildSummaryChip(
                       context,
                       icon: Icons.verified_user_outlined,
                       label: 'Acessos',
-                      value: '${_countGrantedPermissions(user.userSystemModel)} liberados',
+                      value: '${access.granted} liberados',
                     ),
                   ],
                 ),
@@ -237,49 +238,5 @@ class ProfileHeader extends StatelessWidget {
     }
 
     return 'Não vinculada';
-  }
-
-  int _countLinkedSectors(UserSystemModel? systemData) {
-    if (systemData == null) {
-      return 0;
-    }
-
-    int total = 0;
-
-    if (systemData.nomeSetorEstoque != null) {
-      total++;
-    }
-
-    if (systemData.nomeSetorConferencia != null) {
-      total++;
-    }
-
-    if (systemData.nomeSetorArmazenagem != null) {
-      total++;
-    }
-
-    return total;
-  }
-
-  int _countGrantedPermissions(UserSystemModel? systemData) {
-    if (systemData == null) {
-      return 0;
-    }
-
-    final permissions = [
-      systemData.permiteSepararForaSequencia,
-      systemData.visualizaTodasSeparacoes,
-      systemData.permiteConferirForaSequencia,
-      systemData.visualizaTodasConferencias,
-      systemData.permiteArmazenarForaSequencia,
-      systemData.visualizaTodasArmazenagem,
-      systemData.editaCarrinhoOutroUsuario,
-      systemData.salvaCarrinhoOutroUsuario,
-      systemData.excluiCarrinhoOutroUsuario,
-      systemData.expedicaoObrigaEscanearPrateleira,
-      systemData.expedicaoEntregaBalcaoPreVenda,
-    ];
-
-    return permissions.where((permission) => permission == Situation.ativo).length;
   }
 }

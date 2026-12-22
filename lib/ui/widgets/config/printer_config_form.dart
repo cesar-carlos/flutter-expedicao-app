@@ -3,12 +3,14 @@ import 'dart:async';
 import 'package:material_ui/material_ui.dart';
 import 'package:provider/provider.dart';
 
-import 'package:data7_expedicao/core/utils/app_logger.dart';
 import 'package:data7_expedicao/core/localization/localization_extensions.dart';
 import 'package:data7_expedicao/core/theme/theme_extensions.dart';
+import 'package:data7_expedicao/core/utils/app_logger.dart';
 import 'package:data7_expedicao/domain/models/printer_config.dart';
 import 'package:data7_expedicao/presentation/viewmodels/config_viewmodel.dart';
+import 'package:data7_expedicao/ui/widgets/common/dialogs/confirmation_dialog.dart';
 import 'package:data7_expedicao/ui/widgets/common/error_message.dart';
+import 'package:data7_expedicao/ui/widgets/common/feedback/action_feedback.dart';
 import 'package:data7_expedicao/ui/widgets/config/printer_config_form/index.dart';
 
 class PrinterConfigForm extends StatefulWidget {
@@ -27,12 +29,7 @@ class _PrinterConfigFormState extends State<PrinterConfigForm> {
       final vm = context.read<ConfigViewModel>();
       unawaited(
         vm.loadPrinters().catchError((Object e, StackTrace s) {
-          AppLogger.warning(
-            'Falha ao carregar impressoras',
-            tag: 'PrinterConfigForm',
-            error: e,
-            stackTrace: s,
-          );
+          AppLogger.warning('Falha ao carregar impressoras', tag: 'PrinterConfigForm', error: e, stackTrace: s);
         }),
       );
     });
@@ -245,9 +242,7 @@ class _PrinterConfigFormState extends State<PrinterConfigForm> {
     final colorScheme = Theme.of(context).colorScheme;
     final backgroundColor = result.isSuccess ? colorScheme.tertiary : colorScheme.error;
 
-    ScaffoldMessenger.of(context).showSnackBar(
-      SnackBar(content: Text(result.message), backgroundColor: backgroundColor, duration: const Duration(seconds: 4)),
-    );
+    ScaffoldMessenger.of(context).showMessage(result.message, color: backgroundColor);
   }
 
   Future<void> _discoverPrinters() async {
@@ -264,9 +259,7 @@ class _PrinterConfigFormState extends State<PrinterConfigForm> {
         ? (result.addedCount > 0 ? successColor : colorScheme.primary)
         : colorScheme.error;
 
-    ScaffoldMessenger.of(context).showSnackBar(
-      SnackBar(content: Text(result.message), backgroundColor: backgroundColor, duration: const Duration(seconds: 4)),
-    );
+    ScaffoldMessenger.of(context).showMessage(result.message, color: backgroundColor);
   }
 
   Future<void> _showAdvancedDiscoveryDialog() async {
@@ -276,18 +269,19 @@ class _PrinterConfigFormState extends State<PrinterConfigForm> {
       return;
     }
 
-    final result = await showDialog<AdvancedDiscoveryResult>(
-      context: context,
-      builder: (dialogContext) => AdvancedDiscoveryDialog(initialPrefix: suggestedPrefix ?? ''),
-    ).catchError((Object e, StackTrace s) {
-      AppLogger.warning(
-        'Falha ao exibir dialog de descoberta avançada de impressoras',
-        tag: 'PrinterConfigForm',
-        error: e,
-        stackTrace: s,
-      );
-      return null;
-    });
+    final result =
+        await showDialog<AdvancedDiscoveryResult>(
+          context: context,
+          builder: (dialogContext) => AdvancedDiscoveryDialog(initialPrefix: suggestedPrefix ?? ''),
+        ).catchError((Object e, StackTrace s) {
+          AppLogger.warning(
+            'Falha ao exibir dialog de descoberta avançada de impressoras',
+            tag: 'PrinterConfigForm',
+            error: e,
+            stackTrace: s,
+          );
+          return null;
+        });
 
     if (result == null || !mounted) {
       return;
@@ -310,38 +304,27 @@ class _PrinterConfigFormState extends State<PrinterConfigForm> {
         ? (discoveryResult.addedCount > 0 ? successColor : colorScheme.primary)
         : colorScheme.error;
 
-    ScaffoldMessenger.of(context).showSnackBar(
-      SnackBar(
-        content: Text(discoveryResult.message),
-        backgroundColor: backgroundColor,
-        duration: const Duration(seconds: 4),
-      ),
-    );
+    ScaffoldMessenger.of(context).showMessage(discoveryResult.message, color: backgroundColor);
   }
 
   Future<void> _confirmDelete(BuildContext context, ConfigViewModel vm, PrinterConfig printer) async {
-    final confirmed = await showDialog<bool>(
-      context: context,
-      builder: (dialogContext) => AlertDialog(
-        title: Text(dialogContext.l10n.printerConfigRemoveTitle),
-        content: Text(dialogContext.l10n.printerConfigRemoveMessage(printer.name)),
-        actions: [
-          TextButton(onPressed: () => Navigator.of(dialogContext).pop(false), child: Text(dialogContext.l10n.cancel)),
-          ElevatedButton(
-            onPressed: () => Navigator.of(dialogContext).pop(true),
-            child: Text(dialogContext.l10n.printerConfigRemoveAction),
-          ),
-        ],
-      ),
-    ).catchError((Object e, StackTrace s) {
-      AppLogger.warning(
-        'Falha ao exibir confirmação de remoção de impressora',
-        tag: 'PrinterConfigForm',
-        error: e,
-        stackTrace: s,
-      );
-      return false;
-    });
+    final confirmed =
+        await confirmAction(
+          context,
+          title: context.l10n.printerConfigRemoveTitle,
+          message: context.l10n.printerConfigRemoveMessage(printer.name),
+          cancelLabel: context.l10n.cancel,
+          confirmLabel: context.l10n.printerConfigRemoveAction,
+          style: ConfirmationStyle.elevated,
+        ).catchError((Object e, StackTrace s) {
+          AppLogger.warning(
+            'Falha ao exibir confirmação de remoção de impressora',
+            tag: 'PrinterConfigForm',
+            error: e,
+            stackTrace: s,
+          );
+          return false;
+        });
 
     if (confirmed == true) {
       await vm.removePrinter(printer.id);
@@ -350,18 +333,14 @@ class _PrinterConfigFormState extends State<PrinterConfigForm> {
 
   Future<void> _showPrinterDialog(BuildContext context, {PrinterConfig? printer}) async {
     final vm = context.read<ConfigViewModel>();
-    final result = await showDialog<PrinterFormDialogResult>(
-      context: context,
-      builder: (context) => PrinterFormDialog(printer: printer),
-    ).catchError((Object e, StackTrace s) {
-      AppLogger.warning(
-        'Falha ao exibir dialog de impressora',
-        tag: 'PrinterConfigForm',
-        error: e,
-        stackTrace: s,
-      );
-      return null;
-    });
+    final result =
+        await showDialog<PrinterFormDialogResult>(
+          context: context,
+          builder: (context) => PrinterFormDialog(printer: printer),
+        ).catchError((Object e, StackTrace s) {
+          AppLogger.warning('Falha ao exibir dialog de impressora', tag: 'PrinterConfigForm', error: e, stackTrace: s);
+          return null;
+        });
 
     if (result == null) {
       return;

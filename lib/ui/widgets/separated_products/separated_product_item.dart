@@ -1,18 +1,19 @@
-import 'package:data7_expedicao/ui/widgets/common/dialog_routes.dart';
 import 'package:data7_expedicao/core/config/stock_shortage_feature.dart';
+import 'package:data7_expedicao/ui/widgets/common/dialog_routes.dart';
+import 'package:data7_expedicao/ui/widgets/common/feedback/action_feedback.dart';
 import 'dart:async';
 
 import 'package:material_ui/material_ui.dart';
 import 'package:intl/intl.dart' as intl;
 
+import 'package:data7_expedicao/core/theme/app_colors.dart';
+import 'package:data7_expedicao/core/theme/app_text_styles.dart';
+import 'package:data7_expedicao/core/theme/status_colors.dart';
 import 'package:data7_expedicao/core/utils/app_logger.dart';
 import 'package:data7_expedicao/domain/models/separation_item_consultation_model.dart';
 import 'package:data7_expedicao/domain/models/situation/expedition_item_situation_model.dart';
-import 'package:data7_expedicao/core/theme/status_colors.dart';
 import 'package:data7_expedicao/presentation/viewmodels/separated_products_viewmodel.dart';
 import 'package:data7_expedicao/ui/widgets/common/custom_flat_button.dart';
-import 'package:data7_expedicao/core/theme/app_colors.dart';
-import 'package:data7_expedicao/core/theme/app_text_styles.dart';
 
 class SeparatedProductItem extends StatelessWidget {
   final SeparationItemConsultationModel item;
@@ -423,9 +424,7 @@ class SeparatedProductItem extends StatelessWidget {
 
     if (!messenger.mounted) return;
     if (success) {
-      messenger.showSnackBar(
-        const SnackBar(content: Text('Item excluído com sucesso!'), backgroundColor: AppColors.success),
-      );
+      messenger.showMessage('Item excluído com sucesso!', color: AppColors.success);
     } else {
       messenger.showSnackBar(
         SnackBar(content: Text(viewModel!.errorMessage ?? 'Erro ao excluir item'), backgroundColor: errorColor),

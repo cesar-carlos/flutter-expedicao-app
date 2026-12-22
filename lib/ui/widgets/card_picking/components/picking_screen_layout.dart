@@ -7,7 +7,6 @@ import 'package:data7_expedicao/domain/models/picking_state.dart';
 import 'package:data7_expedicao/domain/models/separate_item_consultation_model.dart';
 import 'package:data7_expedicao/presentation/viewmodels/card_picking_viewmodel.dart';
 import 'package:data7_expedicao/ui/widgets/card_picking/components/picking_scan_state.dart';
-import 'package:data7_expedicao/ui/widgets/card_picking/widgets/barcode_scanner_card_optimized.dart';
 import 'package:data7_expedicao/ui/widgets/card_picking/widgets/index.dart';
 
 class PickingScreenLayout extends StatelessWidget {
@@ -119,7 +118,7 @@ class PickingScreenLayout extends StatelessWidget {
 
   Widget _buildBarcodeScanner() {
     return RepaintBoundary(
-      child: BarcodeScannerCardOptimized(
+      child: BarcodeScannerCard(
         controller: scanController,
         focusNode: scanFocusNode,
         onToggleKeyboard: onToggleKeyboard,

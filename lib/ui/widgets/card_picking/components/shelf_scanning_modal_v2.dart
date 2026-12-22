@@ -17,7 +17,9 @@ import 'package:data7_expedicao/di/locator.dart';
 import 'package:data7_expedicao/domain/models/scanner_input_mode.dart';
 import 'package:data7_expedicao/presentation/viewmodels/card_picking_viewmodel.dart';
 import 'package:data7_expedicao/presentation/viewmodels/config_viewmodel.dart';
+import 'package:data7_expedicao/ui/widgets/card_picking/components/shelf_scan_input.dart';
 import 'package:data7_expedicao/ui/widgets/common/dialog_routes.dart';
+import 'package:data7_expedicao/ui/widgets/common/feedback/action_feedback.dart';
 
 class ShelfScanningModalV2 extends StatefulWidget {
   final String expectedItem;
@@ -50,8 +52,7 @@ class ShelfScanningModalV2 extends StatefulWidget {
 class _ShelfScanningModalV2State extends State<ShelfScanningModalV2> {
   late final TextEditingController _scanController;
   late final FocusNode _focusNode;
-  late final ShelfScanningService _shelfScanningService;
-  late final AudioService _audioService;
+  late final ShelfScanInput _input;
   late final ScannerModeCoordinator _coordinator;
   late final ConfigViewModel _configViewModel;
 
@@ -153,8 +154,10 @@ class _ShelfScanningModalV2State extends State<ShelfScanningModalV2> {
     _checkCart();
     _scanController = TextEditingController();
     _focusNode = FocusNode();
-    _shelfScanningService = widget.shelfScanningService ?? locator<ShelfScanningService>();
-    _audioService = widget.audioService ?? locator<AudioService>();
+    _input = ShelfScanInput(
+      widget.shelfScanningService ?? locator<ShelfScanningService>(),
+      widget.audioService ?? locator<AudioService>(),
+    );
     _coordinator = ScannerModeCoordinator(
       broadcastService: widget.broadcastService ?? locator<BarcodeBroadcastService>(),
       onBarcode: _onBroadcastCode,
@@ -279,9 +282,7 @@ class _ShelfScanningModalV2State extends State<ShelfScanningModalV2> {
 
   void _onBroadcastCode(String code) {
     if (!_canRead || !_isBroadcastActive) return;
-    final trimmed = _shelfScanningService.cleanScannedAddress(code);
-    if (trimmed.isEmpty) return;
-    _handleCompleteBarcode(trimmed);
+    _input.readCode(code, _handleCompleteBarcode);
   }
 
   Future<void> _startBroadcastListener() async {
@@ -316,11 +317,9 @@ class _ShelfScanningModalV2State extends State<ShelfScanningModalV2> {
     await _stopBroadcastListener();
     if (!mounted || !_canRead || !_isManualMode) return;
     _enableKeyboardMode();
-    ScaffoldMessenger.of(context).showSnackBar(
-      const SnackBar(
-        content: Text('Scanner indisponível. Digite o endereço ou toque no teclado para tentar novamente.'),
-      ),
-    );
+    ScaffoldMessenger.of(
+      context,
+    ).showMessage('Scanner indisponível. Digite o endereço ou toque no teclado para tentar novamente.');
   }
 
   Future<void> _stopBroadcastListener() async {
@@ -341,26 +340,13 @@ class _ShelfScanningModalV2State extends State<ShelfScanningModalV2> {
     if (_wantsBroadcast || !_canRead) return;
     if (_isManualMode || _scanController.text.isEmpty) return;
 
-    _processScannerInput();
-  }
-
-  void _processScannerInput() {
     _inputTimer?.cancel();
-    final text = _scanController.text.trim();
-
-    if (_hasEnterCharacter(text)) {
-      final cleanedText = _shelfScanningService.cleanScannedAddress(text);
-      if (cleanedText.isNotEmpty) {
-        _handleCompleteBarcode(cleanedText);
-      }
-      return;
-    }
-
-    _inputTimer = Timer(UIConstants.shortLoadingDelay, () {
-      if (_canRead && _scanController.text.trim() == text) {
-        _handleCompleteBarcode(text);
-      }
-    });
+    _inputTimer = _input.schedule(
+      controller: _scanController,
+      delay: UIConstants.shortLoadingDelay,
+      canRead: () => _canRead,
+      onCode: _handleCompleteBarcode,
+    );
   }
 
   void _handleCompleteBarcode(String barcode) {
@@ -375,10 +361,6 @@ class _ShelfScanningModalV2State extends State<ShelfScanningModalV2> {
     _scanController.clear();
   }
 
-  bool _hasEnterCharacter(String text) {
-    return RegExp(r'[\n\r\t]').hasMatch(text);
-  }
-
   void _validateShelfInput([String? scannedValue]) {
     _validationTimer?.cancel();
 
@@ -386,58 +368,20 @@ class _ShelfScanningModalV2State extends State<ShelfScanningModalV2> {
       if (!mounted || _isClosingFromSuccess || !_canRead) return;
 
       final input = (scannedValue ?? _scanController.text).trim();
-      if (input.isEmpty) return;
-
-      final isValid = _shelfScanningService.validateScannedAddress(
-        scannedAddress: input,
-        expectedAddress: widget.expectedAddress,
-        expectedAddressDescription: widget.expectedAddressDescription,
-        isManualMode: _isManualMode,
+      _input.validate(
+        context,
+        input: input,
+        address: widget.expectedAddress,
+        description: widget.expectedAddressDescription,
+        manual: _isManualMode,
+        onAccepted: (value) {
+          _isClosingFromSuccess = true;
+          widget.viewModel.updateScannedAddress(value);
+          final route = ModalRoute.of(context);
+          if (route != null && route.isActive) route.navigator!.removeRoute(route);
+        },
       );
-
-      if (isValid) {
-        _isClosingFromSuccess = true;
-        widget.viewModel.updateScannedAddress(input);
-        unawaited(
-          _audioService.playShelfScanSuccess().catchError((Object e, StackTrace s) {
-            AppLogger.warning(
-              'Falha ao reproduzir som de sucesso (prateleira)',
-              tag: 'ShelfScanningModalV2',
-              error: e,
-              stackTrace: s,
-            );
-          }),
-        );
-        final route = ModalRoute.of(context);
-        if (route != null && route.isActive) route.navigator!.removeRoute(route);
-      } else {
-        _showValidationError();
-      }
     });
-  }
-
-  void _showValidationError() {
-    ScaffoldMessenger.of(context).showSnackBar(
-      SnackBar(
-        content: Text(
-          _isManualMode
-              ? 'Endereço incorreto. Esperado: ${widget.expectedAddressDescription}'
-              : 'Código de barras incorreto. Esperado: ${widget.expectedAddress}',
-        ),
-        backgroundColor: AppColors.error,
-      ),
-    );
-
-    unawaited(
-      _audioService.playError().catchError((Object e, StackTrace s) {
-        AppLogger.warning(
-          'Falha ao reproduzir som de erro (validação prateleira)',
-          tag: 'ShelfScanningModalV2',
-          error: e,
-          stackTrace: s,
-        );
-      }),
-    );
   }
 
   Future<void> _toggleInputMode() async {

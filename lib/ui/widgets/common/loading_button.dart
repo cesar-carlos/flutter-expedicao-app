@@ -2,6 +2,7 @@ import 'package:material_ui/material_ui.dart';
 
 import 'package:data7_expedicao/core/theme/app_colors.dart';
 import 'package:data7_expedicao/core/theme/app_fonts.dart';
+import 'package:data7_expedicao/ui/widgets/common/buttons/action_button.dart';
 
 class LoadingButton extends StatelessWidget {
   final String text;
@@ -42,24 +43,21 @@ class LoadingButton extends StatelessWidget {
     final effectiveLoadingColor = loadingColor ?? AppColors.white;
     final effectiveLoadingSize = loadingSize ?? 20.0;
 
-    return ElevatedButton(
-      onPressed: isLoading ? null : onPressed,
+    return ActionButton(
+      onPressed: onPressed,
+      isLoading: isLoading,
       style: ElevatedButton.styleFrom(
         padding: padding,
         backgroundColor: backgroundColor,
         foregroundColor: foregroundColor,
         shape: RoundedRectangleBorder(borderRadius: borderRadius ?? BorderRadius.zero),
       ),
-      child: isLoading
-          ? SizedBox(
-              height: effectiveLoadingSize,
-              width: effectiveLoadingSize,
-              child: CircularProgressIndicator(
-                strokeWidth: effectiveStrokeWidth,
-                valueColor: AlwaysStoppedAnimation<Color>(effectiveLoadingColor),
-              ),
-            )
-          : Text(text, style: AppFonts.inter(fontSize: 16, fontWeight: FontWeight.w700)),
+      progress: ButtonProgress(
+        size: effectiveLoadingSize,
+        strokeWidth: effectiveStrokeWidth,
+        color: effectiveLoadingColor,
+      ),
+      label: Text(text, style: AppFonts.inter(fontSize: 16, fontWeight: FontWeight.w700)),
     );
   }
 }

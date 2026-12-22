@@ -1,9 +1,10 @@
 import 'package:material_ui/material_ui.dart';
 
-import 'package:data7_expedicao/presentation/viewmodels/profile_viewmodel.dart';
 import 'package:data7_expedicao/core/localization/localization_extensions.dart';
 import 'package:data7_expedicao/core/theme/app_colors.dart';
 import 'package:data7_expedicao/core/theme/app_fonts.dart';
+import 'package:data7_expedicao/presentation/viewmodels/profile_viewmodel.dart';
+import 'package:data7_expedicao/ui/widgets/common/buttons/action_button.dart';
 
 class ProfileActionButtons extends StatelessWidget {
   final ProfileViewModel viewModel;
@@ -26,67 +27,10 @@ class ProfileActionButtons extends StatelessWidget {
 
     return Column(
       children: [
-        _buildSaveButton(context, isLoading, colorScheme),
+        ProfileSaveButton(viewModel: viewModel, onSave: onSave, hasChanges: hasChanges),
         const SizedBox(height: 16),
         _buildBackButton(context, isLoading, colorScheme),
       ],
-    );
-  }
-
-  Widget _buildSaveButton(BuildContext context, bool isLoading, ColorScheme colorScheme) {
-    return Container(
-      width: double.infinity,
-      height: 56,
-      decoration: BoxDecoration(
-        gradient: hasChanges
-            ? LinearGradient(colors: [colorScheme.primary, colorScheme.primary.withValues(alpha: 0.8)])
-            : null,
-        borderRadius: BorderRadius.circular(16),
-      ),
-      child: ElevatedButton(
-        onPressed: isLoading || !hasChanges ? null : onSave,
-        style: ElevatedButton.styleFrom(
-          backgroundColor: hasChanges ? AppColors.transparent : null,
-          foregroundColor: hasChanges ? colorScheme.onPrimary : null,
-          shadowColor: AppColors.transparent,
-          shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
-          padding: const EdgeInsets.symmetric(vertical: 16),
-        ),
-        child: isLoading
-            ? Row(
-                mainAxisAlignment: MainAxisAlignment.center,
-                children: [
-                  SizedBox(
-                    height: 20,
-                    width: 20,
-                    child: CircularProgressIndicator(
-                      strokeWidth: 2,
-                      valueColor: AlwaysStoppedAnimation(hasChanges ? colorScheme.onPrimary : colorScheme.primary),
-                    ),
-                  ),
-                  const SizedBox(width: 12),
-                  Text(
-                    'Salvando...',
-                    style: AppFonts.inter(
-                      fontSize: 16,
-                      fontWeight: FontWeight.bold,
-                      color: hasChanges ? colorScheme.onPrimary : null,
-                    ),
-                  ),
-                ],
-              )
-            : Row(
-                mainAxisAlignment: MainAxisAlignment.center,
-                children: [
-                  Icon(hasChanges ? Icons.save : Icons.save_outlined, size: 20),
-                  const SizedBox(width: 8),
-                  Text(
-                    hasChanges ? context.l10n.saveProfile : 'Nenhuma alteração',
-                    style: AppFonts.inter(fontSize: 16, fontWeight: FontWeight.bold),
-                  ),
-                ],
-              ),
-      ),
     );
   }
 
@@ -151,14 +95,7 @@ class ProfileSaveButton extends StatelessWidget {
             ? Row(
                 mainAxisAlignment: MainAxisAlignment.center,
                 children: [
-                  SizedBox(
-                    height: 20,
-                    width: 20,
-                    child: CircularProgressIndicator(
-                      strokeWidth: 2,
-                      valueColor: AlwaysStoppedAnimation(hasChanges ? colorScheme.onPrimary : colorScheme.primary),
-                    ),
-                  ),
+                  ButtonProgress(size: 20, color: hasChanges ? colorScheme.onPrimary : colorScheme.primary),
                   const SizedBox(width: 12),
                   Text(
                     'Salvando...',

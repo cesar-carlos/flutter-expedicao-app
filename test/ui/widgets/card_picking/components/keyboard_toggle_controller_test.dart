@@ -6,9 +6,34 @@ import 'package:provider/provider.dart';
 import 'package:data7_expedicao/l10n/app_localizations.dart';
 import 'package:data7_expedicao/ui/widgets/card_picking/components/keyboard_toggle_controller.dart';
 import 'package:data7_expedicao/ui/widgets/card_picking/components/picking_scan_state.dart';
-import 'package:data7_expedicao/ui/widgets/card_picking/widgets/barcode_scanner_card_optimized.dart';
+import 'package:data7_expedicao/ui/widgets/card_picking/widgets/barcode_scanner_card.dart';
 
 void main() {
+  testWidgets('should block submission and retain retry when the scanner is unavailable', (tester) async {
+    final harness = _ScannerHarness();
+    addTearDown(harness.dispose);
+    var retries = 0;
+    harness.state
+      ..setEnabled(false)
+      ..setRetry(() {
+        retries++;
+      });
+    await tester.pumpWidget(harness.app);
+    expect(tester.widget<TextField>(find.byType(TextField)).onSubmitted, isNull);
+    await tester.tap(find.text('Tentar novamente'));
+    expect(retries, 1);
+    harness.state
+      ..setRetry(null)
+      ..setEnabled(true)
+      ..startProcessing();
+    await tester.pump();
+    expect(find.text('Scanner indisponível'), findsNothing);
+    expect(tester.widget<TextField>(find.byType(TextField)).onSubmitted, isNull);
+    harness.state.stopProcessing();
+    await tester.pump();
+    expect(tester.widget<TextField>(find.byType(TextField)).onSubmitted, isNotNull);
+  });
+
   for (final keyboardMode in [false, true]) {
     testWidgets('should restore focus after confirming a scan when keyboard mode is $keyboardMode', (tester) async {
       final harness = _ScannerHarness(keyboardMode: keyboardMode);
@@ -160,12 +185,7 @@ class _ScannerHarness {
           builder: (context) {
             this.context = context;
             keyboard = KeyboardToggleController(scanFocusNode: focus, context: context);
-            return BarcodeScannerCardOptimized(
-              controller: text,
-              focusNode: focus,
-              onToggleKeyboard: () {},
-              onSubmitted: (_) {},
-            );
+            return BarcodeScannerCard(controller: text, focusNode: focus, onToggleKeyboard: () {}, onSubmitted: (_) {});
           },
         ),
       ),

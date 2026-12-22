@@ -26,6 +26,8 @@ import 'package:data7_expedicao/domain/usecases/save_separation_cart/save_separa
 import 'package:data7_expedicao/presentation/coordinators/cart_separation_coordinator.dart';
 import 'package:data7_expedicao/presentation/viewmodels/separation_items_viewmodel.dart';
 import 'package:data7_expedicao/ui/widgets/common/dialog_routes.dart';
+import 'package:data7_expedicao/ui/widgets/common/dialogs/progress_dialog.dart';
+import 'package:data7_expedicao/ui/widgets/common/feedback/action_feedback.dart';
 import 'package:data7_expedicao/ui/widgets/separate_items/cart_item_card/cart_access_denied_dialog.dart';
 import 'package:data7_expedicao/ui/widgets/separate_items/cart_item_card/cart_cancel_confirmation_dialog.dart';
 import 'package:data7_expedicao/ui/widgets/separate_items/cart_item_card/cart_finalize_confirmation_dialog_content.dart';
@@ -235,12 +237,10 @@ class _CartItemCardState extends State<CartItemCard> {
 
       if (result == 'save_cart' && owner?.isCurrent == true) {
         if (messenger.mounted) {
-          messenger.showSnackBar(
-            const SnackBar(
-              content: Text('Carrinho salvo com sucesso!'),
-              backgroundColor: AppColors.success,
-              duration: UIConstants.snackBarShortDuration,
-            ),
+          messenger.showMessage(
+            'Carrinho salvo com sucesso!',
+            color: AppColors.success,
+            duration: UIConstants.snackBarShortDuration,
           );
         }
         router.go(AppRouter.separation);
@@ -272,9 +272,7 @@ class _CartItemCardState extends State<CartItemCard> {
   Future<UserSystemModel?> _getUserModel() => _coordinator.getUserModel();
 
   void _warnMissingCart() {
-    ScaffoldMessenger.of(
-      context,
-    ).showSnackBar(const SnackBar(content: Text('Carrinho indisponível. Atualize a lista.')));
+    ScaffoldMessenger.of(context).showMessage('Carrinho indisponível. Atualize a lista.');
   }
 
   Future<bool> _stillAuthorized(
@@ -310,9 +308,7 @@ class _CartItemCardState extends State<CartItemCard> {
       AppLogger.warning('Falha ao revalidar acesso ao carrinho', tag: 'CartItemCard', error: error, stackTrace: stack);
     }
     if (mounted) {
-      ScaffoldMessenger.of(
-        context,
-      ).showSnackBar(const SnackBar(content: Text('Confira o operador e o carrinho antes de continuar.')));
+      ScaffoldMessenger.of(context).showMessage('Confira o operador e o carrinho antes de continuar.');
     }
     return false;
   }
@@ -533,23 +529,17 @@ class _CartItemCardState extends State<CartItemCard> {
     if (!context.mounted) return;
 
     unawaited(
-      _loading
-          .show(
-            context,
-            (_) => const AlertDialog(
-              content: Row(
-                children: [CircularProgressIndicator(), SizedBox(width: 16), Text('Finalizando carrinho...')],
-              ),
-            ),
-          )
-          .catchError((Object e, StackTrace s) {
-            AppLogger.warning(
-              'Falha ao exibir dialog de carregamento (finalizar carrinho)',
-              tag: 'CartItemCard',
-              error: e,
-              stackTrace: s,
-            );
-          }),
+      _loading.show(context, (_) => const ProgressDialog('Finalizando carrinho...')).catchError((
+        Object e,
+        StackTrace s,
+      ) {
+        AppLogger.warning(
+          'Falha ao exibir dialog de carregamento (finalizar carrinho)',
+          tag: 'CartItemCard',
+          error: e,
+          stackTrace: s,
+        );
+      }),
     );
   }
 

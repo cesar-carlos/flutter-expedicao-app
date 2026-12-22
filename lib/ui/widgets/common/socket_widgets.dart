@@ -7,6 +7,7 @@ import 'package:data7_expedicao/core/theme/app_colors.dart';
 import 'package:data7_expedicao/core/utils/app_logger.dart';
 import 'package:data7_expedicao/domain/services/i_socket_connection_port.dart';
 import 'package:data7_expedicao/presentation/viewmodels/socket_viewmodel.dart';
+import 'package:data7_expedicao/ui/widgets/common/connection_status.dart';
 
 Future<void> _performSocketConnectionButtonTap({
   required BuildContext context,
@@ -98,9 +99,7 @@ class _SocketStatusIndicatorState extends State<SocketStatusIndicator> with Sing
   Widget build(BuildContext context) {
     return Consumer<SocketViewModel>(
       builder: (context, socketViewModel, child) {
-        final isConnecting =
-            socketViewModel.connectionState == SocketConnectionState.connecting ||
-            socketViewModel.connectionState == SocketConnectionState.reconnecting;
+        final isConnecting = socketViewModel.isConnecting;
 
         if (_lastConnecting != isConnecting) {
           _lastConnecting = isConnecting;
@@ -179,9 +178,7 @@ class SocketConnectionButton extends StatelessWidget {
     return Consumer<SocketViewModel>(
       builder: (context, socketViewModel, child) {
         final isConnected = socketViewModel.isConnected;
-        final isConnecting =
-            socketViewModel.connectionState == SocketConnectionState.connecting ||
-            socketViewModel.connectionState == SocketConnectionState.reconnecting;
+        final isConnecting = socketViewModel.isConnecting;
         final hasError = socketViewModel.connectionState == SocketConnectionState.error;
 
         return AnimatedContainer(
@@ -212,8 +209,8 @@ class SocketConnectionButton extends StatelessWidget {
             label: AnimatedSwitcher(
               duration: const Duration(milliseconds: 200),
               child: Text(
-                _getButtonLabel(socketViewModel.connectionState, label),
-                key: ValueKey(_getButtonLabel(socketViewModel.connectionState, label)),
+                _getButtonLabel(socketViewModel, label),
+                key: ValueKey(_getButtonLabel(socketViewModel, label)),
               ),
             ),
             style: ElevatedButton.styleFrom(
@@ -242,14 +239,13 @@ class SocketConnectionButton extends StatelessWidget {
     return Icon(icon ?? Icons.wifi, key: const ValueKey('disconnected'));
   }
 
-  String _getButtonLabel(SocketConnectionState state, String? customLabel) {
+  String _getButtonLabel(SocketViewModel model, String? customLabel) {
     if (customLabel != null) return customLabel;
 
-    switch (state) {
+    switch (model.connectionState) {
       case SocketConnectionState.connecting:
-        return 'Conectando...';
       case SocketConnectionState.reconnecting:
-        return 'Reconectando...';
+        return model.connectionStateDescription;
       case SocketConnectionState.connected:
         return 'Desconectar';
       case SocketConnectionState.error:

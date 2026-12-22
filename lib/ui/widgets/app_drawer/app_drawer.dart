@@ -20,6 +20,7 @@ import 'package:data7_expedicao/presentation/viewmodels/socket_viewmodel.dart';
 import 'package:data7_expedicao/presentation/viewmodels/theme_viewmodel.dart';
 import 'package:data7_expedicao/ui/widgets/app_drawer/drawer_menu_tile.dart';
 import 'package:data7_expedicao/ui/widgets/app_update_dialog.dart';
+import 'package:data7_expedicao/ui/widgets/auth/logout_confirmation.dart';
 
 class AppDrawer extends StatelessWidget {
   const AppDrawer({super.key});
@@ -270,7 +271,7 @@ class AppDrawer extends StatelessWidget {
                 DrawerMenuTile(
                   icon: Icons.logout,
                   title: 'Sair',
-                  onTap: () => _showLogoutDialog(context),
+                  onTap: () => unawaited(confirmLogout(context, fromDrawer: true)),
                   iconColor: theme.colorScheme.error,
                   textColor: theme.colorScheme.error,
                 ),
@@ -377,7 +378,10 @@ class AppDrawer extends StatelessWidget {
     // + catchError defensivo para satisfazer o lint
     // `discarded_futures`.
     unawaited(
-      appUpdateViewModel.checkForUpdate(owner: owner, repo: repo, forceCheck: true).catchError((Object e, StackTrace s) {
+      appUpdateViewModel.checkForUpdate(owner: owner, repo: repo, forceCheck: true).catchError((
+        Object e,
+        StackTrace s,
+      ) {
         AppLogger.warning(
           'Falha ao verificar atualizacao (sera tratado pelo viewmodel)',
           tag: 'AppDrawer',
@@ -425,12 +429,7 @@ class AppDrawer extends StatelessWidget {
         barrierDismissible: false,
         builder: (_) => AppUpdateDialog(release: appUpdateViewModel.updateAvailable!),
       ).catchError((Object e, StackTrace s) {
-        AppLogger.warning(
-          'Falha ao exibir dialog de atualização (drawer)',
-          tag: 'AppDrawer',
-          error: e,
-          stackTrace: s,
-        );
+        AppLogger.warning('Falha ao exibir dialog de atualização (drawer)', tag: 'AppDrawer', error: e, stackTrace: s);
       });
     } else if (appUpdateViewModel.error != null) {
       ScaffoldMessenger.of(scaffoldContext).showSnackBar(
@@ -445,50 +444,5 @@ class AppDrawer extends StatelessWidget {
         const SnackBar(content: Text('Você está usando a versão mais recente'), duration: Duration(seconds: 2)),
       );
     }
-  }
-
-  void _showLogoutDialog(BuildContext context) {
-    unawaited(
-      showDialog<void>(
-        context: context,
-        builder: (dialogContext) => AlertDialog(
-          title: const Text('Confirmar Saída'),
-          content: const Text('Deseja realmente sair do aplicativo?'),
-          actions: [
-            TextButton(onPressed: () => Navigator.of(dialogContext).pop(), child: const Text('Cancelar')),
-            TextButton(
-              onPressed: () {
-                Navigator.of(dialogContext).pop();
-                Navigator.of(dialogContext).pop();
-                // Bug latente anterior: `logout()` retorna Future. Sem
-                // await/catch, qualquer erro durante o logout (ex.: falha
-                // de I/O ao limpar sessao) virava "Unhandled Future error".
-                // Logamos via AppLogger e seguimos — o usuario ja foi
-                // navegado para fora do drawer e o estado de auth ficou
-                // limpo na memoria.
-                unawaited(
-                  dialogContext.read<AuthViewModel>().logout().catchError((Object e, StackTrace s) {
-                    AppLogger.warning(
-                      'Falha ao executar logout',
-                      tag: 'AppDrawer',
-                      error: e,
-                      stackTrace: s,
-                    );
-                  }),
-                );
-              },
-              child: Text('Sair', style: AppFonts.inter(color: Theme.of(dialogContext).colorScheme.error)),
-            ),
-          ],
-        ),
-      ).catchError((Object e, StackTrace s) {
-        AppLogger.warning(
-          'Falha ao exibir dialog de logout (drawer)',
-          tag: 'AppDrawer',
-          error: e,
-          stackTrace: s,
-        );
-      }),
-    );
   }
 }

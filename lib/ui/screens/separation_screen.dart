@@ -1,4 +1,6 @@
 import 'package:data7_expedicao/domain/usecases/check_separation_user_sector_completion/check_separation_user_sector_completion_usecase.dart';
+import 'package:data7_expedicao/ui/widgets/common/feedback/action_feedback.dart';
+import 'package:data7_expedicao/ui/widgets/separation/print_ticket_feedback.dart';
 import 'dart:async';
 
 import 'package:go_router/go_router.dart';
@@ -199,13 +201,7 @@ class _SeparationScreenState extends State<SeparationScreen> with TickerProvider
 
     if (codUsuario == null || codUsuario <= 0) {
       if (mounted) {
-        ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(
-            content: const Text('Usuário não identificado. Por favor, faça login novamente.'),
-            backgroundColor: AppColors.error,
-            duration: UIConstants.snackBarLongDuration,
-          ),
-        );
+        ScaffoldMessenger.of(context).showFailure('Usuário não identificado. Por favor, faça login novamente.');
       }
       return;
     }
@@ -221,23 +217,11 @@ class _SeparationScreenState extends State<SeparationScreen> with TickerProvider
       );
       if (!mounted) return;
       if (linkResult == SeparationLinkResult.checkFailed) {
-        ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(
-            content: const Text(UIConstants.separationLinkCheckFailedMessage),
-            backgroundColor: AppColors.error,
-            duration: UIConstants.snackBarLongDuration,
-          ),
-        );
+        ScaffoldMessenger.of(context).showFailure(UIConstants.separationLinkCheckFailedMessage);
         return;
       }
       if (linkResult == SeparationLinkResult.notAssigned && mounted) {
-        ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(
-            content: const Text(UIConstants.separationNotAssignedToUserMessage),
-            backgroundColor: AppColors.error,
-            duration: UIConstants.snackBarLongDuration,
-          ),
-        );
+        ScaffoldMessenger.of(context).showFailure(UIConstants.separationNotAssignedToUserMessage);
         return;
       }
     }
@@ -289,40 +273,17 @@ class _SeparationScreenState extends State<SeparationScreen> with TickerProvider
 
       if (!mounted) return;
 
-      switch (result) {
-        case PrintTicketNoPrinterConfigured():
-          ScaffoldMessenger.of(context).showSnackBar(
-            SnackBar(
-              content: const Text('Nenhuma impressora padrão configurada para impressão.'),
-              backgroundColor: AppColors.warning,
-              action: SnackBarAction(label: 'Configurar', onPressed: () => context.push(AppRouter.printerConfig)),
-            ),
-          );
-        case PrintTicketSent(:final printer):
-          ScaffoldMessenger.of(context).showSnackBar(
-            SnackBar(
-              content: Text('Impressão enviada para ${printer.name} (${printer.ip}:${printer.port}).'),
-              backgroundColor: AppColors.info,
-            ),
-          );
-        case PrintTicketFailed(:final message):
-          ScaffoldMessenger.of(
-            context,
-          ).showSnackBar(SnackBar(content: Text(message), backgroundColor: AppColors.warning));
-        case PrintTicketError():
-          ScaffoldMessenger.of(context).showSnackBar(
-            const SnackBar(
-              content: Text('Erro ao imprimir separação. Tente novamente.'),
-              backgroundColor: AppColors.error,
-            ),
-          );
-      }
+      showPrintResult(
+        ScaffoldMessenger.of(context),
+        result,
+        configure: () {
+          if (context.mounted) context.push(AppRouter.printerConfig);
+        },
+      );
     } catch (e, stackTrace) {
       AppLogger.error('Erro ao imprimir separação', tag: 'SeparationScreen', error: e, stackTrace: stackTrace);
       if (!mounted) return;
-      ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(content: Text('Erro ao imprimir separação. Tente novamente.'), backgroundColor: AppColors.error),
-      );
+      ScaffoldMessenger.of(context).showFailure('Erro ao imprimir separação. Tente novamente.');
     } finally {
       if (mounted) {
         setState(() => _printingTickets.remove(key));

@@ -1,6 +1,7 @@
 import 'package:material_ui/material_ui.dart';
 
 import 'package:data7_expedicao/core/theme/app_colors.dart';
+import 'package:data7_expedicao/ui/widgets/common/buttons/action_button.dart';
 
 class CustomFlatButton extends StatelessWidget {
   final String text;
@@ -35,63 +36,45 @@ class CustomFlatButton extends StatelessWidget {
     final theme = Theme.of(context);
     final colorScheme = theme.colorScheme;
 
-    final effectiveTextColor = textColor ?? (isOutlined ? colorScheme.primary : colorScheme.onPrimary);
+    final color = textColor ?? (isOutlined ? colorScheme.primary : colorScheme.onPrimary);
     final effectiveBackgroundColor = backgroundColor ?? (isOutlined ? AppColors.transparent : colorScheme.primary);
     final effectiveBorderColor = borderColor ?? (isOutlined ? colorScheme.primary : effectiveBackgroundColor);
 
+    final shape = RoundedRectangleBorder(borderRadius: BorderRadius.circular(borderRadius ?? 8));
+    final inset = padding ?? const EdgeInsets.symmetric(vertical: 16);
+    final style = isOutlined
+        ? OutlinedButton.styleFrom(
+            foregroundColor: color,
+            backgroundColor: effectiveBackgroundColor,
+            side: BorderSide(color: effectiveBorderColor),
+            padding: inset,
+            shape: shape,
+            elevation: 0,
+          )
+        : ElevatedButton.styleFrom(
+            foregroundColor: color,
+            backgroundColor: effectiveBackgroundColor,
+            padding: inset,
+            shape: shape,
+            elevation: 0,
+            shadowColor: AppColors.transparent,
+          );
     return SizedBox(
       width: double.infinity,
-      child: isOutlined
-          ? OutlinedButton.icon(
-              onPressed: isLoading ? null : onPressed,
-              icon: _buildIcon(effectiveTextColor),
-              label: _buildLabel(theme, effectiveTextColor),
-              style: OutlinedButton.styleFrom(
-                foregroundColor: effectiveTextColor,
-                backgroundColor: effectiveBackgroundColor,
-                side: BorderSide(color: effectiveBorderColor),
-                padding: padding ?? const EdgeInsets.symmetric(vertical: 16),
-                shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(borderRadius ?? 8)),
-                elevation: 0,
-              ),
-            )
-          : ElevatedButton.icon(
-              onPressed: isLoading ? null : onPressed,
-              icon: _buildIcon(effectiveTextColor),
-              label: _buildLabel(theme, effectiveTextColor),
-              style: ElevatedButton.styleFrom(
-                foregroundColor: effectiveTextColor,
-                backgroundColor: effectiveBackgroundColor,
-                padding: padding ?? const EdgeInsets.symmetric(vertical: 16),
-                shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(borderRadius ?? 8)),
-                elevation: 0,
-                shadowColor: AppColors.transparent,
-              ),
-            ),
+      child: ActionButton(
+        onPressed: onPressed,
+        isLoading: isLoading,
+        outlined: isOutlined,
+        style: style,
+        showLoadingText: true,
+        progress: ButtonProgress(color: color, size: 16),
+        icon: icon == null ? const SizedBox.square(dimension: 18) : Icon(icon, size: 18),
+        label: Text(
+          text,
+          style: textStyle ?? theme.textTheme.labelLarge?.copyWith(fontWeight: FontWeight.w600, color: color),
+        ),
+      ),
     );
-  }
-
-  Widget _buildIcon(Color color) {
-    if (isLoading) {
-      return SizedBox(
-        width: 16,
-        height: 16,
-        child: CircularProgressIndicator(strokeWidth: 2, valueColor: AlwaysStoppedAnimation<Color>(color)),
-      );
-    }
-
-    if (icon != null) {
-      return Icon(icon, size: 18);
-    }
-
-    return const SizedBox(width: 18, height: 18);
-  }
-
-  Widget _buildLabel(ThemeData theme, Color color) {
-    final effectiveTextStyle =
-        textStyle ?? theme.textTheme.labelLarge?.copyWith(fontWeight: FontWeight.w600, color: color);
-
-    return Text(isLoading ? 'Carregando...' : text, style: effectiveTextStyle);
   }
 }
 

@@ -1,6 +1,7 @@
 import 'package:material_ui/material_ui.dart';
 
 import 'package:data7_expedicao/core/theme/app_colors.dart';
+import 'package:data7_expedicao/ui/widgets/common/buttons/action_button.dart';
 
 class CustomSimpleButton extends StatelessWidget {
   final String text;
@@ -40,132 +41,45 @@ class CustomSimpleButton extends StatelessWidget {
     final colorScheme = theme.colorScheme;
 
     final effectiveBackgroundColor = backgroundColor ?? colorScheme.primary;
-    final effectiveForegroundColor = foregroundColor ?? (isOutlined ? effectiveBackgroundColor : colorScheme.onPrimary);
+    final color = foregroundColor ?? (isOutlined ? effectiveBackgroundColor : colorScheme.onPrimary);
     final effectiveBorderColor = borderColor ?? (isOutlined ? effectiveBackgroundColor : AppColors.transparent);
     final effectivePadding = padding ?? const EdgeInsets.symmetric(vertical: 16, horizontal: 24);
     final effectiveBorderRadius = borderRadius ?? 12.0;
     final effectiveIconSize = iconSize ?? 20.0;
     final effectiveElevation = elevation ?? (isOutlined ? 0 : 2);
 
+    final shape = RoundedRectangleBorder(borderRadius: BorderRadius.circular(effectiveBorderRadius));
+    final style = isOutlined
+        ? OutlinedButton.styleFrom(
+            foregroundColor: color,
+            backgroundColor: AppColors.transparent,
+            side: BorderSide(color: effectiveBorderColor),
+            padding: effectivePadding,
+            shape: shape,
+          )
+        : ElevatedButton.styleFrom(
+            foregroundColor: color,
+            backgroundColor: effectiveBackgroundColor,
+            padding: effectivePadding,
+            shape: shape,
+            elevation: effectiveElevation,
+          );
     return SizedBox(
       width: double.infinity,
-      child: isOutlined
-          ? _buildOutlinedButton(
-              theme,
-              effectiveBackgroundColor,
-              effectiveForegroundColor,
-              effectiveBorderColor,
-              effectivePadding,
-              effectiveBorderRadius,
-              effectiveIconSize,
-            )
-          : _buildElevatedButton(
-              theme,
-              effectiveBackgroundColor,
-              effectiveForegroundColor,
-              effectivePadding,
-              effectiveBorderRadius,
-              effectiveIconSize,
-              effectiveElevation,
-            ),
+      child: ActionButton(
+        onPressed: onPressed,
+        isLoading: isLoading,
+        outlined: isOutlined,
+        style: style,
+        showLoadingText: true,
+        progress: ButtonProgress(color: color, size: effectiveIconSize),
+        icon: icon == null ? null : Icon(icon, size: effectiveIconSize, color: color),
+        label: Text(
+          text,
+          style: textStyle ?? theme.textTheme.labelLarge?.copyWith(fontWeight: FontWeight.bold, color: color),
+        ),
+      ),
     );
-  }
-
-  Widget _buildElevatedButton(
-    ThemeData theme,
-    Color backgroundColor,
-    Color foregroundColor,
-    EdgeInsetsGeometry padding,
-    double borderRadius,
-    double iconSize,
-    double elevation,
-  ) {
-    if (icon != null) {
-      return ElevatedButton.icon(
-        onPressed: isLoading ? null : onPressed,
-        style: ElevatedButton.styleFrom(
-          backgroundColor: backgroundColor,
-          foregroundColor: foregroundColor,
-          padding: padding,
-          shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(borderRadius)),
-          elevation: elevation,
-        ),
-        icon: _buildIcon(foregroundColor, iconSize),
-        label: _buildLabel(theme, foregroundColor),
-      );
-    } else {
-      return ElevatedButton(
-        onPressed: isLoading ? null : onPressed,
-        style: ElevatedButton.styleFrom(
-          backgroundColor: backgroundColor,
-          foregroundColor: foregroundColor,
-          padding: padding,
-          shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(borderRadius)),
-          elevation: elevation,
-        ),
-        child: _buildLabel(theme, foregroundColor),
-      );
-    }
-  }
-
-  Widget _buildOutlinedButton(
-    ThemeData theme,
-    Color backgroundColor,
-    Color foregroundColor,
-    Color borderColor,
-    EdgeInsetsGeometry padding,
-    double borderRadius,
-    double iconSize,
-  ) {
-    if (icon != null) {
-      return OutlinedButton.icon(
-        onPressed: isLoading ? null : onPressed,
-        style: OutlinedButton.styleFrom(
-          backgroundColor: isOutlined ? AppColors.transparent : backgroundColor,
-          foregroundColor: foregroundColor,
-          side: BorderSide(color: borderColor),
-          padding: padding,
-          shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(borderRadius)),
-        ),
-        icon: _buildIcon(foregroundColor, iconSize),
-        label: _buildLabel(theme, foregroundColor),
-      );
-    } else {
-      return OutlinedButton(
-        onPressed: isLoading ? null : onPressed,
-        style: OutlinedButton.styleFrom(
-          backgroundColor: isOutlined ? AppColors.transparent : backgroundColor,
-          foregroundColor: foregroundColor,
-          side: BorderSide(color: borderColor),
-          padding: padding,
-          shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(borderRadius)),
-        ),
-        child: _buildLabel(theme, foregroundColor),
-      );
-    }
-  }
-
-  Widget _buildIcon(Color color, double size) {
-    if (isLoading) {
-      return SizedBox(
-        width: size,
-        height: size,
-        child: CircularProgressIndicator(strokeWidth: 2, valueColor: AlwaysStoppedAnimation<Color>(color)),
-      );
-    }
-
-    if (icon != null) {
-      return Icon(icon, size: size, color: color);
-    }
-
-    return SizedBox(width: size, height: size);
-  }
-
-  Widget _buildLabel(ThemeData theme, Color color) {
-    final effectiveTextStyle =
-        textStyle ?? theme.textTheme.labelLarge?.copyWith(fontWeight: FontWeight.bold, color: color);
-
-    return Text(isLoading ? 'Carregando...' : text, style: effectiveTextStyle);
   }
 }
 

@@ -3,15 +3,15 @@ import 'dart:async';
 import 'package:material_ui/material_ui.dart';
 import 'package:provider/provider.dart';
 
-import 'package:data7_expedicao/core/utils/app_logger.dart';
 import 'package:data7_expedicao/di/locator.dart';
-import 'package:data7_expedicao/ui/screens/login_screen.dart';
-import 'package:data7_expedicao/ui/screens/splash_screen.dart';
 import 'package:data7_expedicao/presentation/viewmodels/auth_viewmodel.dart';
 import 'package:data7_expedicao/presentation/viewmodels/user_selection_viewmodel.dart';
-import 'package:data7_expedicao/ui/wrappers/user_selection_wrapper.dart';
+import 'package:data7_expedicao/ui/screens/login_screen.dart';
 import 'package:data7_expedicao/ui/screens/scanner_screen.dart';
+import 'package:data7_expedicao/ui/screens/splash_screen.dart';
+import 'package:data7_expedicao/ui/widgets/auth/logout_confirmation.dart';
 import 'package:data7_expedicao/ui/widgets/common/index.dart';
+import 'package:data7_expedicao/ui/wrappers/user_selection_wrapper.dart';
 
 class AuthWrapper extends StatelessWidget {
   const AuthWrapper({super.key});
@@ -56,7 +56,7 @@ class HomeScreen extends StatelessWidget {
           PopupMenuButton<String>(
             onSelected: (value) {
               if (value == 'logout') {
-                _showLogoutDialog(context);
+                unawaited(confirmLogout(context));
               }
             },
             itemBuilder: (context) => [
@@ -75,44 +75,6 @@ class HomeScreen extends StatelessWidget {
         ],
       ),
       body: const ScannerScreen(),
-    );
-  }
-
-  void _showLogoutDialog(BuildContext context) {
-    unawaited(
-      showDialog<void>(
-        context: context,
-        builder: (dialogContext) => AlertDialog(
-          title: const Text('Confirmar Saída'),
-          content: const Text('Deseja realmente sair do aplicativo?'),
-          actions: [
-            TextButton(onPressed: () => Navigator.of(dialogContext).pop(), child: const Text('Cancelar')),
-            TextButton(
-              onPressed: () {
-                Navigator.of(dialogContext).pop();
-                unawaited(
-                  dialogContext.read<AuthViewModel>().logout().catchError((Object e, StackTrace s) {
-                    AppLogger.warning(
-                      'Falha ao executar logout (home)',
-                      tag: 'HomeScreen',
-                      error: e,
-                      stackTrace: s,
-                    );
-                  }),
-                );
-              },
-              child: const Text('Sair'),
-            ),
-          ],
-        ),
-      ).catchError((Object e, StackTrace s) {
-        AppLogger.warning(
-          'Falha ao exibir dialog de logout (home)',
-          tag: 'HomeScreen',
-          error: e,
-          stackTrace: s,
-        );
-      }),
     );
   }
 }

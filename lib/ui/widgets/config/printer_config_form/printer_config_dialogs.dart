@@ -2,6 +2,7 @@ import 'package:material_ui/material_ui.dart';
 
 import 'package:data7_expedicao/core/localization/localization_extensions.dart';
 import 'package:data7_expedicao/domain/models/printer_config.dart';
+import 'package:data7_expedicao/ui/widgets/common/feedback/action_feedback.dart';
 
 class PrinterFormDialog extends StatefulWidget {
   final PrinterConfig? printer;
@@ -259,9 +260,7 @@ class _AdvancedDiscoveryDialogState extends State<AdvancedDiscoveryDialog> {
     final startHost = int.parse(_startHostController.text.trim());
     final endHost = int.parse(_endHostController.text.trim());
     if (startHost > endHost) {
-      ScaffoldMessenger.of(
-        context,
-      ).showSnackBar(SnackBar(content: Text(context.l10n.printerConfigHostRangeOrderError)));
+      ScaffoldMessenger.of(context).showMessage(context.l10n.printerConfigHostRangeOrderError);
       return;
     }
 

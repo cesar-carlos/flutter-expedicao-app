@@ -1,60 +1,41 @@
 import 'dart:async';
 
 import 'package:material_ui/material_ui.dart';
-import 'package:go_router/go_router.dart';
 import 'package:provider/provider.dart';
 
-import 'package:data7_expedicao/core/utils/app_logger.dart';
 import 'package:data7_expedicao/core/localization/localization_extensions.dart';
-import 'package:data7_expedicao/core/routing/app_router.dart';
 import 'package:data7_expedicao/core/theme/app_colors.dart';
-import 'package:data7_expedicao/presentation/viewmodels/auth_viewmodel.dart';
+import 'package:data7_expedicao/core/utils/app_logger.dart';
 import 'package:data7_expedicao/presentation/viewmodels/config_viewmodel.dart';
 import 'package:data7_expedicao/ui/widgets/common/custom_app_bar.dart';
+import 'package:data7_expedicao/ui/widgets/common/dialogs/confirmation_dialog.dart';
+import 'package:data7_expedicao/ui/widgets/config/config_back_button.dart';
 import 'package:data7_expedicao/ui/widgets/config/server_config_form.dart';
 
 class ConfigScreen extends StatelessWidget {
   const ConfigScreen({super.key});
-
-  void _handleBack(BuildContext context) {
-    if (context.canPop()) {
-      context.pop();
-      return;
-    }
-
-    final authStatus = context.read<AuthViewModel>().status;
-    if (authStatus == AuthStatus.authenticated) {
-      context.go(AppRouter.home);
-      return;
-    }
-
-    context.go(AppRouter.login);
-  }
 
   Future<void> _handleReset(BuildContext context) async {
     final configViewModel = context.read<ConfigViewModel>();
 
     if (!context.mounted) return;
 
-    final confirmed = await showDialog<bool>(
-      context: context,
-      builder: (dialogContext) => AlertDialog(
-        title: const Text('Resetar Configuração do Servidor'),
-        content: const Text('Isso irá restaurar apenas as configurações do servidor. Deseja continuar?'),
-        actions: [
-          TextButton(onPressed: () => Navigator.of(dialogContext).pop(false), child: const Text('Cancelar')),
-          FilledButton(onPressed: () => Navigator.of(dialogContext).pop(true), child: const Text('Resetar')),
-        ],
-      ),
-    ).catchError((Object e, StackTrace s) {
-      AppLogger.warning(
-        'Falha ao exibir dialog de reset de configuração',
-        tag: 'ConfigScreen',
-        error: e,
-        stackTrace: s,
-      );
-      return false;
-    });
+    final confirmed =
+        await confirmAction(
+          context,
+          title: 'Resetar Configuração do Servidor',
+          message: 'Isso irá restaurar apenas as configurações do servidor. Deseja continuar?',
+          confirmLabel: 'Resetar',
+          style: ConfirmationStyle.filled,
+        ).catchError((Object e, StackTrace s) {
+          AppLogger.warning(
+            'Falha ao exibir dialog de reset de configuração',
+            tag: 'ConfigScreen',
+            error: e,
+            stackTrace: s,
+          );
+          return false;
+        });
 
     if (confirmed != true) {
       return;
@@ -103,18 +84,13 @@ class ConfigScreen extends StatelessWidget {
       appBar: CustomAppBar.withoutSocket(
         title: context.l10n.serverConfigTitle,
         centerTitle: true,
-        leading: IconButton(icon: const Icon(Icons.arrow_back), onPressed: () => _handleBack(context)),
+        leading: const ConfigBackButton(),
         actions: [
           IconButton(
             onPressed: () {
               unawaited(
                 _handleReset(context).catchError((Object e, StackTrace s) {
-                  AppLogger.warning(
-                    'Falha no fluxo de reset (config)',
-                    tag: 'ConfigScreen',
-                    error: e,
-                    stackTrace: s,
-                  );
+                  AppLogger.warning('Falha no fluxo de reset (config)', tag: 'ConfigScreen', error: e, stackTrace: s);
                 }),
               );
             },

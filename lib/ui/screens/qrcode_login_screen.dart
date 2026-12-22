@@ -13,6 +13,7 @@ import 'package:data7_expedicao/domain/models/user/system_qrcode_data.dart';
 import 'package:data7_expedicao/domain/usecases/user/register_via_qrcode_usecase.dart';
 import 'package:data7_expedicao/presentation/viewmodels/auth_viewmodel.dart';
 import 'package:data7_expedicao/ui/services/camera_barcode_scan_service.dart';
+import 'package:data7_expedicao/ui/widgets/common/feedback/action_feedback.dart';
 import 'package:data7_expedicao/ui/widgets/common/index.dart';
 
 class QRCodeLoginScreen extends StatefulWidget {
@@ -294,9 +295,9 @@ class _QRCodeLoginScreenState extends State<QRCodeLoginScreen> {
     }
 
     try {
-      ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(content: Text(message), backgroundColor: AppColors.success, duration: const Duration(seconds: 2)),
-      );
+      ScaffoldMessenger.of(
+        context,
+      ).showMessage(message, color: AppColors.success, duration: const Duration(seconds: 2));
     } catch (e, stackTrace) {
       AppLogger.warning(
         'Erro ao exibir mensagem de sucesso do QR',

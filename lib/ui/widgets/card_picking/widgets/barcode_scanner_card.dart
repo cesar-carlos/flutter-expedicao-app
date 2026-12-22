@@ -1,28 +1,25 @@
 import 'package:material_ui/material_ui.dart';
 import 'package:flutter/services.dart';
+import 'package:provider/provider.dart';
 
+import 'package:data7_expedicao/core/localization/localization_extensions.dart';
 import 'package:data7_expedicao/core/theme/app_colors.dart';
 import 'package:data7_expedicao/core/theme/app_fonts.dart';
 import 'package:data7_expedicao/core/theme/theme_extensions.dart';
+import 'package:data7_expedicao/ui/widgets/card_picking/components/picking_scan_state.dart';
 
 class BarcodeScannerCard extends StatelessWidget {
   final TextEditingController controller;
   final FocusNode focusNode;
-  final bool keyboardEnabled;
   final VoidCallback onToggleKeyboard;
   final ValueChanged<String> onSubmitted;
-  final bool enabled;
-  final bool isProcessing;
 
   const BarcodeScannerCard({
     super.key,
     required this.controller,
     required this.focusNode,
-    required this.keyboardEnabled,
     required this.onToggleKeyboard,
     required this.onSubmitted,
-    this.enabled = true,
-    this.isProcessing = false,
   });
 
   @override
@@ -30,31 +27,71 @@ class BarcodeScannerCard extends StatelessWidget {
     final theme = Theme.of(context);
     final colorScheme = theme.colorScheme;
 
+    final isEnabled = context.select<PickingScanState, bool>((s) => s.enabled);
+    final retry = context.select<PickingScanState, VoidCallback?>((s) => s.retry);
+
     return Container(
       padding: const EdgeInsets.all(12),
       decoration: BoxDecoration(
         color: colorScheme.surface,
         borderRadius: BorderRadius.circular(12),
         border: Border.all(
-          color: enabled ? colorScheme.primary.withValues(alpha: 0.3) : AppColors.grey.withValues(alpha: 0.3),
+          color: isEnabled ? colorScheme.primary.withValues(alpha: 0.3) : AppColors.grey.withValues(alpha: 0.3),
           width: 2,
         ),
       ),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          _buildHeader(theme, colorScheme),
+          if (retry == null)
+            _buildHeader(theme, colorScheme, isEnabled)
+          else
+            Wrap(
+              crossAxisAlignment: WrapCrossAlignment.center,
+              children: [
+                const Text('Scanner indisponível'),
+                TextButton.icon(
+                  onPressed: retry,
+                  icon: const Icon(Icons.refresh),
+                  label: const Text('Tentar novamente'),
+                ),
+                IconButton(tooltip: 'Usar Teclado', onPressed: onToggleKeyboard, icon: const Icon(Icons.keyboard)),
+              ],
+            ),
           const SizedBox(height: 6),
-          _buildScannerField(theme, colorScheme),
+
+          Consumer<PickingScanState>(
+            builder: (context, scanState, child) {
+              return _buildScannerField(
+                theme,
+                colorScheme,
+                isEnabled,
+                scanState.keyboardEnabled,
+                scanState.isProcessingScan,
+              );
+            },
+          ),
           const SizedBox(height: 6),
-          _buildHelpText(theme, colorScheme),
+
+          Consumer<PickingScanState>(
+            builder: (context, scanState, child) {
+              return _buildHelpText(
+                context,
+                theme,
+                colorScheme,
+                isEnabled,
+                scanState.keyboardEnabled,
+                scanState.isProcessingScan,
+              );
+            },
+          ),
         ],
       ),
     );
   }
 
-  Widget _buildHeader(ThemeData theme, ColorScheme colorScheme) {
-    final headerColor = enabled ? theme.adaptivePrimary(colorScheme) : AppColors.grey;
+  Widget _buildHeader(ThemeData theme, ColorScheme colorScheme, bool isEnabled) {
+    final headerColor = isEnabled ? theme.adaptivePrimary(colorScheme) : AppColors.grey;
 
     return Row(
       children: [
@@ -68,7 +105,13 @@ class BarcodeScannerCard extends StatelessWidget {
     );
   }
 
-  Widget _buildScannerField(ThemeData theme, ColorScheme colorScheme) {
+  Widget _buildScannerField(
+    ThemeData theme,
+    ColorScheme colorScheme,
+    bool enabled,
+    bool keyboardEnabled,
+    bool isProcessing,
+  ) {
     final isFieldEnabled = enabled && !isProcessing;
 
     return TextField(
@@ -78,11 +121,13 @@ class BarcodeScannerCard extends StatelessWidget {
       onSubmitted: isFieldEnabled ? onSubmitted : null,
 
       enableInteractiveSelection: isFieldEnabled && keyboardEnabled,
-
-      keyboardType: isFieldEnabled && keyboardEnabled
-          ? TextInputType.numberWithOptions(decimal: false)
-          : TextInputType.none,
-      inputFormatters: isFieldEnabled && keyboardEnabled ? [FilteringTextInputFormatter.digitsOnly] : null,
+      showCursor: true,
+      keyboardType: keyboardEnabled ? const TextInputType.numberWithOptions(decimal: false) : TextInputType.none,
+      smartDashesType: SmartDashesType.disabled,
+      smartQuotesType: SmartQuotesType.disabled,
+      autocorrect: false,
+      enableSuggestions: false,
+      inputFormatters: isFieldEnabled ? [FilteringTextInputFormatter.digitsOnly] : null,
       decoration: InputDecoration(
         hintText: isProcessing
             ? 'Processando...'
@@ -146,15 +191,20 @@ class BarcodeScannerCard extends StatelessWidget {
     );
   }
 
-  Widget _buildHelpText(ThemeData theme, ColorScheme colorScheme) {
+  Widget _buildHelpText(
+    BuildContext context,
+    ThemeData theme,
+    ColorScheme colorScheme,
+    bool enabled,
+    bool keyboardEnabled,
+    bool isProcessing,
+  ) {
     return Text(
       isProcessing
-          ? 'Aguarde, processando item...'
+          ? context.l10n.waitProcessing
           : (enabled
-                ? (keyboardEnabled
-                      ? 'Digite o código de barras manualmente ou toque no ícone para usar o scanner'
-                      : 'Posicione o produto no scanner ou toque no ícone para usar o teclado')
-                : 'Scanner desabilitado - carrinho não está em situação de separação'),
+                ? (keyboardEnabled ? context.l10n.typeBarcodeManually : context.l10n.positionProductScanner)
+                : context.l10n.scannerDisabled),
       style: theme.textTheme.bodySmall?.copyWith(
         color: isProcessing ? colorScheme.primary : (enabled ? colorScheme.onSurfaceVariant : AppColors.grey),
       ),

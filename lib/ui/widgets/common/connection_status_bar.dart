@@ -1,10 +1,9 @@
 import 'package:material_ui/material_ui.dart';
 import 'package:provider/provider.dart';
 
-import 'package:data7_expedicao/presentation/viewmodels/socket_viewmodel.dart';
-import 'package:data7_expedicao/domain/services/i_socket_connection_port.dart';
-import 'package:data7_expedicao/core/theme/app_colors.dart';
 import 'package:data7_expedicao/core/constants/ui_constants.dart';
+import 'package:data7_expedicao/presentation/viewmodels/socket_viewmodel.dart';
+import 'package:data7_expedicao/ui/widgets/common/connection_status.dart';
 
 class ConnectionStatusBar extends StatelessWidget {
   const ConnectionStatusBar({super.key});
@@ -15,42 +14,7 @@ class ConnectionStatusBar extends StatelessWidget {
 
     return Consumer<SocketViewModel>(
       builder: (context, socketViewModel, child) {
-        final connectionState = socketViewModel.connectionState;
-
-        Color statusColor;
-        String statusText;
-        IconData statusIcon;
-
-        if (socketViewModel.isSessionEndedByServer) {
-          statusColor = AppColors.error;
-          statusText = 'Sessão encerrada';
-          statusIcon = Icons.link_off;
-        } else {
-          switch (connectionState) {
-            case SocketConnectionState.connected:
-              statusColor = AppColors.success;
-              statusText = 'Conectado';
-              statusIcon = Icons.wifi;
-              break;
-            case SocketConnectionState.connecting:
-            case SocketConnectionState.reconnecting:
-              statusColor = AppColors.warning;
-              statusText = 'Conectando...';
-              statusIcon = Icons.wifi_find;
-              break;
-            case SocketConnectionState.disconnected:
-              statusColor = AppColors.grey;
-              statusText = 'Desconectado';
-              statusIcon = Icons.wifi_off;
-              break;
-            case SocketConnectionState.error:
-              statusColor = AppColors.error;
-              statusText = 'Erro de Conexão';
-              statusIcon = Icons.error_outline;
-              break;
-          }
-        }
-
+        final statusColor = socketViewModel.statusColor;
         return AnimatedContainer(
           duration: const Duration(milliseconds: 300),
           height: 24,
@@ -65,10 +29,10 @@ class ConnectionStatusBar extends StatelessWidget {
           child: Row(
             mainAxisAlignment: MainAxisAlignment.center,
             children: [
-              Icon(statusIcon, size: 14, color: statusColor),
+              Icon(socketViewModel.statusIcon, size: 14, color: statusColor),
               const SizedBox(width: 6),
               Text(
-                statusText,
+                socketViewModel.connectionStateDescription,
                 style: theme.textTheme.labelSmall?.copyWith(
                   color: statusColor,
                   fontWeight: FontWeight.w600,

@@ -4,36 +4,38 @@ import 'package:material_ui/material_ui.dart';
 import 'package:provider/provider.dart';
 import 'package:go_router/go_router.dart';
 
-import 'package:data7_expedicao/ui/widgets/common/dialog_routes.dart';
-import 'package:data7_expedicao/di/locator.dart';
+import 'package:data7_expedicao/core/constants/ui_constants.dart';
 import 'package:data7_expedicao/core/routing/app_router.dart';
+import 'package:data7_expedicao/core/theme/app_colors.dart';
+import 'package:data7_expedicao/core/utils/app_logger.dart';
+import 'package:data7_expedicao/di/locator.dart';
 import 'package:data7_expedicao/domain/models/separate_consultation_model.dart';
-import 'package:data7_expedicao/presentation/viewmodels/separation_items_viewmodel.dart';
-import 'package:data7_expedicao/ui/widgets/separate_items/separate_item_card.dart';
 import 'package:data7_expedicao/domain/models/separate_item_consultation_model.dart';
 import 'package:data7_expedicao/domain/models/situation/expedition_situation_model.dart';
-import 'package:data7_expedicao/ui/widgets/separate_items/separate_items_bottom_navigation.dart';
-import 'package:data7_expedicao/ui/widgets/separate_items/separate_items_filter_modal.dart';
-import 'package:data7_expedicao/ui/widgets/separate_items/separate_items_error_state.dart';
-import 'package:data7_expedicao/ui/widgets/separate_items/separation_info_view.dart';
-import 'package:data7_expedicao/ui/widgets/separate_items/carts_filter_modal.dart';
-import 'package:data7_expedicao/ui/widgets/separate_items/carts_list_view.dart';
-import 'package:data7_expedicao/ui/widgets/separation_title_with_connection_status.dart';
 import 'package:data7_expedicao/domain/services/added_cart_auto_open.dart';
 import 'package:data7_expedicao/domain/services/i_user_session_service.dart';
-import 'package:data7_expedicao/ui/widgets/common/custom_app_bar.dart';
-import 'package:data7_expedicao/core/constants/ui_constants.dart';
-import 'package:data7_expedicao/domain/usecases/get_separation_consultation/get_separation_consultation_usecase.dart';
-import 'package:data7_expedicao/domain/usecases/check_separation_user_sector_completion/check_separation_user_sector_completion_usecase.dart';
-import 'package:data7_expedicao/domain/usecases/resolve_separation_user_link/resolve_separation_user_link_usecase.dart';
-import 'package:data7_expedicao/core/utils/app_logger.dart';
-import 'package:data7_expedicao/domain/usecases/get_default_printer/get_default_printer_usecase.dart';
-import 'package:data7_expedicao/domain/usecases/print_expedition_ticket/print_expedition_ticket_usecase.dart';
-import 'package:data7_expedicao/core/theme/app_colors.dart';
 import 'package:data7_expedicao/domain/usecases/add_cart/add_cart_success.dart';
+import 'package:data7_expedicao/domain/usecases/check_separation_user_sector_completion/check_separation_user_sector_completion_usecase.dart';
+import 'package:data7_expedicao/domain/usecases/get_default_printer/get_default_printer_usecase.dart';
+import 'package:data7_expedicao/domain/usecases/get_separation_consultation/get_separation_consultation_usecase.dart';
+import 'package:data7_expedicao/domain/usecases/print_expedition_ticket/print_expedition_ticket_usecase.dart';
+import 'package:data7_expedicao/domain/usecases/resolve_separation_user_link/resolve_separation_user_link_usecase.dart';
+import 'package:data7_expedicao/presentation/coordinators/add_cart_flow_coordinator.dart';
 import 'package:data7_expedicao/presentation/coordinators/separation_print_coordinator.dart';
 import 'package:data7_expedicao/presentation/coordinators/separation_user_link_coordinator.dart';
-import 'package:data7_expedicao/presentation/coordinators/add_cart_flow_coordinator.dart';
+import 'package:data7_expedicao/presentation/viewmodels/separation_items_viewmodel.dart';
+import 'package:data7_expedicao/ui/widgets/common/custom_app_bar.dart';
+import 'package:data7_expedicao/ui/widgets/common/dialog_routes.dart';
+import 'package:data7_expedicao/ui/widgets/common/feedback/action_feedback.dart';
+import 'package:data7_expedicao/ui/widgets/separate_items/carts_filter_modal.dart';
+import 'package:data7_expedicao/ui/widgets/separate_items/carts_list_view.dart';
+import 'package:data7_expedicao/ui/widgets/separate_items/separate_item_card.dart';
+import 'package:data7_expedicao/ui/widgets/separate_items/separate_items_bottom_navigation.dart';
+import 'package:data7_expedicao/ui/widgets/separate_items/separate_items_error_state.dart';
+import 'package:data7_expedicao/ui/widgets/separate_items/separate_items_filter_modal.dart';
+import 'package:data7_expedicao/ui/widgets/separate_items/separation_info_view.dart';
+import 'package:data7_expedicao/ui/widgets/separation/print_ticket_feedback.dart';
+import 'package:data7_expedicao/ui/widgets/separation_title_with_connection_status.dart';
 
 class SeparationItemsScreen extends StatefulWidget {
   final SeparateConsultationModel separation;
@@ -182,9 +184,7 @@ class _SeparationItemsScreenState extends State<SeparationItemsScreen>
 
   void _showErrorAndGoBack(String message) {
     if (!mounted) return;
-    ScaffoldMessenger.of(context).showSnackBar(
-      SnackBar(content: Text(message), backgroundColor: AppColors.error, duration: const Duration(seconds: 3)),
-    );
+    ScaffoldMessenger.of(context).showFailure(message, duration: const Duration(seconds: 3));
     if (mounted) {
       context.pop();
     }
@@ -430,38 +430,17 @@ class _SeparationItemsScreenState extends State<SeparationItemsScreen>
 
       if (!mounted) return;
 
-      switch (result) {
-        case PrintTicketNoPrinterConfigured():
-          messenger.showSnackBar(
-            SnackBar(
-              content: const Text('Nenhuma impressora padrão configurada para impressão.'),
-              backgroundColor: AppColors.warning,
-              action: SnackBarAction(label: 'Configurar', onPressed: () => context.push(AppRouter.printerConfig)),
-            ),
-          );
-        case PrintTicketSent(:final printer):
-          messenger.showSnackBar(
-            SnackBar(
-              content: Text('Impressão enviada para ${printer.name} (${printer.ip}:${printer.port}).'),
-              backgroundColor: AppColors.info,
-            ),
-          );
-        case PrintTicketFailed(:final message):
-          messenger.showSnackBar(SnackBar(content: Text(message), backgroundColor: AppColors.warning));
-        case PrintTicketError():
-          messenger.showSnackBar(
-            const SnackBar(
-              content: Text('Erro ao imprimir separação. Tente novamente.'),
-              backgroundColor: AppColors.error,
-            ),
-          );
-      }
+      showPrintResult(
+        messenger,
+        result,
+        configure: () {
+          if (context.mounted) context.push(AppRouter.printerConfig);
+        },
+      );
     } catch (e, stackTrace) {
       AppLogger.error('Erro ao imprimir separação', tag: 'SeparationItemsScreen', error: e, stackTrace: stackTrace);
       if (!mounted) return;
-      messenger.showSnackBar(
-        const SnackBar(content: Text('Erro ao imprimir separação. Tente novamente.'), backgroundColor: AppColors.error),
-      );
+      messenger.showFailure('Erro ao imprimir separação. Tente novamente.');
     } finally {
       if (mounted) {
         setState(() => _isPrinting = false);
@@ -495,12 +474,9 @@ class _SeparationItemsScreenState extends State<SeparationItemsScreen>
   }
 
   void _onSeparateItem(BuildContext context, SeparateItemConsultationModel item, SeparationItemsViewModel viewModel) {
-    ScaffoldMessenger.of(context).showSnackBar(
-      SnackBar(
-        content: Text('Separar item ${item.codProduto} - Em desenvolvimento'),
-        backgroundColor: Theme.of(context).colorScheme.primary,
-      ),
-    );
+    ScaffoldMessenger.of(
+      context,
+    ).showMessage('Separar item ${item.codProduto} - Em desenvolvimento', color: Theme.of(context).colorScheme.primary);
   }
 
   Future<void> _onAddCart(BuildContext context) async {
@@ -525,76 +501,32 @@ class _SeparationItemsScreenState extends State<SeparationItemsScreen>
 
       switch (result) {
         case AddCartConsultFailed(:final message):
-          ScaffoldMessenger.of(context).showSnackBar(
-            SnackBar(
-              content: Text(message),
-              backgroundColor: AppColors.error,
-              duration: UIConstants.snackBarLongDuration,
-            ),
-          );
+          ScaffoldMessenger.of(context).showFailure(message);
         case AddCartSeparationNotFound():
-          ScaffoldMessenger.of(context).showSnackBar(
-            const SnackBar(
-              content: Text('Separação não encontrada'),
-              backgroundColor: AppColors.error,
-              duration: UIConstants.snackBarLongDuration,
-            ),
-          );
+          ScaffoldMessenger.of(context).showFailure('Separação não encontrada');
         case AddCartSituationNotAllowed(:final freshSeparation):
           viewModel.updateSeparation(freshSeparation);
           if (context.mounted) {
-            ScaffoldMessenger.of(context).showSnackBar(
-              SnackBar(
-                content: Text(
-                  'Não é possível adicionar carrinho. Situação atual: ${freshSeparation.situacao.description}\n'
-                  'Permitido apenas em: Aguardando ou Separando',
-                ),
-                backgroundColor: Theme.of(context).colorScheme.tertiary,
-                duration: UIConstants.snackBarLongDuration,
-              ),
+            ScaffoldMessenger.of(context).showMessage(
+              'Não é possível adicionar carrinho. Situação atual: ${freshSeparation.situacao.description}\n'
+              'Permitido apenas em: Aguardando ou Separando',
+              color: Theme.of(context).colorScheme.tertiary,
             );
           }
         case AddCartUserNotIdentified():
-          ScaffoldMessenger.of(context).showSnackBar(
-            SnackBar(
-              content: const Text('Usuário não identificado. Por favor, faça login novamente.'),
-              backgroundColor: AppColors.error,
-              duration: UIConstants.snackBarLongDuration,
-            ),
-          );
+          ScaffoldMessenger.of(context).showFailure('Usuário não identificado. Por favor, faça login novamente.');
         case AddCartLinkCheckFailed():
-          ScaffoldMessenger.of(context).showSnackBar(
-            SnackBar(
-              content: const Text(UIConstants.separationLinkCheckFailedMessage),
-              backgroundColor: AppColors.error,
-              duration: UIConstants.snackBarLongDuration,
-            ),
-          );
+          ScaffoldMessenger.of(context).showFailure(UIConstants.separationLinkCheckFailedMessage);
         case AddCartNotAssigned():
-          ScaffoldMessenger.of(context).showSnackBar(
-            SnackBar(
-              content: const Text(UIConstants.separationNotAssignedToUserMessage),
-              backgroundColor: AppColors.error,
-              duration: UIConstants.snackBarLongDuration,
-            ),
-          );
+          ScaffoldMessenger.of(context).showFailure(UIConstants.separationNotAssignedToUserMessage);
         case AddCartCompletionCheckFailed():
-          ScaffoldMessenger.of(context).showSnackBar(
-            SnackBar(
-              content: const Text('Nao foi possivel validar se o setor ja foi concluido. Tente novamente.'),
-              backgroundColor: AppColors.error,
-              duration: UIConstants.snackBarLongDuration,
-            ),
-          );
+          ScaffoldMessenger.of(
+            context,
+          ).showFailure('Nao foi possivel validar se o setor ja foi concluido. Tente novamente.');
         case AddCartSectorAlreadyCompleted():
-          ScaffoldMessenger.of(context).showSnackBar(
-            const SnackBar(
-              content: Text(
-                'Seu setor de estoque ja esta concluido nesta separacao. Nao e permitido incluir novos carrinhos.',
-              ),
-              backgroundColor: AppColors.warning,
-              duration: UIConstants.snackBarLongDuration,
-            ),
+          ScaffoldMessenger.of(context).showMessage(
+            'Seu setor de estoque ja esta concluido nesta separacao. Nao e permitido incluir novos carrinhos.',
+            color: AppColors.warning,
           );
         case AddCartAllowed(:final freshSeparation):
           viewModel.updateSeparation(freshSeparation);
@@ -662,14 +594,10 @@ class _SeparationItemsScreenState extends State<SeparationItemsScreen>
         'Carrinho ${addCartResult.addedCart.codCarrinho} adicionado, mas nao foi encontrado para abertura automatica',
         tag: 'SeparationItemsScreen',
       );
-      ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(
-          content: const Text(
-            'Carrinho adicionado. Recarregue a separação e confira o estágio e o operador antes de abrir.',
-          ),
-          backgroundColor: Theme.of(context).colorScheme.tertiary,
-          duration: UIConstants.snackBarMediumDuration,
-        ),
+      ScaffoldMessenger.of(context).showMessage(
+        'Carrinho adicionado. Recarregue a separação e confira o estágio e o operador antes de abrir.',
+        color: Theme.of(context).colorScheme.tertiary,
+        duration: UIConstants.snackBarMediumDuration,
       );
     }
   }
@@ -738,12 +666,9 @@ class _SeparationItemsScreenState extends State<SeparationItemsScreen>
         stackTrace: stackTrace,
       );
       if (context.mounted) {
-        ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(
-            content: const Text('Erro ao abrir separação. Tente novamente.'),
-            backgroundColor: Theme.of(context).colorScheme.error,
-          ),
-        );
+        ScaffoldMessenger.of(
+          context,
+        ).showMessage('Erro ao abrir separação. Tente novamente.', color: Theme.of(context).colorScheme.error);
       }
       return false;
     }

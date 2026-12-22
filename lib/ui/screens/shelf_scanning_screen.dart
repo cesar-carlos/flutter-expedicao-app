@@ -3,18 +3,19 @@ import 'package:material_ui/material_ui.dart';
 import 'package:flutter/services.dart';
 import 'package:go_router/go_router.dart';
 
-import 'package:data7_expedicao/di/locator.dart';
 import 'package:data7_expedicao/core/constants/ui_constants.dart';
+import 'package:data7_expedicao/core/localization/localization_extensions.dart';
 import 'package:data7_expedicao/core/services/audio_service.dart';
 import 'package:data7_expedicao/core/services/barcode_broadcast_service.dart';
 import 'package:data7_expedicao/core/services/scanner_mode_coordinator.dart';
 import 'package:data7_expedicao/core/services/shelf_scanning_service.dart';
-import 'package:data7_expedicao/presentation/viewmodels/card_picking_viewmodel.dart';
-import 'package:data7_expedicao/presentation/viewmodels/config_viewmodel.dart';
-import 'package:data7_expedicao/core/utils/app_logger.dart';
 import 'package:data7_expedicao/core/theme/app_colors.dart';
 import 'package:data7_expedicao/core/theme/app_fonts.dart';
-import 'package:data7_expedicao/core/localization/localization_extensions.dart';
+import 'package:data7_expedicao/core/utils/app_logger.dart';
+import 'package:data7_expedicao/di/locator.dart';
+import 'package:data7_expedicao/presentation/viewmodels/card_picking_viewmodel.dart';
+import 'package:data7_expedicao/presentation/viewmodels/config_viewmodel.dart';
+import 'package:data7_expedicao/ui/widgets/card_picking/components/shelf_scan_input.dart';
 import 'package:data7_expedicao/ui/widgets/common/custom_app_bar.dart';
 
 class ShelfScanningScreen extends StatefulWidget {
@@ -38,8 +39,7 @@ class ShelfScanningScreen extends StatefulWidget {
 class _ShelfScanningScreenState extends State<ShelfScanningScreen> {
   late final TextEditingController _scanController;
   late final FocusNode _focusNode;
-  late final ShelfScanningService _shelfScanningService;
-  late final AudioService _audioService;
+  late final ShelfScanInput _input;
   late final ConfigViewModel _configViewModel;
   late final ScannerModeCoordinator _coordinator;
 
@@ -55,8 +55,7 @@ class _ShelfScanningScreenState extends State<ShelfScanningScreen> {
     super.initState();
     _scanController = TextEditingController();
     _focusNode = FocusNode();
-    _shelfScanningService = locator<ShelfScanningService>();
-    _audioService = locator<AudioService>();
+    _input = ShelfScanInput(locator<ShelfScanningService>(), locator<AudioService>());
     _configViewModel = locator<ConfigViewModel>();
     _coordinator = ScannerModeCoordinator(
       broadcastService: locator<BarcodeBroadcastService>(),
@@ -134,9 +133,7 @@ class _ShelfScanningScreenState extends State<ShelfScanningScreen> {
 
   void _onBroadcastCode(String code) {
     if (!mounted) return;
-    final trimmed = _shelfScanningService.cleanScannedAddress(code);
-    if (trimmed.isEmpty) return;
-    _handleCompleteBarcode(trimmed);
+    _input.readCode(code, _handleCompleteBarcode);
   }
 
   void _onFocusChange() {
@@ -167,29 +164,13 @@ class _ShelfScanningScreenState extends State<ShelfScanningScreen> {
     if (_isBroadcastActive) return;
     if (_isManualMode || _scanController.text.isEmpty) return;
 
-    _processScannerInput();
-  }
-
-  void _processScannerInput() {
-    final text = _scanController.text.trim();
-
-    if (_hasEnterCharacter(text)) {
-      // B3: NAO removemos hifens/pontos. A validacao do endereco eh exata
-      // via validateShelfBarcode. Apenas removemos chars de controle.
-      final cleanedText = _shelfScanningService.cleanScannedAddress(text);
-      if (cleanedText.isNotEmpty) {
-        _handleCompleteBarcode(cleanedText);
-      }
-      return;
-    }
-
-    // B7: cancela timer anterior em vez de empilhar Future.delayed por keystroke.
     _validationTimer?.cancel();
-    _validationTimer = Timer(const Duration(milliseconds: 100), () {
-      if (mounted && _scanController.text.trim() == text) {
-        _handleCompleteBarcode(text);
-      }
-    });
+    _validationTimer = _input.schedule(
+      controller: _scanController,
+      delay: const Duration(milliseconds: 100),
+      canRead: () => mounted && !_isClosingFromSuccess,
+      onCode: _handleCompleteBarcode,
+    );
   }
 
   void _handleCompleteBarcode(String barcode) {
@@ -224,10 +205,6 @@ class _ShelfScanningScreenState extends State<ShelfScanningScreen> {
     );
   }
 
-  bool _hasEnterCharacter(String text) {
-    return RegExp(r'[\n\r\t]').hasMatch(text);
-  }
-
   void _validateShelfInput([String? scannedValue]) {
     _validationTimer?.cancel();
 
@@ -239,63 +216,22 @@ class _ShelfScanningScreenState extends State<ShelfScanningScreen> {
   }
 
   void _runShelfValidation(String input) {
-    if (input.isEmpty) return;
-
-    final isValid = _shelfScanningService.validateScannedAddress(
-      scannedAddress: input,
-      expectedAddress: widget.expectedAddress,
-      expectedAddressDescription: widget.expectedAddressDescription,
-      isManualMode: _isManualMode,
-    );
-
-    if (isValid) {
-      _isClosingFromSuccess = true;
-      widget.viewModel.updateScannedAddress(input);
-      unawaited(
-        _audioService.playShelfScanSuccess().catchError((Object e, StackTrace s) {
-          AppLogger.warning(
-            'Falha ao reproduzir som de sucesso (prateleira/tela)',
-            tag: 'ShelfScreen',
-            error: e,
-            stackTrace: s,
-          );
-        }),
-      );
-      WidgetsBinding.instance.addPostFrameCallback((_) {
-        if (mounted) {
-          context.pop();
-        }
-      });
-    } else {
-      _showValidationError();
-    }
-  }
-
-  void _showValidationError() {
-    // Bug LLLLLLL: _showValidationError pode ser chamada por callback
-    // de Timer (linha 164) ou por callback assincrono. Sem mounted
-    // check, ScaffoldMessenger.of(context) lanca em widget desmontado.
-    if (!mounted) return;
-    ScaffoldMessenger.of(context).showSnackBar(
-      SnackBar(
-        content: Text(
-          _isManualMode
-              ? 'Endereço incorreto. Esperado: ${widget.expectedAddressDescription}'
-              : 'Código de barras incorreto. Esperado: ${widget.expectedAddress}',
-        ),
-        backgroundColor: AppColors.error,
-      ),
-    );
-
-    unawaited(
-      _audioService.playError().catchError((Object e, StackTrace s) {
-        AppLogger.warning(
-          'Falha ao reproduzir som de erro (prateleira/tela)',
-          tag: 'ShelfScreen',
-          error: e,
-          stackTrace: s,
-        );
-      }),
+    if (_isClosingFromSuccess) return;
+    _input.validate(
+      context,
+      input: input,
+      address: widget.expectedAddress,
+      description: widget.expectedAddressDescription,
+      manual: _isManualMode,
+      onAccepted: (value) {
+        _isClosingFromSuccess = true;
+        widget.viewModel.updateScannedAddress(value);
+        WidgetsBinding.instance.addPostFrameCallback((_) {
+          if (mounted) {
+            context.pop();
+          }
+        });
+      },
     );
   }
 

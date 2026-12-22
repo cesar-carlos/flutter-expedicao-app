@@ -18,6 +18,7 @@ import 'package:data7_expedicao/ui/widgets/card_picking/components/keyboard_togg
 import 'package:data7_expedicao/ui/widgets/card_picking/components/picking_dialog_manager.dart';
 import 'package:data7_expedicao/ui/widgets/card_picking/components/shelf_scanning_modal_v2.dart';
 import 'package:data7_expedicao/ui/widgets/common/dialog_routes.dart';
+import 'package:data7_expedicao/ui/widgets/common/dialogs/progress_dialog.dart';
 
 class PickingFlowController {
   final CardPickingViewModel viewModel;
@@ -216,21 +217,7 @@ class PickingFlowController {
   }
 
   void _showLoadingDialog(BuildContext context) {
-    unawaited(
-      _loading.show(
-        context,
-        (_) => const AlertDialog(
-          content: Row(
-            mainAxisSize: MainAxisSize.min,
-            children: [
-              CircularProgressIndicator(),
-              SizedBox(width: UIConstants.defaultPadding),
-              Text('Salvando carrinho...'),
-            ],
-          ),
-        ),
-      ),
-    );
+    unawaited(_loading.show(context, (_) => const ProgressDialog('Salvando carrinho...', compact: true)));
   }
 
   Future<void> _handleTimeoutError(BuildContext navigator) async {

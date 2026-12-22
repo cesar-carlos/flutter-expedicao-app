@@ -1,15 +1,16 @@
 import 'package:data7_expedicao/domain/services/session_generation.dart';
+import 'package:data7_expedicao/ui/widgets/common/feedback/action_feedback.dart';
 import 'dart:async';
 
 import 'package:material_ui/material_ui.dart';
 import 'package:provider/provider.dart';
 
-import 'package:data7_expedicao/core/utils/app_logger.dart';
 import 'package:data7_expedicao/core/theme/app_fonts.dart';
+import 'package:data7_expedicao/core/utils/app_logger.dart';
 import 'package:data7_expedicao/presentation/viewmodels/auth_viewmodel.dart';
 import 'package:data7_expedicao/presentation/viewmodels/user_selection_viewmodel.dart';
-import 'package:data7_expedicao/ui/widgets/user_selection/index.dart';
 import 'package:data7_expedicao/ui/widgets/common/index.dart';
+import 'package:data7_expedicao/ui/widgets/user_selection/index.dart';
 
 class UserSelectionScreen extends StatefulWidget {
   const UserSelectionScreen({super.key});
@@ -199,9 +200,7 @@ class _UserSelectionScreenState extends State<UserSelectionScreen> {
       }
     } catch (e) {
       if (mounted) {
-        ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(content: Text('Erro inesperado: $e'), backgroundColor: Theme.of(context).colorScheme.error),
-        );
+        ScaffoldMessenger.of(context).showMessage('Erro inesperado: $e', color: Theme.of(context).colorScheme.error);
       }
     }
   }

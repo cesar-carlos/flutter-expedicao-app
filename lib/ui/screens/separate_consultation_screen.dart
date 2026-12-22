@@ -12,6 +12,8 @@ import 'package:data7_expedicao/domain/models/pagination/query_builder_extension
 import 'package:data7_expedicao/presentation/viewmodels/separate_consultation_viewmodel.dart';
 import 'package:data7_expedicao/ui/widgets/app_drawer/app_drawer.dart';
 import 'package:data7_expedicao/ui/widgets/common/dialog_routes.dart';
+import 'package:data7_expedicao/ui/widgets/common/dialogs/progress_dialog.dart';
+import 'package:data7_expedicao/ui/widgets/common/feedback/action_feedback.dart';
 import 'package:data7_expedicao/ui/widgets/common/index.dart';
 import 'package:data7_expedicao/ui/widgets/data_grid/separate_consultation_data_grid.dart';
 import 'package:data7_expedicao/ui/widgets/separate_consultation/index.dart';
@@ -264,11 +266,9 @@ class _ShipmentSeparateConsultationScreenState extends State<SeparateConsultatio
   }
 
   void _onConsultationTap(dynamic consultation) {
-    ScaffoldMessenger.of(context).showSnackBar(
-      SnackBar(
-        content: Text('Consulta ${consultation.codSepararEstoque} selecionada'),
-        duration: UIConstants.snackBarShortDuration,
-      ),
+    ScaffoldMessenger.of(context).showMessage(
+      'Consulta ${consultation.codSepararEstoque} selecionada',
+      duration: UIConstants.snackBarShortDuration,
     );
   }
 
@@ -404,14 +404,7 @@ class _ShipmentSeparateConsultationScreenState extends State<SeparateConsultatio
 
   Future<void> _executeConsultation(ShipmentSeparateConsultationViewModel viewModel, QueryBuilder? queryBuilder) async {
     if (_loading.isShowing || !DialogRoutes.current(context)) return;
-    unawaited(
-      _loading.show(
-        context,
-        (_) => const AlertDialog(
-          content: Row(children: [CircularProgressIndicator(), SizedBox(width: 16), Text('Consultando...')]),
-        ),
-      ),
-    );
+    unawaited(_loading.show(context, (_) => const ProgressDialog('Consultando...')));
     String? error;
     try {
       await viewModel.performConsultation(queryBuilder);
