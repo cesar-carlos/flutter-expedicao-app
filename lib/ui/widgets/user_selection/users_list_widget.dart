@@ -157,10 +157,11 @@ class UsersListWidget extends StatelessWidget {
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
                 Text('Código: ${user.codUsuario}'),
+                Text('Empresa ${user.codEmpresa ?? "indisponível"} ${user.nomeEmpresa ?? ""}'.trim()),
                 if (user.codContaFinanceira != null) Text('Conta: ${user.nomeContaFinanceira}'),
                 if (isBlocked)
                   Text(
-                    'Vinculado (ID: ${user.codLoginApp})',
+                    user.codLoginApp != null ? 'Vinculado (ID: ${user.codLoginApp})' : 'Perfil indisponível',
                     style: AppFonts.inter(
                       color: AppColors.red600,
                       fontSize: UIConstants.smallFontSize,

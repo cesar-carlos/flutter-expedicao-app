@@ -15,14 +15,14 @@ class UserConfirmButton extends StatelessWidget {
     return SizedBox(
       width: double.infinity,
       child: ElevatedButton(
-        onPressed: viewModel.state == UserSelectionState.selecting ? null : onConfirm,
+        onPressed: viewModel.confirming ? null : onConfirm,
         style: ElevatedButton.styleFrom(
           backgroundColor: AppColors.success,
           foregroundColor: AppColors.white,
           padding: const EdgeInsets.symmetric(vertical: 16),
           shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
         ),
-        child: viewModel.state == UserSelectionState.selecting
+        child: viewModel.confirming
             ? SizedBox(
                 height: 20,
                 width: 20,

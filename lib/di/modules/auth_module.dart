@@ -1,3 +1,4 @@
+import 'package:data7_expedicao/domain/services/operator_access.dart';
 import 'package:get_it/get_it.dart';
 import 'package:data7_expedicao/data/services/queue_operator.dart';
 
@@ -55,9 +56,9 @@ void registerAuthModule(GetIt locator) {
 
     return AuthViewModel(
       loginUserUseCase: locator<LoginUserUseCase>(),
+      access: locator<OperatorAccess>(),
       queueChanges: QueueOperator.changes,
       hasCredential: (user) => QueueOperator.available(user.codLoginApp) && QueueOperator.user == user.codUsuario,
-      invalidateCredential: QueueOperator.logout,
     );
   });
 

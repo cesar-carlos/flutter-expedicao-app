@@ -31,6 +31,47 @@ class _Api extends UserSystemApiService {
 }
 
 void main() {
+  for (final (key, value) in <(String, Object?)>[
+    ('CodEmpresa', null),
+    ('CodEmpresa', 0),
+    ('CodEmpresa', 1.5),
+    ('CodSetorEstoque', '2'),
+    ('CodSetorConferencia', -1),
+    ('CodSetorArmazenagem', 1.5),
+    ('ExpedicaoObrigaEscanearPrateleira', null),
+    ('EditaCarrinhoOutroUsuario', true),
+    ('SalvaCarrinhoOutroUsuario', 'sim'),
+    ('VisualizaTodasSeparacoes', 's'),
+  ]) {
+    test('should reject an invalid operator profile for $key = $value', () async {
+      final api = _Api()
+        ..body = {
+          'data': {...createTestUserSystem().toMap(), key: value},
+        };
+      await expectLater(
+        api.getUserById(1),
+        throwsA(isA<UserApiException>().having((e) => e.code, 'code', 'INVALID_RESPONSE')),
+      );
+    });
+  }
+
+  test('should preserve a zero or absent stock sector without reusing previous grants', () async {
+    final api = _Api();
+    final repo = UserSystemRepositoryImpl(apiService: api);
+    for (final sector in [7, 0, null]) {
+      api.body = {
+        'data': {
+          ...createTestUserSystem().toMap(),
+          'CodSetorEstoque': sector,
+          'EditaCarrinhoOutroUsuario': sector == 7 ? 'S' : 'N',
+        },
+      };
+      final user = await repo.getUserById(1, codEmpresa: 1);
+      expect(user?.codSetorEstoque, sector);
+      expect(user?.editaCarrinhoOutroUsuario, sector == 7 ? Situation.ativo : Situation.inativo);
+    }
+  });
+
   test('a signed refresh needs confirmation and binds the company and user', () async {
     QueueOperator.bind(12, '00000000-0000-4000-8000-000000000001.${'01' * 32}', user: 5);
     addTearDown(QueueOperator.clear);
@@ -131,6 +172,21 @@ void main() {
     expect(page.invalidItemCount, 1);
     expect(page.isPartial, isTrue);
     expect(page.total, 2);
+  });
+
+  test('should discard fractional identities before displaying available profiles', () async {
+    final record = createTestUserSystem().toMap();
+    final api = _Api()
+      ..body = {
+        'data': [
+          record,
+          {...record, 'CodEmpresa': 1.5},
+          {...record, 'CodUsuario': 1.1},
+        ],
+      };
+    final page = await api.getUsers();
+    expect(page.users, hasLength(1));
+    expect(page.invalidItemCount, 2);
   });
 
   test('should fail clearly when every received user is invalid', () async {

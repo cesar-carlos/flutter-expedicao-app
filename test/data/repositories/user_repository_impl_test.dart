@@ -1,3 +1,4 @@
+import 'package:data7_expedicao/domain/models/user_system_models.dart';
 import 'package:data7_expedicao/domain/models/user/system_qrcode_data.dart';
 import 'package:data7_expedicao/data/services/queue_operator.dart';
 import 'package:dio/dio.dart';
@@ -390,6 +391,56 @@ void main() {
         repo.login('user', 'secret'),
         throwsA(isA<UserApiException>().having((UserApiException e) => e.message, 'message', contains('conexão'))),
       );
+    });
+
+    test('should send the exact company and operator only for the first link', () async {
+      final dio = Dio(BaseOptions(baseUrl: 'http://stub.test'));
+      addTearDown(dio.close);
+      final calls = <RequestOptions>[];
+      final data = {'CodLoginApp': 9, 'Nome': 'Operador', 'Ativo': 'S', 'CodUsuario': 7};
+      dio.interceptors.add(
+        InterceptorsWrapper(
+          onRequest: (options, handler) {
+            calls.add(options);
+            handler.resolve(Response(requestOptions: options, statusCode: 200, data: {'message': 'ok', 'user': data}));
+          },
+        ),
+      );
+      final repo = UserRepositoryImpl(dio: dio);
+      final user = AppUser.fromJson(data);
+      await expectLater(repo.putAppUser(user, linkOperator: true), throwsA(isA<UserApiException>()));
+      final profile = UserSystemModel.fromJson({'CodEmpresa': 2, 'CodUsuario': 7, 'Ativo': 'S'});
+      await repo.putAppUser(user.copyWith(userSystemModel: profile), linkOperator: true);
+      expect(calls.single.method, 'PUT');
+      expect(calls.single.queryParameters, {'CodLoginApp': 9});
+      expect(calls.single.data, {'CodEmpresa': 2, 'CodUsuario': 7});
+    });
+
+    test('should ignore grants from a global login and reject ambiguous lists', () async {
+      final dio = Dio(BaseOptions(baseUrl: 'http://stub.test'));
+      addTearDown(dio.close);
+      final user = {
+        'CodLoginApp': 9,
+        'Nome': 'Operador',
+        'Ativo': 'S',
+        'CodUsuario': 7,
+        'CodSetorEstoque': 7,
+        'EditaCarrinhoOutroUsuario': 'S',
+      };
+      Object data = user;
+      dio.interceptors.add(
+        InterceptorsWrapper(
+          onRequest: (options, handler) {
+            handler.resolve(Response(requestOptions: options, statusCode: 200, data: {'data': data}));
+          },
+        ),
+      );
+      final repo = UserRepositoryImpl(dio: dio);
+      final result = await repo.getAppUser(9);
+      expect(result.codSetorEstoque, isNull);
+      expect(result.editaCarrinhoOutroUsuario.code, 'N');
+      data = [user, user];
+      await expectLater(repo.getAppUser(9), throwsA(isA<UserApiException>()));
     });
 
     test('getAppUser consulta GET /expedicao/login-app', () async {

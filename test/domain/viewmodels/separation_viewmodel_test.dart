@@ -1,3 +1,4 @@
+import 'package:data7_expedicao/domain/services/operator_access.dart';
 import 'dart:async';
 import 'package:data7_expedicao/di/locator.dart';
 import 'package:data7_expedicao/domain/services/active_separations.dart';
@@ -105,6 +106,40 @@ void main() {
 
     tearDown(() {
       viewModel.dispose();
+    });
+
+    test('should scope queries and broadcasts to the company of the active profile', () async {
+      final active = ActiveSeparations()..access = (OperatorAccess()..confirm(2));
+      locator.registerSingleton<ActiveSeparations>(active);
+      addTearDown(() => locator.unregister<ActiveSeparations>());
+      final scoped = SeparationViewModel.withDependencies(
+        mockRepository,
+        mockFiltersStorage,
+        mockSectorRepository,
+        mockEventRepository,
+        mockAudioService,
+        mockNotificationService,
+      );
+      addTearDown(scoped.dispose);
+      final own = buildSeparation(codSepararEstoque: 2001, codSetoresEstoque: [1], codEmpresa: 2);
+      final other = buildSeparation(codSepararEstoque: 2002, codSetoresEstoque: [1], codEmpresa: 1);
+      when(mockRepository.selectConsultation(any)).thenAnswer((_) async => [own, other]);
+      await scoped.loadSeparations();
+      final query = verify(mockRepository.selectConsultation(captureAny)).captured.single as QueryBuilder;
+      expect(query.buildWhereParams()!.singleWhere((row) => row['key'] == 'CodEmpresa')['value'], 2);
+      expect(scoped.separations.single.codEmpresa, 2);
+      scoped.startEventMonitoring();
+      final listener =
+          verify(mockEventRepository.addConsultationListener(captureAny)).captured.single as EventListenerModel;
+      listener.callback(
+        BasicEventModel.create(
+          data: {
+            'Data': [other.toJson()],
+          },
+          eventType: Event.insert,
+        ),
+      );
+      expect(scoped.separations.single.codEmpresa, 2);
     });
 
     test('consulta da lista anterior não interfere após troca de operador', () async {

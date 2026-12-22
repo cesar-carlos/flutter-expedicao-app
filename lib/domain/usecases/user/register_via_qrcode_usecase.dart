@@ -1,5 +1,4 @@
 import 'package:data7_expedicao/core/results/index.dart';
-import 'package:data7_expedicao/domain/models/situation/situation_model.dart';
 import 'package:data7_expedicao/domain/models/user/app_user.dart';
 import 'package:data7_expedicao/domain/models/user/login_response.dart';
 import 'package:data7_expedicao/domain/services/session_generation.dart';
@@ -125,11 +124,7 @@ class RegisterViaQRCodeUseCase extends UseCase<RegisterViaQRCodeSuccess, Registe
         refreshQueue: true,
       );
       check();
-      if (profile == null ||
-          profile.codUsuario != qr.codUsuario ||
-          profile.codEmpresa != qr.codEmpresa ||
-          profile.codLoginApp != account.codLoginApp ||
-          profile.ativo != Situation.ativo) {
+      if (!account.matchesProfile(profile) || profile?.codEmpresa != qr.codEmpresa) {
         return failure(RegisterViaQRCodeFailure.userConfirmationFailed());
       }
 

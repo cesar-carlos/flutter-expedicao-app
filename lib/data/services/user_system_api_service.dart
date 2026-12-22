@@ -41,13 +41,14 @@ class UserSystemApiService extends BaseApiService {
   /// Throws [UserApiException] em caso de erro na API (exceto 404)
   Future<UserSystemModel?> getUserById(int codUsuario, {int? codEmpresa, bool refreshQueue = false}) async {
     _validateCodUsuario(codUsuario);
+    if (codEmpresa != null && codEmpresa <= 0) throw ArgumentError.value(codEmpresa, 'codEmpresa');
 
     try {
       final proof = refreshQueue ? QueueOperator.refreshProof(codUsuario, codEmpresa) : null;
       final response = await get(
         _baseEndpoint,
         queryParameters: {'CodUsuario': codUsuario, 'CodEmpresa': ?codEmpresa},
-        options: proof == null ? null : Options(headers: {'X-Fila-Refresh': proof}, followRedirects: false),
+        options: Options(headers: {'Cache-Control': 'no-cache', 'X-Fila-Refresh': ?proof}, followRedirects: false),
       );
       if (refreshQueue && response.headers.value('x-fila-refresh') != 'ok') {
         throw UserApiException('Entre novamente para confirmar a fila.', statusCode: 401);
@@ -57,14 +58,11 @@ class UserSystemApiService extends BaseApiService {
         final data = response.data as Map<String, dynamic>;
         if (data.containsKey('data') && data['data'] is Map<String, dynamic>) {
           final userData = data['data'] as Map<String, dynamic>;
-          final user = UserSystemModel.fromJson(userData);
-          if (userData['CodUsuario'] is! int ||
-              user.codUsuario != codUsuario ||
-              (userData['CodLoginApp'] != null && (userData['CodLoginApp'] is! int || (user.codLoginApp ?? 0) <= 0)) ||
+          _validateProfile(userData);
+          final user = _readIdentity(userData);
+          if (user.codUsuario != codUsuario ||
               (refreshQueue && user.codLoginApp == null) ||
-              (codEmpresa != null && (userData['CodEmpresa'] is! int || userData['CodEmpresa'] != codEmpresa)) ||
-              userData['NomeUsuario'] is! String ||
-              user.nomeUsuario.trim().isEmpty) {
+              (codEmpresa != null && user.codEmpresa != codEmpresa)) {
             throw const FormatException('Identidade do usuário ausente ou incompatível com a consulta.');
           }
           return user;
@@ -89,6 +87,49 @@ class UserSystemApiService extends BaseApiService {
         ),
         stackTrace,
       );
+    }
+  }
+
+  UserSystemModel _readIdentity(Map<String, dynamic> data) {
+    bool positive(Object? value) => value is int && value > 0 && value <= 2147483647;
+    final name = data['NomeUsuario'];
+    if (!positive(data['CodUsuario']) ||
+        (data['CodEmpresa'] != null && !positive(data['CodEmpresa'])) ||
+        (data['CodLoginApp'] != null && !positive(data['CodLoginApp'])) ||
+        name is! String ||
+        name.trim().isEmpty ||
+        (data['Ativo'] != 'S' && data['Ativo'] != 'N')) {
+      throw const FormatException('Identidade inválida no cadastro do operador.');
+    }
+    return UserSystemModel.fromJson(data);
+  }
+
+  void _validateProfile(Map<String, dynamic> data) {
+    if (data['CodEmpresa'] == null) {
+      throw const FormatException('Empresa inválida no perfil do operador.');
+    }
+    for (final key in const ['CodSetorEstoque', 'CodSetorConferencia', 'CodSetorArmazenagem']) {
+      final id = data[key];
+      if (id != null && (id is! int || id < 0 || id > 2147483647)) {
+        throw FormatException('Setor inválido no perfil do operador.', key);
+      }
+    }
+    for (final key in const [
+      'PermiteSepararForaSequencia',
+      'VisualizaTodasSeparacoes',
+      'ExpedicaoObrigaEscanearPrateleira',
+      'PermiteConferirForaSequencia',
+      'VisualizaTodasConferencias',
+      'PermiteArmazenarForaSequencia',
+      'VisualizaTodasArmazenagem',
+      'EditaCarrinhoOutroUsuario',
+      'SalvaCarrinhoOutroUsuario',
+      'ExcluiCarrinhoOutroUsuario',
+      'ExpedicaoEntregaBalcaoPreVenda',
+    ]) {
+      if (data[key] != 'S' && data[key] != 'N') {
+        throw FormatException('Permissão inválida no perfil do operador.', key);
+      }
     }
   }
 
@@ -196,7 +237,7 @@ class UserSystemApiService extends BaseApiService {
     }
 
     // Sem envelope 'data': resposta de usuario unico (caso documentado).
-    final user = UserSystemModel.fromJson(responseData);
+    final user = _readIdentity(responseData);
     return UserSystemListResponseDto.success(users: [user], message: 'Usuário encontrado');
   }
 
@@ -230,7 +271,7 @@ class UserSystemApiService extends BaseApiService {
         continue;
       }
       try {
-        result.add(UserSystemModel.fromJson(Map<String, dynamic>.from(item)));
+        result.add(_readIdentity(Map<String, dynamic>.from(item)));
       } catch (e, s) {
         AppLogger.warning(
           'UserSystem: falha ao parsear item $i — ignorado',

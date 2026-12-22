@@ -24,6 +24,7 @@ import 'package:data7_expedicao/domain/repositories/basic_consultation_repositor
 import 'package:data7_expedicao/domain/repositories/basic_repository.dart';
 import 'package:data7_expedicao/domain/repositories/separate_event_repository.dart';
 import 'package:data7_expedicao/domain/services/i_user_session_service.dart';
+import 'package:data7_expedicao/domain/services/operator_access.dart';
 import 'package:data7_expedicao/domain/usecases/resolve_separation_user_link/resolve_separation_user_link_usecase.dart';
 import 'package:data7_expedicao/presentation/coordinators/separation_print_coordinator.dart';
 import 'package:data7_expedicao/presentation/viewmodels/auth_viewmodel.dart';
@@ -56,9 +57,12 @@ void main() {
   late SeparationViewModel viewModel;
   late _Auth auth;
 
-  AppUser createAppUserWithSector({int codUsuario = 1, int? codSetorEstoque = 10}) {
+  AppUser createAppUserWithSector({int codUsuario = 1, int? codSetorEstoque = 10, int company = 1}) {
     final userSystemMap = <String, dynamic>{
       'CodUsuario': codUsuario,
+      'CodEmpresa': company,
+      'CodLoginApp': 1,
+      'Ativo': 'S',
       'CodSetorEstoque': codSetorEstoque,
       'NomeUsuario': 'Test User',
     };
@@ -102,6 +106,7 @@ void main() {
   });
 
   setUp(() {
+    locator<OperatorAccess>().confirm(1);
     auth = _Auth()..change(createAppUserWithSector());
     mockRepository = MockBasicConsultationRepository<SeparateConsultationModel>();
     mockSectorRepository = MockBasicRepository<ExpeditionSectorStockModel>();
@@ -226,6 +231,19 @@ void main() {
     auth.change(createAppUserWithSector(codUsuario: 3, codSetorEstoque: 7));
     await tester.pump();
     expect(nextButton(tester).onPressed, isNotNull);
+  });
+
+  testWidgets('should block an old row after switching company with the same operator', (tester) async {
+    await pumpScreen(tester);
+    await tester.pumpAndSettle();
+    expect(find.text('Abrir Separação'), findsOneWidget);
+    final other = createAppUserWithSector(company: 2);
+    auth.change(other);
+    when(mockUserSessionService.loadUserSession()).thenAnswer((_) async => other);
+    await tester.tap(find.text('Abrir Separação'));
+    await tester.pumpAndSettle();
+    verifyNever(mockResolveUseCase.call(any));
+    expect(find.textContaining('Confirme o operador e a empresa'), findsOneWidget);
   });
 
   testWidgets(

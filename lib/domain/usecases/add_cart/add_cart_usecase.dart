@@ -16,7 +16,6 @@ import 'package:data7_expedicao/domain/models/expedition_cart_consultation_model
 import 'package:data7_expedicao/domain/models/expedition_cart_route_internship_model.dart';
 import 'package:data7_expedicao/domain/models/expedition_cart_route_query.dart';
 import 'package:data7_expedicao/domain/models/situation/expedition_cart_situation_model.dart';
-import 'package:data7_expedicao/domain/repositories/user_system_repository.dart';
 import 'package:data7_expedicao/domain/models/expedition_cart_route_model.dart';
 import 'package:data7_expedicao/domain/models/expedition_internship_model.dart';
 import 'package:data7_expedicao/domain/models/situation/expedition_situation_model.dart';
@@ -37,7 +36,6 @@ class AddCartUseCase extends UseCase<AddCartSuccess, AddCartParams> {
   final BasicRepository<ExpeditionCartRouteInternshipModel> _cartRouteInternshipRepository;
   final BasicConsultationRepository<ExpeditionCartConsultationModel> _cartConsultationRepository;
   final BasicRepository<ExpeditionInternshipModel> _expeditionInternshipRepository;
-  final UserSystemRepository _userSystemRepository;
   final BasicConsultationRepository<SeparateProgressConsultationModel> progress;
   final IUserSessionService _userSessionService;
 
@@ -55,14 +53,12 @@ class AddCartUseCase extends UseCase<AddCartSuccess, AddCartParams> {
     required BasicRepository<ExpeditionCartRouteInternshipModel> cartRouteInternshipRepository,
     required BasicConsultationRepository<ExpeditionCartConsultationModel> cartConsultationRepository,
     required BasicRepository<ExpeditionInternshipModel> expeditionInternshipRepository,
-    required UserSystemRepository userSystemRepository,
     required IUserSessionService userSessionService,
   }) : _cartRepository = cartRepository,
        _cartRouteRepository = cartRouteRepository,
        _cartRouteInternshipRepository = cartRouteInternshipRepository,
        _cartConsultationRepository = cartConsultationRepository,
        _expeditionInternshipRepository = expeditionInternshipRepository,
-       _userSystemRepository = userSystemRepository,
        _userSessionService = userSessionService;
 
   @override
@@ -94,7 +90,7 @@ class AddCartUseCase extends UseCase<AddCartSuccess, AddCartParams> {
       final allowed = beginEdit?.call(params.codEmpresa, params.codOrigem);
       final cartLookup = _findCartByCode(params.codEmpresa, params.codCarrinho);
       final routeLookup = _findRoute(params);
-      final (user, cartsResult, routeResult) = await (_loadAndEnsureUserSystemModel(), cartLookup, routeLookup).wait;
+      final (user, cartsResult, routeResult) = await (_loadOperator(params.codEmpresa), cartLookup, routeLookup).wait;
 
       if (user?.userSystemModel == null) {
         return failure(AddCartFailure.userNotAuthenticated());
@@ -197,7 +193,7 @@ class AddCartUseCase extends UseCase<AddCartSuccess, AddCartParams> {
       return sessionGeneration == SessionGeneration.current &&
           !SessionGeneration.changingServer &&
           session?.codLoginApp == user.codLoginApp &&
-          session?.ativo == Situation.ativo &&
+          session?.matchesProfile(current) == true &&
           current?.ativo == Situation.ativo &&
           current?.codEmpresa == p.codEmpresa &&
           current?.codUsuario == operatorId &&
@@ -365,47 +361,16 @@ class AddCartUseCase extends UseCase<AddCartSuccess, AddCartParams> {
     );
   }
 
-  Future<AppUser?> _loadAndEnsureUserSystemModel() async {
-    try {
-      final generation = SessionGeneration.current;
-      var user = await _userSessionService.loadUserSession();
-      if (generation != SessionGeneration.current) return null;
-
-      if (user == null) {
-        return null;
-      }
-
-      if (user.userSystemModel != null) {
-        return user;
-      }
-
-      if (user.codUsuario == null) {
-        return user;
-      }
-
-      try {
-        final userSystemModel = await _userSystemRepository.getUserById(user.codUsuario!);
-
-        if (userSystemModel != null) {
-          user = user.copyWith(userSystemModel: userSystemModel);
-
-          if (generation != SessionGeneration.current) return null;
-          await _userSessionService.saveUserSession(user);
-        }
-      } catch (e, stackTrace) {
-        AppLogger.warning(
-          'Erro ao carregar userSystemModel ou salvar sessão',
-          tag: 'AddCartUseCase',
-          error: e,
-          stackTrace: stackTrace,
-        );
-      }
-
-      return user;
-    } catch (e, stackTrace) {
-      AppLogger.warning('Erro ao carregar sessão do usuário', tag: 'AddCartUseCase', error: e, stackTrace: stackTrace);
+  Future<AppUser?> _loadOperator(int company) async {
+    final generation = SessionGeneration.current;
+    final user = await _userSessionService.loadUserSession();
+    if (generation != SessionGeneration.current ||
+        user == null ||
+        !user.matchesProfile(user.userSystemModel) ||
+        user.userSystemModel?.codEmpresa != company) {
       return null;
     }
+    return user;
   }
 
   Future<Result<ExpeditionCartConsultationModel>> _findCartByCode(int company, int codCarrinho) async {

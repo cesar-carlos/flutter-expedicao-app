@@ -1,3 +1,5 @@
+import 'package:data7_expedicao/domain/services/operator_access.dart';
+import 'package:data7_expedicao/domain/services/active_separations.dart';
 import 'dart:io';
 import 'dart:async';
 import 'package:data7_expedicao/data/repositories/user_system_repository_impl.dart';
@@ -18,6 +20,158 @@ import 'package:data7_expedicao/domain/usecases/user/login_user_usecase.dart';
 import 'package:data7_expedicao/presentation/viewmodels/auth_viewmodel.dart';
 
 void main() {
+  final profile = _userSystemModel(codUsuario: 1, nomeUsuario: 'Ana');
+  final account = AppUser(codLoginApp: 9, ativo: Situation.ativo, nome: 'Ana', codUsuario: 1);
+
+  test('should persist only the signed profile when manual login discovers one company', () async {
+    final api = _Api();
+    final sessions = _FakeUserSessionService();
+    final login = _FakeUserRepository()..response = LoginResponse(user: account, message: 'ok');
+    final vm = AuthViewModel(
+      loginUserUseCase: LoginUserUseCase(login),
+      userSessionService: sessions,
+      userSystemRepository: UserSystemRepositoryImpl(apiService: api),
+      hasCredential: (_) => true,
+    );
+    addTearDown(vm.dispose);
+    final pending = vm.login('Ana', 'Teste');
+    await Future<void>.delayed(Duration.zero);
+    api.responses.single.complete(profile);
+    await Future<void>.delayed(Duration.zero);
+    expect(api.queries, [(null, false), (1, true)]);
+    expect(sessions.savedSessions, isEmpty);
+    api.responses.last.complete(
+      UserSystemModel.fromJson({...profile.toMap(), 'CodSetorEstoque': null, 'VisualizaTodasSeparacoes': 'N'}),
+    );
+    await pending;
+    expect(vm.isAuthenticated, isTrue);
+    final saved = sessions.savedSessions.single.userSystemModel!;
+    expect(saved.visualizaTodasSeparacoes, Situation.inativo);
+    expect(saved.codSetorEstoque, isNull);
+  });
+
+  for (final reason in ['ambiguous', 'missing ticket', 'different company']) {
+    test('should deny operational access and suggest QR when manual profile is $reason', () async {
+      final sessions = _FakeUserSessionService();
+      final api = _Api();
+      final login = _FakeUserRepository()..response = LoginResponse(user: account, message: 'ok');
+      final vm = AuthViewModel(
+        loginUserUseCase: LoginUserUseCase(login),
+        userSessionService: sessions,
+        userSystemRepository: UserSystemRepositoryImpl(apiService: api),
+        hasCredential: (_) => reason == 'different company',
+      );
+      addTearDown(vm.dispose);
+      final pending = vm.login('Ana', 'Teste');
+      await Future<void>.delayed(Duration.zero);
+      if (reason == 'ambiguous') {
+        api.responses.single.completeError(UserApiException('ambiguous', statusCode: 409));
+      } else {
+        api.responses.single.complete(profile);
+        if (reason == 'different company') {
+          await Future<void>.delayed(Duration.zero);
+          api.responses.last.complete(UserSystemModel.fromJson({...profile.toMap(), 'CodEmpresa': 2}));
+        }
+      }
+      await pending;
+      expect(vm.status, AuthStatus.error);
+      if (reason != 'different company') expect(vm.errorMessage, contains('QR Code'));
+      expect(sessions.savedSessions, isEmpty);
+      expect(vm.queueReady, isFalse);
+    });
+  }
+
+  test('should recheck exact company without a ticket and block actions until confirmed', () async {
+    final access = OperatorAccess();
+    final active = ActiveSeparations()..access = access;
+    final sessions = _FakeUserSessionService(session: account.copyWith(userSystemModel: profile));
+    final api = _Api();
+    final vm = AuthViewModel(
+      loginUserUseCase: LoginUserUseCase(_FakeUserRepository()),
+      userSessionService: sessions,
+      userSystemRepository: UserSystemRepositoryImpl(apiService: api),
+      access: access,
+      hasCredential: (_) => false,
+    );
+    addTearDown(vm.dispose);
+    final initial = vm.checkAuthStatus();
+    await Future<void>.delayed(Duration.zero);
+    expect(active.beginEdit(1, 32)(), isFalse);
+    api.responses.single.complete(profile);
+    await initial;
+    final allowed = active.beginEdit(1, 32);
+    expect(allowed(), isTrue);
+    expect(active.beginEdit(2, 32)(), isFalse);
+    await vm.queueConnectionChanged(false);
+    final reconnect = vm.queueConnectionChanged(true);
+    expect(allowed(), isFalse);
+    expect(api.queries, [(1, false), (1, false)]);
+    expect(
+      active.prepareMutation('separacao.item.bipar', {'CodEmpresa': 1, 'CodSepararEstoque': 32}),
+      throwsStateError,
+    );
+    expect(active.prepareMutation('separacao.item.bipar.resolver', {}), isNull);
+    api.responses.last.complete(UserSystemModel.fromJson({...profile.toMap(), 'CodSetorEstoque': 0}));
+    await reconnect;
+    expect(active.beginEdit(1, 32)(), isTrue);
+    expect(allowed(), isFalse);
+    expect(vm.currentUser?.userSystemModel?.codSetorEstoque, 0);
+    expect(vm.queueReady, isFalse);
+    final failed = vm.queueConnectionChanged(true);
+    api.responses.last.completeError(UserApiException('offline', statusCode: 503));
+    await failed;
+    expect(vm.currentUser, isNull);
+    expect(access.permits(1), isFalse);
+    expect(sessions.session, isNull);
+  });
+
+  test('should discard a late profile after logout during refresh', () async {
+    final api = _Api();
+    final sessions = _FakeUserSessionService(session: account.copyWith(userSystemModel: profile));
+    final vm = AuthViewModel(
+      loginUserUseCase: LoginUserUseCase(_FakeUserRepository()),
+      userSessionService: sessions,
+      userSystemRepository: UserSystemRepositoryImpl(apiService: api),
+    );
+    addTearDown(vm.dispose);
+    final initial = vm.checkAuthStatus();
+    await Future<void>.delayed(Duration.zero);
+    api.responses.single.complete(profile);
+    await initial;
+    final lateReply = vm.queueConnectionChanged(true);
+    await vm.logout();
+    api.responses.last.complete(profile);
+    await lateReply;
+    expect(vm.currentUser, isNull);
+    expect(sessions.session, isNull);
+  });
+
+  test('should keep the same global account scoped to the selected company', () async {
+    final api = _Api();
+    final sessions = _FakeUserSessionService(
+      session: AppUser(codLoginApp: 9, ativo: Situation.ativo, nome: 'Ana'),
+    );
+    final vm = AuthViewModel(
+      loginUserUseCase: LoginUserUseCase(_FakeUserRepository()),
+      userSessionService: sessions,
+      userSystemRepository: UserSystemRepositoryImpl(apiService: api),
+    );
+    addTearDown(vm.dispose);
+    await vm.checkAuthStatus();
+    final selected = UserSystemModel.fromJson({...profile.toMap(), 'CodLoginApp': null, 'CodEmpresa': 2});
+    final pending = vm.updateUserAfterSelection(account.copyWith(userSystemModel: selected));
+    expect(sessions.savedSessions, isEmpty);
+    expect(api.queries, [(2, false)]);
+    api.responses.single.complete(
+      UserSystemModel.fromJson({...profile.toMap(), 'CodEmpresa': 2, 'CodSetorEstoque': 7}),
+    );
+    await pending;
+    expect(sessions.savedSessions.single.userSystemModel?.codSetorEstoque, 7);
+    await expectLater(vm.updateUserAfterSelection(account.copyWith(userSystemModel: profile)), throwsStateError);
+    expect(vm.currentUser?.userSystemModel?.codEmpresa, 2);
+    expect(vm.queueReady, isFalse);
+  });
+
   test(
     'reconnect refreshes the exact company without cache, ignores old replies and disables revoked tickets',
     () async {
@@ -27,15 +181,11 @@ void main() {
       final service = _FakeUserSessionService(
         session: AppUser(codLoginApp: 9, ativo: Situation.ativo, nome: 'Ana', codUsuario: 1, userSystemModel: user),
       );
-      var valid = true;
       final vm = AuthViewModel(
         loginUserUseCase: LoginUserUseCase(_FakeUserRepository()),
         userSystemRepository: repo,
         userSessionService: service,
-        hasCredential: (_) => valid,
-        invalidateCredential: () async {
-          valid = false;
-        },
+        hasCredential: (_) => true,
       );
       addTearDown(vm.dispose);
       final initial = vm.checkAuthStatus();
@@ -49,7 +199,7 @@ void main() {
       await vm.queueConnectionChanged(false);
       final fresh = vm.queueConnectionChanged(true);
       expect(vm.queueReady, isFalse);
-      expect(api.queries, [(1, false), (1, true), (1, true)]);
+      expect(api.queries, [(1, true), (1, true), (1, true)]);
       api.responses.last.complete(UserSystemModel.fromJson({...user.toMap(), 'CodSetorEstoque': 0}));
       await fresh;
       api.responses[1].complete(user);
@@ -64,20 +214,18 @@ void main() {
       final revoked = vm.queueConnectionChanged(true);
       api.responses.last.completeError(UserApiException('revoked', statusCode: 401));
       await revoked;
-      expect(valid, isFalse);
+      expect(service.clearCount, 1);
       expect(vm.queueReady, isFalse);
-      valid = true;
-      final lateReply = vm.queueConnectionChanged(true);
-      await vm.logout();
-      api.responses.last.complete(user);
-      await lateReply;
+      final calls = api.queries.length;
+      await vm.queueConnectionChanged(true);
+      expect(api.queries, hasLength(calls));
       expect(vm.currentUser, isNull);
       expect(service.session, isNull);
       expect(vm.queueReady, isFalse);
     },
   );
 
-  test('operator cache ignores stale replies after a server change', () async {
+  test('should discard old replies and avoid cached permissions after a server change', () async {
     final api = _Api();
     final repository = UserSystemRepositoryImpl(apiService: api);
     final pending = repository.getUserById(1);
@@ -87,8 +235,10 @@ void main() {
     expect((await current)?.nomeUsuario, 'Servidor B');
     api.responses.first.complete(_userSystemModel(codUsuario: 1, nomeUsuario: 'Servidor A'));
     await expectLater(pending, throwsA(isA<UserApiException>()));
-    expect((await repository.getUserById(1))?.nomeUsuario, 'Servidor B');
-    expect(api.responses, hasLength(2));
+    final next = repository.getUserById(1);
+    expect(api.responses, hasLength(3));
+    api.responses.last.completeError(UserApiException('Empresa ambígua', statusCode: 409));
+    await expectLater(next, throwsA(isA<UserApiException>()));
   });
 
   test('failed user confirmation cancels the pending credential exactly once', () async {
@@ -200,7 +350,7 @@ void main() {
       expect(service.session, isNull);
     });
 
-    test('mantem autenticado quando sessao completa falha no refresh', () async {
+    test('não autoriza permissões em cache quando falha a confirmação do perfil', () async {
       final existingSystemUser = _userSystemModel(codUsuario: 1, nomeUsuario: 'Maria');
       final sessionService = _FakeUserSessionService(
         session: AppUser(
@@ -220,9 +370,9 @@ void main() {
 
       await viewModel.checkAuthStatus();
 
-      expect(viewModel.status, equals(AuthStatus.authenticated));
-      expect(viewModel.currentUser?.userSystemModel, equals(existingSystemUser));
-      expect(sessionService.clearCount, equals(0));
+      expect(viewModel.status, AuthStatus.unauthenticated);
+      expect(viewModel.currentUser, isNull);
+      expect(sessionService.clearCount, 1);
       expect(sessionService.savedSessions, isEmpty);
     });
 

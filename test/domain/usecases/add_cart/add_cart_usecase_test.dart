@@ -11,8 +11,6 @@ import 'package:data7_expedicao/domain/models/expedition_cart_route_internship_m
 import 'package:data7_expedicao/domain/models/expedition_cart_route_model.dart';
 import 'package:data7_expedicao/domain/models/expedition_internship_model.dart';
 import 'package:data7_expedicao/domain/models/expedition_origem_model.dart';
-import 'package:data7_expedicao/domain/models/user_system/user_system_list_page.dart';
-import 'package:data7_expedicao/domain/models/pagination/pagination.dart';
 import 'package:data7_expedicao/domain/models/pagination/query_builder.dart';
 import 'package:data7_expedicao/domain/models/pagination/query_param.dart';
 import 'package:data7_expedicao/domain/models/situation/expedition_cart_situation_model.dart';
@@ -22,7 +20,6 @@ import 'package:data7_expedicao/domain/models/user/app_user.dart';
 import 'package:data7_expedicao/domain/models/user_system_models.dart';
 import 'package:data7_expedicao/domain/repositories/basic_consultation_repository.dart';
 import 'package:data7_expedicao/domain/repositories/basic_repository.dart';
-import 'package:data7_expedicao/domain/repositories/user_system_repository.dart';
 import 'package:data7_expedicao/domain/services/i_user_session_service.dart';
 import 'package:data7_expedicao/domain/usecases/add_cart/add_cart_failure.dart';
 import 'package:data7_expedicao/domain/usecases/add_cart/add_cart_params.dart';
@@ -33,7 +30,6 @@ import '../../../mocks/user_system_model_mock.dart';
 void main() {
   group('AddCartUseCase', () {
     late _FakeUserSessionService session;
-    late _FakeUserSystemRepository userRepo;
     late _MemoryCartRepository cartRepo;
     late _MemoryCartRouteRepository cartRouteRepo;
     late _MemoryCartRouteInternshipRepository cartRouteInternshipRepo;
@@ -47,7 +43,7 @@ void main() {
 
     AppUser appUserWith(UserSystemModel u) {
       return AppUser(
-        codLoginApp: 1,
+        codLoginApp: u.codLoginApp!,
         ativo: Situation.ativo,
         nome: u.nomeUsuario,
         codUsuario: u.codUsuario,
@@ -107,7 +103,6 @@ void main() {
       bool Function() Function(int, int)? beginEdit,
     }) {
       session = _FakeUserSessionService(appUserWith(userModel()));
-      userRepo = _FakeUserSystemRepository();
       cartRepo = _MemoryCartRepository(
         cartState ??
             ExpeditionCartModel(
@@ -135,7 +130,6 @@ void main() {
         cartRouteInternshipRepository: cartRouteInternshipRepo,
         cartConsultationRepository: consultationRepo,
         expeditionInternshipRepository: internshipRepo,
-        userSystemRepository: userRepo,
         userSessionService: session,
       );
     }
@@ -159,7 +153,6 @@ void main() {
 
     test('retorna userNotAuthenticated quando sessao sem userSystemModel', () async {
       session = _FakeUserSessionService(null);
-      userRepo = _FakeUserSystemRepository();
       cartRepo = _MemoryCartRepository(
         ExpeditionCartModel(
           codEmpresa: 1,
@@ -185,7 +178,6 @@ void main() {
         cartRouteInternshipRepository: cartRouteInternshipRepo,
         cartConsultationRepository: consultationRepo,
         expeditionInternshipRepository: internshipRepo,
-        userSystemRepository: userRepo,
         userSessionService: session,
       );
 
@@ -364,6 +356,7 @@ void main() {
         session._user = appUserWith(
           UserSystemModel.fromJson({
             'CodUsuario': 1,
+            'CodLoginApp': 1,
             'Ativo': 'S',
             'CodSetorEstoque': 7,
             'CodEmpresa': mode == 'company' ? 2 : 1,
@@ -495,29 +488,6 @@ class _FakeUserSessionService implements IUserSessionService {
   @override
   Future<void> updateUserSession(AppUser appUser) async {
     _user = appUser;
-  }
-}
-
-class _FakeUserSystemRepository implements UserSystemRepository {
-  @override
-  Future<Map<String, dynamic>> getUserSystemInfo(int codUsuario) async => {};
-
-  @override
-  Future<UserSystemListPage> getUsers({int? codEmpresa, Situation? apenasAtivos, Pagination? pagination}) async {
-    return const UserSystemListPage(users: [], total: 0, success: true);
-  }
-
-  @override
-  Future<UserSystemModel?> getUserById(int codUsuario, {int? codEmpresa, bool refreshQueue = false}) async => null;
-
-  @override
-  Future<UserSystemListPage> searchUsersByName(
-    String nome, {
-    int? codEmpresa,
-    Situation apenasAtivos = Situation.ativo,
-    Pagination? pagination,
-  }) async {
-    return const UserSystemListPage(users: [], total: 0, success: true);
   }
 }
 

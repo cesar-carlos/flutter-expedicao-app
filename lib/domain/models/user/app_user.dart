@@ -56,6 +56,17 @@ class AppUser {
     return int.tryParse(value.toString());
   }
 
+  bool matchesProfile(UserSystemModel? profile) =>
+      isActive &&
+      codLoginApp > 0 &&
+      (codUsuario ?? 0) > 0 &&
+      profile != null &&
+      profile.ativo == Situation.ativo &&
+      (profile.codEmpresa ?? 0) > 0 &&
+      profile.codUsuario == codUsuario &&
+      profile.codLoginApp == codLoginApp &&
+      (userSystemModel == null || profile.codEmpresa == userSystemModel?.codEmpresa);
+
   bool get isActive => ativo == Situation.ativo;
   bool get hasPhoto => fotoUsuario != null && fotoUsuario!.isNotEmpty;
 

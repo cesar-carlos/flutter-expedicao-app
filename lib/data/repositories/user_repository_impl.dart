@@ -111,19 +111,17 @@ class UserRepositoryImpl implements UserRepository, IQRCodeLoginRepository {
             statusCode: 200,
           );
         }
-        if (qr != null) {
-          final user = data['user'];
-          if (user is! Map ||
-              user['CodUsuario'] is! int ||
-              user['CodUsuario'] != qr.codUsuario ||
-              user['CodLoginApp'] is! int ||
-              (user['CodLoginApp'] as int) <= 0 ||
-              user['Ativo'] != 'S' ||
-              user['Nome'] is! String ||
-              (user['Nome'] as String).trim().isEmpty ||
-              !QueueOperator.hasTicket) {
-            throw UserApiException('Resposta de autenticação inválida.', statusCode: 409);
-          }
+        final user = data['user'];
+        bool positive(Object? id) => id is int && id > 0 && id <= 2147483647;
+        if (user is! Map ||
+            !positive(user['CodLoginApp']) ||
+            user['Ativo'] != 'S' ||
+            user['Nome'] is! String ||
+            (user['Nome'] as String).trim().isEmpty ||
+            (qr != null && user['CodUsuario'] != qr.codUsuario) ||
+            (user['CodUsuario'] != null && !positive(user['CodUsuario'])) ||
+            (qr != null && !QueueOperator.hasTicket)) {
+          throw UserApiException('Resposta de autenticação inválida.', code: 'INVALID_RESPONSE');
         }
         final loginResponseDto = LoginResponseDto.fromJson(data);
         final result = loginResponseDto.toDomain();
@@ -235,7 +233,7 @@ class UserRepositoryImpl implements UserRepository, IQRCodeLoginRepository {
 
         if (responseData is Map<String, dynamic> && responseData.containsKey('data')) {
           final parsed = _parseAppUserData(responseData['data']);
-          if (parsed != null) {
+          if (parsed != null && parsed.codLoginApp == codLoginApp) {
             return parsed;
           }
           throw UserApiException('Dados do usuário não encontrados na resposta', statusCode: 200);
@@ -269,13 +267,24 @@ class UserRepositoryImpl implements UserRepository, IQRCodeLoginRepository {
   Future<AppUserConsultation> putAppUser(AppUser appUser, {bool linkOperator = false}) async {
     try {
       final generation = QueueOperator.generation;
+      final profile = appUser.userSystemModel;
+      if (linkOperator &&
+          ((profile?.codEmpresa ?? 0) <= 0 ||
+              (appUser.codUsuario ?? 0) <= 0 ||
+              profile?.codUsuario != appUser.codUsuario ||
+              profile?.codLoginApp != null ||
+              profile?.ativo.code != 'S' ||
+              !appUser.isActive ||
+              appUser.codLoginApp <= 0)) {
+        throw UserApiException('Selecione um operador disponível na empresa.', isValidationError: true);
+      }
       if (appUser.senha != null) _validatePasswordLength(appUser.senha!);
       final url = '$_baseUrl/expedicao/login-app';
       final response = await _dio.put(
         url,
         queryParameters: {'CodLoginApp': appUser.codLoginApp},
         data: {
-          if (linkOperator) 'CodUsuario': appUser.codUsuario,
+          if (linkOperator) ...{'CodUsuario': appUser.codUsuario, 'CodEmpresa': profile?.codEmpresa},
           if (!linkOperator) 'FotoUsuario': appUser.fotoUsuario,
           if (!linkOperator && appUser.senha != null) 'Senha': appUser.senha,
         },
@@ -294,7 +303,11 @@ class UserRepositoryImpl implements UserRepository, IQRCodeLoginRepository {
             responseData.containsKey('user') &&
             responseData.containsKey('message')) {
           final userData = responseData['user'];
-          if (userData != null) {
+          if (userData is Map<String, dynamic> &&
+              userData['CodLoginApp'] is int &&
+              userData['CodLoginApp'] == appUser.codLoginApp &&
+              (userData['CodUsuario'] == null || userData['CodUsuario'] is int) &&
+              userData['CodUsuario'] == appUser.codUsuario) {
             return AppUserConsultation.fromJson(userData);
           } else {
             throw UserApiException('Dados do usuário não encontrados na resposta', statusCode: 200);
@@ -396,14 +409,14 @@ class UserRepositoryImpl implements UserRepository, IQRCodeLoginRepository {
   }
 
   AppUserConsultation? _parseAppUserData(Object? userData) {
-    if (userData is Map<String, dynamic>) {
-      return AppUserConsultation.fromJson(userData);
+    if (userData is Map && userData['CodLoginApp'] is int) {
+      // Uma consulta global de conta não determina o perfil da empresa.
+      return AppUserConsultation.fromJson({
+        for (final key in const ['CodLoginApp', 'CodUsuario', 'Nome', 'Ativo']) key: userData[key],
+      });
     }
-    if (userData is Map) {
-      return AppUserConsultation.fromJson(Map<String, dynamic>.from(userData));
-    }
-    if (userData is List && userData.isNotEmpty) {
-      return _parseAppUserData(userData.first);
+    if (userData is List && userData.length == 1) {
+      return _parseAppUserData(userData.single);
     }
     return null;
   }

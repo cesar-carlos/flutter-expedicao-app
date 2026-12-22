@@ -39,9 +39,9 @@ class UserSessionService implements IUserSessionService {
 
   Future<void> monitorOperator(void Function(int?, {int? company, int? login, int? sector}) listener) async {
     _onOperatorChanged = listener;
-    final revision = _revision;
-    final user = await hasActiveSession() ? await loadUserSession() : null;
-    if (revision == _revision) _notifyOperator(user);
+    // O perfil em disco só volta a orientar a recuperação depois de confirmado.
+    final current = _operator;
+    listener(current?.$1, company: current?.$2, login: current?.$3, sector: current?.$4);
   }
 
   static const String _appUserKey = 'current_app_user';
@@ -100,9 +100,19 @@ class UserSessionService implements IUserSessionService {
           await clearUserSession();
           return null;
         }
-        if (DioConfig.isInitialized && decoded['_server'] != null && decoded['_server'] != DioConfig.baseUrl) {
+        if (DioConfig.isInitialized && decoded['_server'] != DioConfig.baseUrl) {
           await clearUserSession();
           return null;
+        }
+        final profile = decoded['UserSystem'];
+        if (decoded['CodLoginApp'] is! int ||
+            (decoded['CodUsuario'] != null && decoded['CodUsuario'] is! int) ||
+            (profile != null &&
+                (profile is! Map ||
+                    profile['CodEmpresa'] is! int ||
+                    profile['CodUsuario'] is! int ||
+                    profile['CodLoginApp'] is! int))) {
+          throw const FormatException('Identidade inválida na sessão salva.');
         }
         final appUser = AppUser.fromJson(decoded);
         return appUser;

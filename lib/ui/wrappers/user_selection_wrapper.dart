@@ -18,6 +18,7 @@ class _UserSelectionWrapperState extends State<UserSelectionWrapper> {
     super.initState();
 
     WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (!mounted) return;
       final authViewModel = context.read<AuthViewModel>();
       final userSelectionViewModel = context.read<UserSelectionViewModel>();
 

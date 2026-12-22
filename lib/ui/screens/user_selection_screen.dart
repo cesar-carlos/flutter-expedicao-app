@@ -123,7 +123,7 @@ class _UserSelectionScreenState extends State<UserSelectionScreen> {
                         SizedBox(
                           width: double.infinity,
                           child: OutlinedButton(
-                            onPressed: () => _clearSelection(viewModel),
+                            onPressed: viewModel.confirming ? null : () => _clearSelection(viewModel),
                             style: OutlinedButton.styleFrom(
                               foregroundColor: Theme.of(context).colorScheme.primary,
                               padding: const EdgeInsets.symmetric(vertical: 16),

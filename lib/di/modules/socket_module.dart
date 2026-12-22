@@ -1,3 +1,4 @@
+import 'package:data7_expedicao/domain/services/operator_access.dart';
 import 'package:data7_expedicao/data/datasources/recovery_inbox.dart';
 import 'package:data7_expedicao/domain/services/recovery_inbox.dart';
 import 'package:data7_expedicao/data/repositories/separation_cancellation_query.dart';
@@ -156,6 +157,9 @@ void registerSocketModule(GetIt locator) {
     ),
   );
   active.checkScans = (company, id) => locator<PendingScans>().ensureResolved(company, id);
+  final access = OperatorAccess();
+  locator.registerSingleton<OperatorAccess>(access);
+  active.access = access;
   SocketRequestHelper.prepareMutation = active.prepareMutation;
   SocketRequestHelper.verifyMutation = active.verifyMutation;
   locator.registerLazySingleton(() => const CartEditionRepository());

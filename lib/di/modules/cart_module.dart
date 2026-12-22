@@ -25,7 +25,6 @@ import 'package:data7_expedicao/domain/models/separate_item_model.dart';
 import 'package:data7_expedicao/domain/models/separation_item_model.dart';
 import 'package:data7_expedicao/domain/repositories/basic_consultation_repository.dart';
 import 'package:data7_expedicao/domain/repositories/basic_repository.dart';
-import 'package:data7_expedicao/domain/repositories/user_system_repository.dart';
 import 'package:data7_expedicao/domain/services/i_user_session_service.dart';
 import 'package:data7_expedicao/domain/services/stock_shortage_pending_guard.dart';
 import 'package:data7_expedicao/domain/usecases/add_cart/add_cart_usecase.dart';
@@ -44,7 +43,6 @@ void registerCartModule(GetIt locator) {
       cartRouteInternshipRepository: locator<BasicRepository<ExpeditionCartRouteInternshipModel>>(),
       cartConsultationRepository: locator<BasicConsultationRepository<ExpeditionCartConsultationModel>>(),
       expeditionInternshipRepository: locator<BasicRepository<ExpeditionInternshipModel>>(),
-      userSystemRepository: locator<UserSystemRepository>(),
       userSessionService: locator<IUserSessionService>(),
     ),
   );

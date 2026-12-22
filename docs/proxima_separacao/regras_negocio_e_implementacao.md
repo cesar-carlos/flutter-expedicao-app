@@ -30,16 +30,21 @@ ou após 24 horas, saia e entre novamente para obter outra credencial.
 A atribuição pendente permanece no servidor. Atualize servidor e coletor
 juntos, incluindo a migração V44.
 
-O QR identifica a empresa para a consulta de `/usuarios`. A seleção e a
-restauração mantêm a empresa do operador. Quando o login por senha encontra
-mais de um cadastro, o coletor orienta a usar o QR da empresa correta.
+O [contrato de login](../socket.md#login-e-usuários) mantém uma conta
+global com perfil de operação por empresa e usuário. A lista de separações
+filtra a empresa confirmada na consulta, na paginação e nos avisos. O
+login por senha com várias empresas exige o QR da empresa desejada.
 Cadastros duplicados na mesma empresa exigem revisão.
 
-A cada reconexão, a fila fica desabilitada enquanto o coletor consulta o
-operador por empresa e usuário, sem cache e com prova assinada. Só libera
-após confirmar e salvar o setor atual. Falha de comunicação mantém o botão
-bloqueado até nova reconexão ou novo login. Credencial recusada ou expirada
-exige novo login. A reconexão não solicita uma nova atribuição.
+A queda de conexão suspende a edição. Uma operação iniciada antes da
+queda continua inválida após reconectar. O coletor relê o perfil do
+operador por empresa e usuário, sem cache. Com credencial em memória,
+a consulta exige confirmação de prova assinada. Sem a credencial, a
+restauração e a reconexão também exigem consulta exata e a fila permanece
+desabilitada. A recuperação de pendências por UUID continua disponível.
+Restaurar uma sessão em disco só inicia essa recuperação após validar
+o perfil. Falha de confirmação ou vínculo divergente encerra a sessão.
+A reconexão não solicita nova atribuição.
 
 A V44 recusa documentos que não podem iniciar por origem inválida, recibo de
 finalização, percurso ambíguo ou encerrado, ausência de percurso em
@@ -54,11 +59,10 @@ o relógio do servidor. Após mudança de conexão, repetem-se apenas leituras.
 
 Ao iniciar outro login, o coletor descarta imediatamente a credencial
 anterior, mesmo se a nova senha for rejeitada. A atualização de perfil
-envia apenas foto e eventual senha. A seleção de operador envia somente
-o vínculo. Uma alteração concorrente do cadastro exige releitura.
-Uma sessão completa e ativa permite acesso local em indisponibilidade
-temporária. Cadastro recusado ou divergente e falha ao gravar a sessão
-exigem nova autenticação.
+envia apenas foto e eventual senha. O primeiro vínculo envia
+o usuário e a empresa selecionada. Alterações concorrentes do cadastro
+exigem releitura. A confirmação do perfil atual é obrigatória para liberar
+as operações, mesmo com dados em disco.
 
 Ao mudar endereço, porta ou protocolo, ou restaurar a configuração do servidor,
 o coletor encerra a sessão e invalida os dados de usuário em cache. Faça novo
@@ -71,7 +75,7 @@ Se uma etapa falhar, descarta os dados parciais e cancela a credencial em
 autenticação. Isso vale também para falha de confirmação do QR.
 
 O coletor registra a prova de revogação assim que recebe a credencial e
-só ativa a chave depois de confirmar e salvar a sessão. Se a gravação da
+ativa a chave em memória para confirmar o perfil antes de salvar a sessão. Se a gravação da
 prova falhar, o login não ativa a credencial e tenta revogá-la. A chave
 permanece só em memória. Uma reconexão preserva a credencial em uso ou
 em autenticação. Após reiniciar o aplicativo, a recuperação envia as

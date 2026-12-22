@@ -18,6 +18,15 @@ class UserSelectionViewModel extends ChangeNotifier {
   final UserRepository _userRepository;
   BuildContext? _context;
   bool _disposed = false;
+  int _request = 0;
+  int _generation = SessionGeneration.current;
+  bool _linking = false;
+
+  bool _current(int request) =>
+      !_disposed &&
+      request == _request &&
+      _generation == SessionGeneration.current &&
+      !SessionGeneration.changingServer;
 
   UserSelectionViewModel(this._userSystemRepository, this._userRepository);
 
@@ -68,6 +77,7 @@ class UserSelectionViewModel extends ChangeNotifier {
   AppUser? get currentAppUser => _currentAppUser;
   String? get errorMessage => _errorMessage;
   String get searchQuery => _searchQuery;
+  bool get confirming => _linking || _state == UserSelectionState.selected;
   bool get isLoadingMore => _isLoadingMore;
   bool get hasMoreData => _hasMoreData;
   bool get isSearchMode => _isSearchMode;
@@ -82,16 +92,20 @@ class UserSelectionViewModel extends ChangeNotifier {
   }
 
   bool isUserAvailable(UserSystemModel user) {
-    return user.codLoginApp == null;
+    return user.codLoginApp == null &&
+        user.ativo == Situation.ativo &&
+        user.codUsuario > 0 &&
+        (user.codEmpresa ?? 0) > 0;
   }
 
   void initialize(AppUser appUser) {
+    _generation = SessionGeneration.current;
     _currentAppUser = appUser;
-    _safeNotify();
+    reset();
   }
 
   Future<void> searchUsers(String nome) async {
-    if (_disposed) return;
+    if (confirming || _disposed) return;
     if (nome.trim().isEmpty) {
       _clearUsers();
       return;
@@ -102,6 +116,7 @@ class UserSelectionViewModel extends ChangeNotifier {
     _isSearchMode = true;
     _resetPagination();
 
+    final request = ++_request;
     try {
       final pagination = Pagination.create(limit: 50, offset: 0, page: 1);
       final response = await _userSystemRepository.searchUsersByName(
@@ -109,7 +124,7 @@ class UserSelectionViewModel extends ChangeNotifier {
         apenasAtivos: Situation.ativo,
         pagination: pagination,
       );
-      if (_disposed) return;
+      if (!_current(request)) return;
 
       if (response.isPartial) {
         _errorMessage = 'Lista incompleta: alguns usuários não puderam ser carregados. Atualize a busca.';
@@ -128,7 +143,7 @@ class UserSelectionViewModel extends ChangeNotifier {
         );
       }
     } catch (e, s) {
-      if (_disposed) return;
+      if (!_current(request)) return;
       AppLogger.warning('Erro ao buscar usuarios', tag: 'UserSelectionVM', error: e, stackTrace: s);
       _users = [];
       _errorMessage = e is UserApiException ? e.message : 'Não foi possível carregar os usuários. Tente novamente.';
@@ -138,16 +153,17 @@ class UserSelectionViewModel extends ChangeNotifier {
   }
 
   Future<void> loadAllUsers() async {
-    if (_disposed) return;
+    if (confirming || _disposed) return;
     _setState(UserSelectionState.loading);
     _errorMessage = null;
     _isSearchMode = false;
     _resetPagination();
 
+    final request = ++_request;
     try {
       final pagination = Pagination.create(limit: _pageLimit, offset: 0, page: 1);
       final response = await _userSystemRepository.getUsers(apenasAtivos: Situation.ativo, pagination: pagination);
-      if (_disposed) return;
+      if (!_current(request)) return;
 
       if (response.isPartial) {
         _errorMessage = 'Lista incompleta: alguns usuários não puderam ser carregados. Atualize a busca.';
@@ -164,7 +180,7 @@ class UserSelectionViewModel extends ChangeNotifier {
         _safeContext?.showServerError(response.message ?? 'Nenhum usuário encontrado', onRetry: loadAllUsers);
       }
     } catch (e, s) {
-      if (_disposed) return;
+      if (!_current(request)) return;
       AppLogger.warning('Erro ao carregar usuarios', tag: 'UserSelectionVM', error: e, stackTrace: s);
       _users = [];
       _errorMessage = e is UserApiException ? e.message : 'Não foi possível carregar os usuários. Tente novamente.';
@@ -174,13 +190,14 @@ class UserSelectionViewModel extends ChangeNotifier {
   }
 
   Future<void> loadMoreUsers() async {
-    if (_disposed || _isLoadingMore || !_hasMoreData || _isSearchMode) {
+    if (confirming || _disposed || _isLoadingMore || !_hasMoreData || _isSearchMode) {
       return;
     }
 
     _isLoadingMore = true;
     _safeNotify();
 
+    final request = ++_request;
     try {
       final pagination = Pagination.create(
         limit: _pageLimit,
@@ -188,26 +205,22 @@ class UserSelectionViewModel extends ChangeNotifier {
         page: _currentPage + 1,
       );
       final response = await _userSystemRepository.getUsers(apenasAtivos: Situation.ativo, pagination: pagination);
-      if (_disposed) return;
+      if (!_current(request)) return;
 
       if (response.isPartial) {
         _errorMessage = 'Lista incompleta: alguns usuários não puderam ser carregados. Atualize a busca.';
         _safeContext?.showServerError(_errorMessage!);
       }
       if (response.success) {
-        final Set<int> existingUserCodes = _users.map((u) => u.codUsuario).toSet();
-        final List<UserSystemModel> newUsers = response.users
-            .where((user) => !existingUserCodes.contains(user.codUsuario))
-            .toList();
-
-        _users.addAll(newUsers);
+        final existing = _users.map((u) => (u.codEmpresa, u.codUsuario)).toSet();
+        _users = [..._users, ...response.users.where((u) => existing.add((u.codEmpresa, u.codUsuario)))];
         _currentPage++;
         _hasMoreData = response.users.length + response.invalidItemCount == _pageLimit;
       } else {
         _hasMoreData = false;
       }
     } catch (e, s) {
-      if (_disposed) return;
+      if (!_current(request)) return;
       // Bug GGGG: antes era catch silencioso. Falha em paginacao
       // virava `hasMoreData = false` sem nenhum log — usuario perdia
       // acesso ao resto da lista sem entender o motivo.
@@ -222,13 +235,14 @@ class UserSelectionViewModel extends ChangeNotifier {
       _safeContext?.showServerError(_errorMessage!, onRetry: loadAllUsers);
     }
 
-    if (_disposed) return;
+    if (!_current(request)) return;
     _isLoadingMore = false;
     _safeNotify();
   }
 
   void updateSearchQuery(String query) {
-    if (_disposed) return;
+    if (confirming || _disposed || _selectedUser != null) return;
+    _request++;
     _searchQuery = query;
     _searchTimer?.cancel();
 
@@ -270,6 +284,7 @@ class UserSelectionViewModel extends ChangeNotifier {
   }
 
   void selectUser(UserSystemModel user) {
+    if (confirming || !_current(_request)) return;
     if (!isUserAvailable(user)) {
       _safeContext?.showValidationError(
         'Usuário não disponível',
@@ -278,6 +293,10 @@ class UserSelectionViewModel extends ChangeNotifier {
       return;
     }
 
+    _request++;
+    _searchTimer?.cancel();
+    _isLoadingMore = false;
+    _isWaitingForSearch = false;
     _selectedUser = user;
     _setState(UserSelectionState.loaded);
   }
@@ -292,58 +311,62 @@ class UserSelectionViewModel extends ChangeNotifier {
       return false;
     }
 
-    if (_state == UserSelectionState.selecting) {
+    final account = _currentAppUser!;
+    final selected = _selectedUser!;
+    if (_linking ||
+        !_current(_request) ||
+        !isUserAvailable(selected) ||
+        !account.isActive ||
+        account.codUsuario != null) {
       return false;
     }
-
+    _linking = true;
+    final request = ++_request;
     _setState(UserSelectionState.selecting);
     _errorMessage = null;
 
     try {
-      final generation = SessionGeneration.current;
-      final updatedAppUser = AppUser(
-        codLoginApp: _currentAppUser!.codLoginApp,
-        nome: _currentAppUser!.nome,
-        ativo: _currentAppUser!.ativo,
-        codUsuario: _selectedUser!.codUsuario,
-        fotoUsuario: _currentAppUser!.fotoUsuario,
-        userSystemModel: _selectedUser!,
-      );
-
+      final profile = await _userSystemRepository.getUserById(selected.codUsuario, codEmpresa: selected.codEmpresa);
+      if (!_current(request)) return false;
+      if (profile == null ||
+          !isUserAvailable(profile) ||
+          profile.codEmpresa != selected.codEmpresa ||
+          profile.codUsuario != selected.codUsuario) {
+        throw StateError('O perfil selecionado não está mais disponível.');
+      }
+      final updatedAppUser = account.copyWith(codUsuario: profile.codUsuario, userSystemModel: profile);
       final result = await _userRepository.putAppUser(updatedAppUser, linkOperator: true);
-      if (_disposed || generation != SessionGeneration.current) return false;
-      if (result.codLoginApp != updatedAppUser.codLoginApp ||
-          result.codUsuario != updatedAppUser.codUsuario ||
-          _currentAppUser?.codLoginApp != updatedAppUser.codLoginApp ||
-          _selectedUser?.codUsuario != updatedAppUser.codUsuario) {
+      if (!_current(request)) return false;
+      if (result.codLoginApp != account.codLoginApp ||
+          result.codUsuario != selected.codUsuario ||
+          result.ativo != Situation.ativo ||
+          !identical(account, _currentAppUser) ||
+          !identical(selected, _selectedUser)) {
         throw StateError('O vínculo do operador mudou durante a seleção.');
       }
-
-      _currentAppUser = AppUser(
-        codLoginApp: result.codLoginApp,
-        nome: result.nome,
-        ativo: result.ativo,
-        codUsuario: result.codUsuario,
-        fotoUsuario: _currentAppUser!.fotoUsuario,
-        userSystemModel: _selectedUser!,
-      );
-
+      _currentAppUser = updatedAppUser.copyWith(nome: result.nome);
+      _setState(UserSelectionState.selected);
       return true;
     } catch (e, s) {
-      if (_disposed) return false;
+      if (!_current(request)) return false;
       AppLogger.warning('Erro ao vincular usuario', tag: 'UserSelectionVM', error: e, stackTrace: s);
+      _linking = false;
+      _errorMessage = 'Não foi possível confirmar o vínculo. Confira a empresa e o operador no ERP.';
       _setState(UserSelectionState.loaded);
-      _safeContext?.showServerError('Erro ao vincular usuário', details: e.toString(), onRetry: confirmUserSelection);
       return false;
+    } finally {
+      if (_current(request)) _linking = false;
     }
   }
 
   void _clearUsers() {
+    _request++;
     _users = [];
     _setState(UserSelectionState.initial);
   }
 
   void clearSelection() {
+    if (confirming) return;
     _searchTimer?.cancel();
     _isWaitingForSearch = false;
     _selectedUser = null;
@@ -357,6 +380,8 @@ class UserSelectionViewModel extends ChangeNotifier {
   }
 
   void reset() {
+    _linking = false;
+    _request++;
     _searchTimer?.cancel();
     _isWaitingForSearch = false;
     _state = UserSelectionState.initial;

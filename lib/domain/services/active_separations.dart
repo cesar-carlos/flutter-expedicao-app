@@ -1,3 +1,4 @@
+import 'package:data7_expedicao/domain/services/operator_access.dart';
 import 'package:data7_expedicao/domain/services/separation_cancellation_lock.dart';
 import 'package:data7_expedicao/domain/services/recovery_blocks.dart';
 import 'package:data7_expedicao/domain/services/session_generation.dart';
@@ -113,14 +114,19 @@ class ActiveSeparations {
     return (company, id);
   }
 
+  OperatorAccess? access;
+
   bool Function() beginEdit(int company, int document) {
     final connection = _connection;
     final session = SessionGeneration.current;
     final previous = revision(company, document);
     final cycle = recovery?.revision((company, document));
-    final allowed = !blocked(company, document);
+    final profile = access?.revision;
+    final allowed = !blocked(company, document) && (access?.permits(company) ?? true);
     return () =>
         allowed &&
+        profile == access?.revision &&
+        (access?.permits(company) ?? true) &&
         session == SessionGeneration.current &&
         !SessionGeneration.changingServer &&
         connection == _connection &&

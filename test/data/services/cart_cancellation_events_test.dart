@@ -1123,7 +1123,7 @@ void main() {
       expect(await monitor.cancelledByErp(1, 12, 6), isFalse);
     });
 
-    test('sessão restaurada inicia recuperação sem tela e logout interrompe novas consultas', () async {
+    test('restauração espera o perfil confirmado antes de recuperar sem tela e respeita logout', () async {
       SharedPreferences.setMockInitialValues({});
       final user = FakeUserSessionService.defaultLoggedInAppUser();
       await UserSessionService().saveUserSession(user);
@@ -1142,6 +1142,8 @@ void main() {
         },
       );
       await sessions.monitorOperator(monitor.setOperator);
+      expect(count, 0);
+      await sessions.saveUserSession(user);
       expect(count, 1);
       await sessions.clearUserSession();
       connection.connectState(false);

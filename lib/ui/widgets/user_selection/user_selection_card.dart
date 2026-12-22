@@ -33,6 +33,7 @@ class UserSelectionCard extends StatelessWidget {
             const SizedBox(height: 8),
             Text(user.nomeUsuario, style: AppFonts.inter(fontSize: 18, fontWeight: FontWeight.bold)),
             Text('Código: ${user.codUsuario}'),
+            Text('Empresa ${user.codEmpresa ?? "indisponível"} ${user.nomeEmpresa ?? ""}'.trim()),
             if (user.nomeContaFinanceira != null) Text('Conta: ${user.nomeContaFinanceira}'),
           ],
         ),

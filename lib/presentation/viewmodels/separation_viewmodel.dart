@@ -58,7 +58,21 @@ class SeparationViewModel extends ChangeNotifier {
   late final ActiveSeparations _active;
   late final int _identity;
 
+  bool Function() confirmCompany(int company) {
+    final access = _active.access;
+    final revision = access?.revision;
+    return () =>
+        !_disposed &&
+        _identity == _active.identity &&
+        revision == access?.revision &&
+        (access?.permits(company) ?? true);
+  }
+
+  bool _outsideCompany(SeparateConsultationModel row) =>
+      _active.access != null && _active.access?.company != row.codEmpresa;
+
   bool cancelled(SeparateConsultationModel row) =>
+      _outsideCompany(row) ||
       _identity != _active.identity ||
       row.situacao.code == 'CANCELADA' ||
       _active.cancelled(row.codEmpresa, row.codSepararEstoque);
@@ -188,7 +202,7 @@ class SeparationViewModel extends ChangeNotifier {
       final separations = await _repository.selectConsultation(queryBuilder);
       if (_disposed || _identity != _active.identity) return;
       for (final row in separations) {
-        _active.accept(row);
+        if (!_outsideCompany(row)) _active.accept(row);
       }
       final filteredSeparations = _filtersController.applyExactSetorFilter(
         separations.where((row) => !cancelled(row)).toList(),
@@ -234,7 +248,7 @@ class SeparationViewModel extends ChangeNotifier {
       final previousKeys = {for (final separation in _separations) _separationKey(separation)};
       if (_disposed || _identity != _active.identity) return;
       for (final row in separations) {
-        _active.accept(row);
+        if (!_outsideCompany(row)) _active.accept(row);
       }
       final filteredSeparations = _filtersController.applyExactSetorFilter(
         separations.where((row) => !cancelled(row)).toList(),
@@ -372,7 +386,7 @@ class SeparationViewModel extends ChangeNotifier {
         }
         seen.addAll(keys);
         for (final row in rows) {
-          _active.accept(row);
+          if (!_outsideCompany(row)) _active.accept(row);
         }
         final visible = _filtersController.applyExactSetorFilter(rows.where((row) => !cancelled(row)).toList());
         final merged = {
@@ -478,6 +492,12 @@ class SeparationViewModel extends ChangeNotifier {
       ..orderByAsc('CodEmpresa')
       ..orderByDesc('CodSepararEstoque');
 
+    final access = _active.access;
+    if (access != null) {
+      final company = access.company;
+      if (company == null) throw StateError('Confirme a empresa antes de listar separações.');
+      queryBuilder.equals('CodEmpresa', company);
+    }
     _filtersController.applyToQuery(queryBuilder);
 
     return queryBuilder;
@@ -493,7 +513,7 @@ class SeparationViewModel extends ChangeNotifier {
     if (_disposed || _identity != _active.identity) return;
 
     for (final row in rows) {
-      _active.accept(row);
+      if (!_outsideCompany(row)) _active.accept(row);
     }
     rows = rows.where((row) => !cancelled(row)).toList();
     if (rows.isEmpty) return;
@@ -539,6 +559,7 @@ class SeparationViewModel extends ChangeNotifier {
   void _handleSeparationEvent(Event eventType, SeparateConsultationModel separationData) {
     if (_disposed || _identity != _active.identity) return;
 
+    if (_outsideCompany(separationData)) return;
     _active.accept(separationData);
     if (cancelled(separationData)) return;
     var hasChanges = false;

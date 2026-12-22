@@ -42,14 +42,35 @@ valida seu recibo. Os broadcasts seguem os próprios contratos.
 
 Veja `contratos/consulta-http.md` e `http/usuario-consulta.md` no servidor.
 
-- Login e consulta usam `/expedicao/login-app`. O cadastro usa
-  `/expedicao/create-login-app`.
-- A senha aceita de 4 a 20 caracteres e ignora diferenças entre maiúsculas
-  e minúsculas. Login, cadastro e alteração enviam minúsculas. Preserve
-  senhas existentes sem truncar ou tentar uma segunda autenticação.
-- Em `/usuarios`, o servidor aplica o primeiro filtro disponível na ordem
-  `CodUsuario`, `NomeUsuario`, `CodEmpresa`, `Ativo=S`. Enviar apenas
-  `Ativo=N` retorna a lista geral.
+- `Usuario` e `LoginApp` são globais. O vínculo é único por
+  `CodLoginApp` e `CodUsuario`. O perfil operacional pertence ao
+  `CaixaOperador` identificado por `CodEmpresa` e `CodUsuario`.
+- O ERP valida a senha antes de gerar o QR. Envie JSON direto ou Base64
+  do JSON em UTF-8 com `CodEmpresa` e `CodUsuario` inteiros positivos,
+  `NomeUsuario` e `SenhaUsuario`. Preserve maiúsculas e minúsculas e use
+  senha de 4 a 20 caracteres. Os campos adicionais do QR antigo continuam
+  aceitos. O coletor ignora suas permissões e setores na autenticação.
+  O QR contém credenciais reutilizáveis. Evite registrá-lo em logs e capturas.
+- O login por QR usa `POST /expedicao/login-app/qr`. O login manual usa
+  `POST /expedicao/login-app`. Ambos solicitam `X-Fila: 1`. A confirmação
+  do perfil vem de `GET /usuarios` com o par exato e, havendo credencial,
+  prova `X-Fila-Refresh` confirmada pelo servidor com `ok`.
+  A consulta global `GET /expedicao/login-app` não concede permissões.
+- No login manual vinculado, a consulta por `CodUsuario` descobre a
+  empresa única. Com mais de uma empresa, o HTTP 409 orienta a usar o QR
+  da empresa correta. Só a confirmação assinada do par libera a sessão
+  operacional nesse login.
+- Conta sem vínculo pode entrar na seleção sem credencial da fila.
+  O cadastro comum usa `/expedicao/create-login-app`. Antes do primeiro
+  vínculo, o coletor confirma que o perfil está ativo e disponível.
+  O `PUT /expedicao/login-app?CodLoginApp=…` envia `CodEmpresa` para validar
+  a empresa selecionada e `CodUsuario` para o vínculo global. Uma nova
+  consulta confirma o vínculo antes de salvar. Para habilitar a fila,
+  faça novo login. Para trocar de empresa, saia e use o QR da outra empresa.
+- O perfil por chave exige identificação, vínculo compatível e permissões
+  em `S` ou `N`, inclusive a obrigação de escanear a prateleira. Os setores
+  aceitam inteiros positivos, zero ou nulo. A sessão não reutiliza
+  permissões de outra consulta. Veja [identidade e reconexão](proxima_separacao/regras_negocio_e_implementacao.md#identidade-e-reconexão).
 - A lista usa `data: []`. Envie `Offset` em múltiplos de `Limit`, pois o
   servidor ajusta o início da página. O `total` pode ficar limitado a 1500.
   A seleção conta linhas recebidas e avisa sobre itens inválidos. Uma

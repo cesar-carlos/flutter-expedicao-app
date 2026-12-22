@@ -27,16 +27,19 @@ void main() {
         const codUsuarioExistente = 1; // Ajuste para um código válido no seu ambiente
 
         // Act
-        final result = await repository.getUserById(codUsuarioExistente);
+        const company = 1;
+        final result = await repository.getUserById(codUsuarioExistente, codEmpresa: company);
 
         // Assert
         expect(result, isNotNull, reason: 'Deve encontrar um usuário existente');
         expect(result?.codUsuario, equals(codUsuarioExistente), reason: 'O código do usuário deve corresponder');
         expect(result?.nomeUsuario, isNotEmpty, reason: 'O nome do usuário não deve estar vazio');
 
-        // Verifica se o cache está funcionando
-        final cachedResult = await repository.getUserById(codUsuarioExistente);
-        expect(identical(result, cachedResult), isTrue, reason: 'O segundo resultado deve vir do cache');
+        expect(result?.codEmpresa, company);
+        final fresh = await repository.getUserById(codUsuarioExistente, codEmpresa: company);
+        expect(fresh?.codEmpresa, company);
+        expect(fresh?.codUsuario, codUsuarioExistente);
+        expect(identical(result, fresh), isFalse);
 
         // Aguarda para garantir que a operação foi concluída
         await ApiIntegrationTestBase.waitForOperation();

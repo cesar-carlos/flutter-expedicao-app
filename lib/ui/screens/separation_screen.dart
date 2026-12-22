@@ -194,10 +194,19 @@ class _SeparationScreenState extends State<SeparationScreen> with TickerProvider
   /// Usuários com codSetorEstoque só podem abrir separações em que estejam vinculados.
   /// Verificação centralizada em ResolveSeparationUserLinkUseCase por empresa, documento e setor.
   Future<void> _onSeparationTap(SeparateConsultationModel separation) async {
+    final confirmed = _viewModel?.confirmCompany(separation.codEmpresa);
     final userSessionService = locator<IUserSessionService>();
     final appUser = await userSessionService.loadUserSession();
-    final codSetorEstoque = appUser?.userSystemModel?.codSetorEstoque;
-    final codUsuario = appUser?.userSystemModel?.codUsuario;
+    if (!mounted) return;
+    if (confirmed?.call() != true ||
+        appUser == null ||
+        !appUser.matchesProfile(appUser.userSystemModel) ||
+        appUser.userSystemModel?.codEmpresa != separation.codEmpresa) {
+      ScaffoldMessenger.of(context).showFailure('Confirme o operador e a empresa antes de abrir a separação.');
+      return;
+    }
+    final codSetorEstoque = appUser.userSystemModel?.codSetorEstoque;
+    final codUsuario = appUser.userSystemModel?.codUsuario;
 
     if (codUsuario == null || codUsuario <= 0) {
       if (mounted) {
@@ -226,7 +235,7 @@ class _SeparationScreenState extends State<SeparationScreen> with TickerProvider
       }
     }
 
-    if (!mounted) return;
+    if (!mounted || confirmed?.call() != true) return;
     if (_viewModel?.cancelled(separation) == true || _viewModel?.temporarilyBlocked(separation) == true) return;
     context.push(AppRouter.separateItems, extra: separation.toJson());
   }

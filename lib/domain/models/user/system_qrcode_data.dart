@@ -3,7 +3,6 @@ import 'dart:convert';
 import 'package:data7_expedicao/core/results/app_failure.dart';
 import 'package:data7_expedicao/core/utils/json_parse_helpers.dart';
 import 'package:data7_expedicao/core/validation/schemas/model_schema/system_qrcode_data_schema.dart';
-import 'package:data7_expedicao/domain/models/user_system_models.dart';
 import 'package:result_dart/result_dart.dart';
 
 class SystemQRCodeData {
@@ -163,40 +162,6 @@ class SystemQRCodeData {
     } catch (_) {
       return Failure(const ValidationFailure(message: 'Erro ao processar o QR Code. Confira o cadastro no ERP.'));
     }
-  }
-
-  @Deprecated('Use os dados autoritativos carregados de /usuarios para sessao autenticada final.')
-  UserSystemModel toUserSystemModel() {
-    return UserSystemModel.fromJson({
-      'CodUsuario': codUsuario,
-      'NomeUsuario': nomeUsuario,
-      'Ativo': ativo,
-      'CodEmpresa': codEmpresa,
-      'NomeEmpresa': nomeEmpresa,
-      'CodVendedor': codVendedor,
-      'NomeVendedor': nomeVendedor,
-      'CodLocalArmazenagem': codLocalArmazenagem,
-      'NomeLocalArmazenagem': nomeLocalArmazenagem,
-      'CodContaFinanceira': codContaFinanceira,
-      'NomeContaFinanceira': nomeContaFinanceira,
-      'NomeCaixaOperador': nomeCaixaOperador,
-      'CodSetorEstoque': codSetorEstoque,
-      'NomeSetorEstoque': nomeSetorEstoque,
-      'PermiteSepararForaSequencia': permiteSepararForaSequencia,
-      'VisualizaTodasSeparacoes': visualizaTodasSeparacoes,
-      'CodSetorConferencia': codSetorConferencia,
-      'NomeSetorConferencia': nomeSetorConferencia,
-      'PermiteConferirForaSequencia': permiteConferirForaSequencia,
-      'VisualizaTodasConferencias': visualizaTodasConferencias,
-      'CodSetorArmazenagem': codSetorArmazenagem,
-      'NomeSetorArmazenagem': nomeSetorArmazenagem,
-      'PermiteArmazenarForaSequencia': permiteArmazenarForaSequencia,
-      'VisualizaTodasArmazenagem': visualizaTodasArmazenagem,
-      'EditaCarrinhoOutroUsuario': editaCarrinhoOutroUsuario,
-      'SalvaCarrinhoOutroUsuario': salvaCarrinhoOutroUsuario,
-      'ExcluiCarrinhoOutroUsuario': excluiCarrinhoOutroUsuario,
-      'ExpedicaoEntregaBalcaoPreVenda': expedicaoEntregaBalcaoPreVenda,
-    });
   }
 
   Map<String, dynamic> toMap() {
