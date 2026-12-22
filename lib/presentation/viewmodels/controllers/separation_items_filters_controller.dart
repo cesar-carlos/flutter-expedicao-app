@@ -1,9 +1,8 @@
-import 'dart:developer' as developer;
-
 import 'package:data7_expedicao/domain/models/filter/separate_items_filters_model.dart';
 import 'package:data7_expedicao/domain/models/pagination/query_builder.dart';
 import 'package:data7_expedicao/domain/models/separate_item_consultation_model.dart';
 import 'package:data7_expedicao/domain/services/i_filters_storage_service.dart';
+import 'package:data7_expedicao/presentation/viewmodels/controllers/persisted_filters.dart';
 
 /// Controller responsável pelos filtros de itens (produtos) da tela de
 /// itens da separação.
@@ -17,82 +16,53 @@ import 'package:data7_expedicao/domain/services/i_filters_storage_service.dart';
 /// Não é `ChangeNotifier`: o ViewModel proprietário continua responsável
 /// por orquestrar o fluxo (recarregar a lista) e chamar `notifyListeners`.
 class SeparationItemsFiltersController {
-  final IFiltersStorageService _storage;
+  final PersistedFilters<SeparateItemsFiltersModel> _filters;
 
-  SeparateItemsFiltersModel _current = const SeparateItemsFiltersModel();
+  SeparationItemsFiltersController({required IFiltersStorageService storage})
+    : _filters = PersistedFilters(
+        empty: const SeparateItemsFiltersModel(),
+        read: storage.loadSeparateItemsFilters,
+        write: storage.saveSeparateItemsFilters,
+        remove: storage.clearSeparateItemsFilters,
+      );
 
-  SeparationItemsFiltersController({required IFiltersStorageService storage}) : _storage = storage;
+  SeparateItemsFiltersModel get current => _filters.current;
+  bool get hasActive => current.isNotEmpty;
 
-  SeparateItemsFiltersModel get current => _current;
-  bool get hasActive => _current.isNotEmpty;
-
-  /// Carrega filtros salvos e, se houver algum ativo, aplica ao
-  /// `queryBuilder`. Espelha o comportamento original do ViewModel:
-  /// só atualiza o estado e a query quando há filtro persistido.
   Future<void> loadSavedAndApplyToQuery(QueryBuilder queryBuilder) async {
-    try {
-      final saved = await _storage.loadSeparateItemsFilters();
-      if (saved.isNotEmpty) {
-        _current = saved;
-        applyToQuery(queryBuilder);
-      }
-    } catch (e, s) {
-      developer.log('Erro ao aplicar filtros salvos de itens', error: e, stackTrace: s);
-    }
+    await _filters.restore();
+    applyToQuery(queryBuilder);
   }
 
-  Future<void> apply(SeparateItemsFiltersModel filters) async {
-    _current = filters;
-    await _save();
-  }
-
-  Future<void> clear() async {
-    _current = const SeparateItemsFiltersModel();
-    await _clearStorage();
-  }
+  Future<void> apply(SeparateItemsFiltersModel filters) => _filters.apply(filters);
+  Future<void> clear() => _filters.clear();
 
   void applyToQuery(QueryBuilder queryBuilder) {
-    if (_current.codProduto != null) {
-      queryBuilder.like('CodProduto', _current.codProduto!);
+    if (current.codProduto != null) {
+      queryBuilder.like('CodProduto', current.codProduto!);
     }
-    if (_current.codigoBarras != null) {
-      queryBuilder.like('CodigoBarras', _current.codigoBarras!);
+    if (current.codigoBarras != null) {
+      queryBuilder.like('CodigoBarras', current.codigoBarras!);
     }
-    if (_current.nomeProduto != null) {
-      queryBuilder.like('NomeProduto', _current.nomeProduto!);
+    if (current.nomeProduto != null) {
+      queryBuilder.like('NomeProduto', current.nomeProduto!);
     }
-    if (_current.enderecoDescricao != null) {
-      queryBuilder.like('EnderecoDescricao', _current.enderecoDescricao!);
+    if (current.enderecoDescricao != null) {
+      queryBuilder.like('EnderecoDescricao', current.enderecoDescricao!);
     }
-    if (_current.setorEstoque != null) {
-      queryBuilder.equals('CodSetorEstoque', _current.setorEstoque!.codSetorEstoque.toString());
+    if (current.setorEstoque != null) {
+      queryBuilder.equals('CodSetorEstoque', current.setorEstoque!.codSetorEstoque.toString());
     }
   }
 
   List<SeparateItemConsultationModel> applySituacaoLocal(List<SeparateItemConsultationModel> items) {
-    if (_current.situacao == null) {
+    if (current.situacao == null) {
       return items;
     }
 
     return items.where((item) {
       final itemSituacao = item.situacaoSeparacao;
-      return itemSituacao == _current.situacao;
+      return itemSituacao == current.situacao;
     }).toList();
-  }
-
-  Future<void> _save() async {
-    try {
-      await _storage.saveSeparateItemsFilters(_current);
-    } catch (e, s) {
-      developer.log('Erro ao salvar filtros de itens', error: e, stackTrace: s);
-    }
-  }
-
-  Future<void> _clearStorage() async {
-    try {
-      await _storage.clearSeparateItemsFilters();
-    } catch (e, s) {
-      developer.log('Erro ao limpar filtros de itens', error: e, stackTrace: s);
-    }
   }
 }

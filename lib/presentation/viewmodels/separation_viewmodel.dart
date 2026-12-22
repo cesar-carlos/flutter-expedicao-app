@@ -112,7 +112,6 @@ class SeparationViewModel extends ChangeNotifier {
   List<ExpeditionSectorStockModel> _availableSectors = [];
   List<ExpeditionSectorStockModel>? _availableSectorsUnmodifiable;
   bool _sectorsLoaded = false;
-  bool _isLoadingSectors = false;
 
   int _currentPage = 0;
   final int _pageSize = 20;
@@ -317,11 +316,15 @@ class SeparationViewModel extends ChangeNotifier {
     }
   }
 
-  Future<void> loadAvailableSectors() async {
-    if (_sectorsLoaded || _disposed || _isLoadingSectors) return;
+  Future<void>? _sectorRequest;
+
+  Future<void> loadAvailableSectors() =>
+      _sectorRequest ??= _loadAvailableSectors().whenComplete(() => _sectorRequest = null);
+
+  Future<void> _loadAvailableSectors() async {
+    if (_sectorsLoaded || _disposed) return;
 
     try {
-      _isLoadingSectors = true;
       final queryBuilder = QueryBuilder()..allRows(orderField: 'Descricao', thenBy: ['CodSetorEstoque']);
 
       final sectors = await _sectorRepository.select(queryBuilder);
@@ -341,8 +344,6 @@ class SeparationViewModel extends ChangeNotifier {
       _availableSectorsUnmodifiable = null;
       _availableSectors = [];
       _sectorsLoaded = false;
-    } finally {
-      _isLoadingSectors = false;
     }
   }
 

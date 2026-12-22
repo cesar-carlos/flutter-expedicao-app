@@ -312,6 +312,21 @@ void main() {
       eventRepository.dispose();
     });
 
+    test('uma falha de setores permite nova consulta e não duplica consultas em curso', () async {
+      var calls = 0;
+      sectorStockRepository.onSelect = (_) async {
+        if (++calls == 1) throw StateError('offline');
+        return <ExpeditionSectorStockModel>[];
+      };
+      await Future.wait([viewModel.loadAvailableSectors(), viewModel.loadAvailableSectors()]);
+      expect(calls, 1);
+      expect(viewModel.sectorsLoaded, isFalse);
+      await viewModel.loadAvailableSectors();
+      expect(calls, 2);
+      expect(viewModel.sectorsLoaded, isTrue);
+      expect(viewModel.availableSectors, isEmpty);
+    });
+
     test('cancelamento mantém 50092 e os avisos se a auditoria e a releitura falharem', () async {
       final conflict = _Conflict();
       locator.pushNewScope();

@@ -10,6 +10,7 @@ import 'package:data7_expedicao/domain/models/situation/expedition_situation_mod
 import 'package:data7_expedicao/presentation/viewmodels/separation_viewmodel.dart';
 import 'package:data7_expedicao/ui/widgets/common/dialog_routes.dart';
 import 'package:data7_expedicao/ui/widgets/common/filters/filter_sheet.dart';
+import 'package:data7_expedicao/ui/widgets/separation/sector_filter_field.dart';
 import 'package:data7_expedicao/ui/widgets/separation/situation_filter_dialog.dart';
 
 class SeparationFilterModal extends StatefulWidget {
@@ -38,32 +39,6 @@ class _SeparationFilterModalState extends State<SeparationFilterModal> {
     _selectedSituacoes = List.of(viewModel.situacoesFilter ?? const <String>[]);
     _selectedDate = viewModel.dataEmissaoFilter;
     _selectedSetorEstoque = viewModel.setorEstoqueFilter;
-
-    if (!viewModel.sectorsLoaded) {
-      viewModel.loadAvailableSectors().then((_) {
-        if (mounted) {
-          setState(() {
-            _syncSelectedSector();
-          });
-        }
-      });
-    } else {
-      _syncSelectedSector();
-    }
-  }
-
-  void _syncSelectedSector() {
-    final viewModel = context.read<SeparationViewModel>();
-    if (_selectedSetorEstoque != null && viewModel.availableSectors.isNotEmpty) {
-      final matchingSector = viewModel.availableSectors.cast<ExpeditionSectorStockModel?>().firstWhere(
-        (sector) => sector != null && sector == _selectedSetorEstoque,
-        orElse: () => null,
-      );
-
-      if (matchingSector != null) {
-        _selectedSetorEstoque = matchingSector;
-      }
-    }
   }
 
   @override
@@ -76,7 +51,10 @@ class _SeparationFilterModalState extends State<SeparationFilterModal> {
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
+    final sectors = context.select<SeparationViewModel, List<ExpeditionSectorStockModel>>((vm) => vm.availableSectors);
+    final loaded = context.select<SeparationViewModel, bool>((vm) => vm.sectorsLoaded);
     return FilterSheet(
+      applyEnabled: loaded,
       title: 'Filtros de Separação',
       active: context.select<SeparationViewModel, bool>((vm) => vm.hasActiveFilters),
       loading: context.select<SeparationViewModel, bool>((vm) => vm.isLoading),
@@ -170,34 +148,12 @@ class _SeparationFilterModalState extends State<SeparationFilterModal> {
 
           const SizedBox(height: 16),
 
-          Consumer<SeparationViewModel>(
-            builder: (context, viewModel, child) {
-              return DropdownButtonFormField<ExpeditionSectorStockModel?>(
-                isExpanded: true,
-                decoration: const InputDecoration(
-                  labelText: 'Setor de Estoque',
-                  border: OutlineInputBorder(),
-                  prefixIcon: Icon(Icons.business),
-                ),
-                initialValue: _getValidSelectedSector(viewModel),
-                items: [
-                  const DropdownMenuItem<ExpeditionSectorStockModel?>(value: null, child: Text('Todos os setores')),
-                  ...viewModel.availableSectors.map((setor) {
-                    return DropdownMenuItem<ExpeditionSectorStockModel?>(
-                      value: setor,
-                      child: Text(setor.descricao, overflow: TextOverflow.ellipsis),
-                    );
-                  }),
-                ],
-                onChanged: (setor) {
-                  setState(() {
-                    _selectedSetorEstoque = setor;
-                  });
-                },
-              );
-            },
+          SectorFilterField(
+            sectors: sectors,
+            selected: _selectedSetorEstoque,
+            load: loaded ? null : context.read<SeparationViewModel>().loadAvailableSectors,
+            onChanged: (value) => setState(() => _selectedSetorEstoque = value),
           ),
-
           const SizedBox(height: 16),
 
           InkWell(
@@ -266,7 +222,7 @@ class _SeparationFilterModalState extends State<SeparationFilterModal> {
     viewModel.setCodOrigemFilter(_codOrigemController.text);
     viewModel.setSituacoesFilter(_selectedSituacoes.isEmpty ? null : _selectedSituacoes);
     viewModel.setDataEmissaoFilter(_selectedDate);
-    viewModel.setSetorEstoqueFilter(_selectedSetorEstoque);
+    viewModel.setSetorEstoqueFilter(SectorFilterField.match(viewModel.availableSectors, _selectedSetorEstoque));
 
     unawaited(
       viewModel.applyFilters().catchError((Object e, StackTrace s) {
@@ -313,37 +269,9 @@ class _SeparationFilterModalState extends State<SeparationFilterModal> {
         '${date.year}';
   }
 
-  ExpeditionSectorStockModel? _getValidSelectedSector(SeparationViewModel viewModel) {
-    if (_selectedSetorEstoque == null) return null;
-
-    if (viewModel.availableSectors.isEmpty) {
-      return null;
-    }
-
-    final matchingSector = viewModel.availableSectors.cast<ExpeditionSectorStockModel?>().firstWhere(
-      (sector) => sector != null && sector == _selectedSetorEstoque,
-      orElse: () => null,
-    );
-
-    if (matchingSector != null) {
-      _selectedSetorEstoque = matchingSector;
-      return matchingSector;
-    } else {
-      WidgetsBinding.instance.addPostFrameCallback((_) {
-        if (mounted) {
-          setState(() {
-            _selectedSetorEstoque = null;
-          });
-        }
-      });
-      return null;
-    }
-  }
-
   List<ExpeditionSituation> _getFilteredSituations() {
     return ExpeditionSituation.values.where((situacao) {
       return situacao != ExpeditionSituation.emPausa &&
-          situacao != ExpeditionSituation.emPausa &&
           situacao != ExpeditionSituation.cancelada &&
           situacao != ExpeditionSituation.separado &&
           situacao != ExpeditionSituation.agrupado;

@@ -1,9 +1,8 @@
-import 'dart:developer' as developer;
-
 import 'package:data7_expedicao/domain/models/expedition_cart_route_internship_consultation_model.dart';
 import 'package:data7_expedicao/domain/models/filter/carts_filters_model.dart';
 import 'package:data7_expedicao/domain/models/pagination/query_builder.dart';
 import 'package:data7_expedicao/domain/services/i_filters_storage_service.dart';
+import 'package:data7_expedicao/presentation/viewmodels/controllers/persisted_filters.dart';
 
 /// Controller responsável pelos filtros de carrinhos da tela de itens da
 /// separação.
@@ -18,88 +17,60 @@ import 'package:data7_expedicao/domain/services/i_filters_storage_service.dart';
 /// Não é `ChangeNotifier`: o ViewModel proprietário continua responsável
 /// por orquestrar o fluxo (recarregar a lista) e chamar `notifyListeners`.
 class SeparationCartsFiltersController {
-  final IFiltersStorageService _storage;
-  int _revision = 0;
+  final PersistedFilters<CartsFiltersModel> _filters;
 
-  CartsFiltersModel _current = const CartsFiltersModel();
+  SeparationCartsFiltersController({required IFiltersStorageService storage})
+    : _filters = PersistedFilters(
+        empty: const CartsFiltersModel(),
+        read: storage.loadCartsFilters,
+        write: storage.saveCartsFilters,
+        remove: storage.clearCartsFilters,
+      );
 
-  SeparationCartsFiltersController({required IFiltersStorageService storage}) : _storage = storage;
-
-  CartsFiltersModel get current => _current;
-  bool get hasActive => _current.isNotEmpty;
+  CartsFiltersModel get current => _filters.current;
+  bool get hasActive => current.isNotEmpty;
 
   Future<void> loadSavedAndApplyToQuery(QueryBuilder queryBuilder) async {
-    final revision = ++_revision;
-    try {
-      final saved = await _storage.loadCartsFilters();
-      if (revision == _revision) _current = saved;
-    } catch (e, s) {
-      developer.log('Erro ao aplicar filtros salvos de carrinhos', error: e, stackTrace: s);
-    }
+    await _filters.restore();
     applyToQueryWithoutSituacao(queryBuilder);
   }
 
-  Future<void> apply(CartsFiltersModel filters) async {
-    _revision++;
-    _current = filters;
-    await _save();
-  }
-
-  Future<void> clear() async {
-    _revision++;
-    _current = const CartsFiltersModel();
-    await _clearStorage();
-  }
+  Future<void> apply(CartsFiltersModel filters) => _filters.apply(filters);
+  Future<void> clear() => _filters.clear();
 
   void applyToQueryWithoutSituacao(QueryBuilder queryBuilder) {
-    if (_current.codCarrinho != null) {
-      queryBuilder.like('CodCarrinho', _current.codCarrinho!);
+    if (current.codCarrinho != null) {
+      queryBuilder.like('CodCarrinho', current.codCarrinho!);
     }
-    if (_current.nomeCarrinho != null) {
-      queryBuilder.like('NomeCarrinho', _current.nomeCarrinho!);
+    if (current.nomeCarrinho != null) {
+      queryBuilder.like('NomeCarrinho', current.nomeCarrinho!);
     }
-    if (_current.codigoBarrasCarrinho != null) {
-      queryBuilder.like('CodigoBarrasCarrinho', _current.codigoBarrasCarrinho!);
+    if (current.codigoBarrasCarrinho != null) {
+      queryBuilder.like('CodigoBarrasCarrinho', current.codigoBarrasCarrinho!);
     }
-    if (_current.nomeUsuarioInicio != null) {
-      queryBuilder.like('NomeUsuarioInicio', _current.nomeUsuarioInicio!);
+    if (current.nomeUsuarioInicio != null) {
+      queryBuilder.like('NomeUsuarioInicio', current.nomeUsuarioInicio!);
     }
-    if (_current.dataInicioInicial != null) {
-      queryBuilder.greaterThan('DataInicio', _current.dataInicioInicial!.toIso8601String());
+    if (current.dataInicioInicial != null) {
+      queryBuilder.greaterThan('DataInicio', current.dataInicioInicial!.toIso8601String());
     }
-    if (_current.dataInicioFinal != null) {
-      queryBuilder.lessThan('DataInicio', _current.dataInicioFinal!.toIso8601String());
+    if (current.dataInicioFinal != null) {
+      queryBuilder.lessThan('DataInicio', current.dataInicioFinal!.toIso8601String());
     }
-    final grouping = _current.carrinhoAgrupador;
+    final grouping = current.carrinhoAgrupador;
     if (grouping != null) queryBuilder.equals('CarrinhoAgrupador', grouping.code);
   }
 
   List<ExpeditionCartRouteInternshipConsultationModel> applySituacaoLocal(
     List<ExpeditionCartRouteInternshipConsultationModel> carts,
   ) {
-    if (_current.situacoes == null || _current.situacoes!.isEmpty) {
+    if (current.situacoes == null || current.situacoes!.isEmpty) {
       return carts;
     }
 
     return carts.where((cart) {
       final cartSituacao = cart.situacao.code;
-      return _current.situacoes!.contains(cartSituacao);
+      return current.situacoes!.contains(cartSituacao);
     }).toList();
-  }
-
-  Future<void> _save() async {
-    try {
-      await _storage.saveCartsFilters(_current);
-    } catch (e, s) {
-      developer.log('Erro ao salvar filtros de carrinhos', error: e, stackTrace: s);
-    }
-  }
-
-  Future<void> _clearStorage() async {
-    try {
-      await _storage.clearCartsFilters();
-    } catch (e, s) {
-      developer.log('Erro ao limpar filtros de carrinhos', error: e, stackTrace: s);
-    }
   }
 }

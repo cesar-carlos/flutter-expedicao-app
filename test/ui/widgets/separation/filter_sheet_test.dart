@@ -13,6 +13,77 @@ import 'package:data7_expedicao/ui/widgets/separation/product_filter_sheet.dart'
 import 'package:data7_expedicao/ui/widgets/separation/situation_filter_dialog.dart';
 
 void main() {
+  for (final failure in [false, true]) {
+    testWidgets('should submit exactly the displayed sector after loading (failure=$failure)', (tester) async {
+      final saved = ExpeditionSectorStockModel(codSetorEstoque: 55, descricao: 'Depósito', ativo: Situation.ativo);
+      final ready = ValueNotifier(!failure);
+      addTearDown(ready.dispose);
+      var attempts = 0;
+      final applied = <ProductCriteria>[];
+      await tester.pumpWidget(
+        MaterialApp(
+          home: Scaffold(
+            body: Builder(
+              builder: (context) => TextButton(
+                onPressed: () => showModalBottomSheet<void>(
+                  context: context,
+                  isScrollControlled: true,
+                  builder: (_) => ValueListenableBuilder<bool>(
+                    valueListenable: ready,
+                    builder: (_, loaded, child) => ProductFilterSheet(
+                      title: 'Filtros',
+                      initial: (
+                        codProduto: null,
+                        nomeProduto: null,
+                        codigoBarras: null,
+                        enderecoDescricao: null,
+                        situacao: null,
+                        setorEstoque: saved,
+                      ),
+                      active: true,
+                      loading: false,
+                      availableSectors: loaded && failure ? [saved] : [],
+                      loadSectors: loaded
+                          ? null
+                          : () async {
+                              if (++attempts == 1) return;
+                              ready.value = true;
+                            },
+                      situacaoFilterOptions: const [],
+                      onApply: (f) async {
+                        applied.add(f);
+                      },
+                      onClear: () async {},
+                    ),
+                  ),
+                ),
+                child: const Text('Abrir'),
+              ),
+            ),
+          ),
+        ),
+      );
+      await tester.tap(find.text('Abrir'));
+      await tester.pumpAndSettle();
+      if (failure) {
+        expect(find.text('Todos os setores'), findsNothing);
+        expect(tester.widget<ElevatedButton>(find.byType(ElevatedButton)).onPressed, isNull);
+        await tester.ensureVisible(find.text('Tentar novamente'));
+        await tester.pumpAndSettle();
+        await tester.tap(find.text('Tentar novamente'));
+        await tester.pumpAndSettle();
+        expect(attempts, 2);
+      }
+      final label = find.text(failure ? 'Depósito' : 'Todos os setores').first;
+      await tester.ensureVisible(label);
+      await tester.pumpAndSettle();
+      expect(label.hitTestable(), findsOneWidget);
+      await tester.tap(find.text('Aplicar Filtros'));
+      await tester.pumpAndSettle();
+      expect(applied.single.setorEstoque, failure ? saved : null);
+    });
+  }
+
   testWidgets('should keep filter actions reachable above the keyboard on a small screen', (tester) async {
     await tester.binding.setSurfaceSize(const Size(360, 640));
     addTearDown(() => tester.binding.setSurfaceSize(null));

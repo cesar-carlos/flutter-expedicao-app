@@ -40,14 +40,14 @@ import 'package:data7_expedicao/domain/usecases/save_separation_cart/save_separa
 import 'package:data7_expedicao/core/services/barcode_validation_service.dart';
 import 'package:data7_expedicao/presentation/viewmodels/picking_scan_result.dart';
 export 'package:data7_expedicao/presentation/viewmodels/picking_scan_result.dart';
-import 'package:data7_expedicao/presentation/viewmodels/controllers/picking_scan_resolver.dart';
-import 'package:data7_expedicao/domain/models/pagination/query_builder.dart';
-import 'package:data7_expedicao/domain/services/i_filters_storage_service.dart';
-import 'package:data7_expedicao/domain/repositories/basic_repository.dart';
-import 'package:data7_expedicao/domain/services/i_user_session_service.dart';
 import 'package:data7_expedicao/core/results/index.dart';
+import 'package:data7_expedicao/domain/models/pagination/query_builder.dart';
+import 'package:data7_expedicao/domain/repositories/basic_repository.dart';
 import 'package:data7_expedicao/domain/services/cart_validation_service.dart';
+import 'package:data7_expedicao/domain/services/i_filters_storage_service.dart';
+import 'package:data7_expedicao/domain/services/i_user_session_service.dart';
 import 'package:data7_expedicao/domain/services/separate_item_unit_conversions_service.dart';
+import 'package:data7_expedicao/presentation/viewmodels/controllers/picking_scan_resolver.dart';
 
 class CardPickingViewModel extends ChangeNotifier {
   final IStockShortagePendingStore? _shortageStore;
@@ -1028,7 +1028,12 @@ class CardPickingViewModel extends ChangeNotifier {
     }
   }
 
-  Future<void> loadAvailableSectors() async {
+  Future<void>? _sectorRequest;
+
+  Future<void> loadAvailableSectors() =>
+      _sectorRequest ??= _loadAvailableSectors().whenComplete(() => _sectorRequest = null);
+
+  Future<void> _loadAvailableSectors() async {
     if (_disposed || _sectorsLoaded) return;
 
     try {
@@ -1041,7 +1046,9 @@ class CardPickingViewModel extends ChangeNotifier {
       _availableSectors = sectors;
       _sectorsLoaded = true;
       _safeNotifyListeners();
-    } catch (e) {
+    } catch (e, stack) {
+      if (_disposed) return;
+      AppLogger.warning('Falha ao carregar setores', tag: 'CardPickingViewModel', error: e, stackTrace: stack);
       _availableSectorsUnmodifiable = null;
       _availableSectors = [];
       _sectorsLoaded = false;

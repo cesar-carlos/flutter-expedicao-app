@@ -4,11 +4,10 @@ import 'package:syncfusion_flutter_datagrid/datagrid.dart';
 import 'package:data7_expedicao/core/constants/ui_constants.dart';
 import 'package:data7_expedicao/core/theme/app_colors.dart';
 import 'package:data7_expedicao/core/theme/app_fonts.dart';
-import 'package:data7_expedicao/core/theme/status_colors.dart';
 import 'package:data7_expedicao/core/utils/app_logger.dart';
 import 'package:data7_expedicao/core/utils/fields_helper.dart';
 import 'package:data7_expedicao/domain/models/separate_consultation_model.dart';
-import 'package:data7_expedicao/domain/models/situation/expedition_situation_model.dart';
+import 'package:data7_expedicao/ui/widgets/common/expedition_status_chip.dart';
 
 class SeparateConsultationDataGrid extends StatelessWidget {
   final List<SeparateConsultationModel> consultations;
@@ -164,7 +163,7 @@ class ShipmentSeparateConsultationDataSource extends DataGridSource {
           DataGridCell<int>(columnName: 'id', value: id),
           DataGridCell<String>(columnName: 'codigo', value: codigo),
           DataGridCell<String>(columnName: 'descricao', value: descricao),
-          DataGridCell<Widget>(columnName: 'status', value: _buildStatusChipSafe(status)),
+          DataGridCell<Widget>(columnName: 'status', value: ExpeditionStatusChip.grid(status)),
           DataGridCell<String>(columnName: 'dataInicial', value: dataInicial),
           DataGridCell<String>(columnName: 'dataFinal', value: dataFinal),
           DataGridCell<String>(columnName: 'usuario', value: usuario),
@@ -309,84 +308,5 @@ class ShipmentSeparateConsultationDataSource extends DataGridSource {
     } catch (e) {
       return 'Erro na data';
     }
-  }
-
-  Widget _buildStatusChipFromEnum(ExpeditionSituation status) {
-    try {
-      final backgroundColor = status.color;
-      final textColor = _getTextColor(backgroundColor);
-      final description = status.description;
-
-      return Container(
-        padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
-        decoration: BoxDecoration(color: backgroundColor, borderRadius: BorderRadius.circular(12)),
-        child: Text(
-          description,
-          style: AppFonts.inter(
-            color: textColor,
-            fontSize: UIConstants.extraSmallFontSize,
-            fontWeight: FontWeight.bold,
-          ),
-        ),
-      );
-    } catch (e) {
-      return Container(
-        padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
-        decoration: BoxDecoration(color: AppColors.grey, borderRadius: BorderRadius.circular(12)),
-        child: Text(
-          'Erro',
-          style: AppFonts.inter(
-            color: AppColors.white,
-            fontSize: UIConstants.extraSmallFontSize,
-            fontWeight: FontWeight.bold,
-          ),
-        ),
-      );
-    }
-  }
-
-  Widget _buildStatusChipSafe(ExpeditionSituation? status) {
-    try {
-      if (status == null) {
-        return Container(
-          padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
-          decoration: BoxDecoration(color: Colors.grey, borderRadius: BorderRadius.circular(12)),
-          child: Text(
-            'N/A',
-            style: AppFonts.inter(
-              color: Colors.white,
-              fontSize: UIConstants.extraSmallFontSize,
-              fontWeight: FontWeight.bold,
-            ),
-          ),
-        );
-      }
-
-      return _buildStatusChipFromEnum(status);
-    } catch (e) {
-      return Container(
-        padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
-        decoration: BoxDecoration(color: AppColors.error, borderRadius: BorderRadius.circular(12)),
-        child: Text(
-          'ERRO',
-          style: AppFonts.inter(
-            color: AppColors.white,
-            fontSize: UIConstants.extraSmallFontSize,
-            fontWeight: FontWeight.bold,
-          ),
-        ),
-      );
-    }
-  }
-
-  Color _getTextColor(Color backgroundColor) {
-    if (backgroundColor == AppColors.yellow ||
-        backgroundColor == AppColors.lightGreen ||
-        backgroundColor == AppColors.warning ||
-        backgroundColor == AppColors.info) {
-      return AppColors.black;
-    }
-
-    return AppColors.white;
   }
 }

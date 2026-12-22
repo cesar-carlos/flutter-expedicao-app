@@ -1,8 +1,6 @@
-import 'package:data7_expedicao/domain/services/active_separations.dart';
-import 'package:data7_expedicao/domain/models/separate_consultation_model.dart';
-import 'package:data7_expedicao/ui/widgets/separation/separation_access.dart';
 import 'dart:async';
 
+import 'common/emergency_fakes.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:go_router/go_router.dart';
 import 'package:material_ui/material_ui.dart';
@@ -14,8 +12,10 @@ import 'package:data7_expedicao/core/services/audio_service.dart';
 import 'package:data7_expedicao/domain/models/api_config.dart';
 import 'package:data7_expedicao/domain/models/expedition_cart_route_internship_consultation_model.dart';
 import 'package:data7_expedicao/domain/models/expedition_cart_route_internship_model.dart';
+import 'package:data7_expedicao/domain/models/separate_consultation_model.dart';
 import 'package:data7_expedicao/domain/models/separate_item_consultation_model.dart';
 import 'package:data7_expedicao/domain/models/user_system_models.dart';
+import 'package:data7_expedicao/domain/services/active_separations.dart';
 import 'package:data7_expedicao/domain/services/cart_validation_service.dart';
 import 'package:data7_expedicao/domain/usecases/save_separation_cart/save_separation_cart_params.dart';
 import 'package:data7_expedicao/domain/usecases/save_separation_cart/save_separation_cart_success.dart';
@@ -30,8 +30,8 @@ import 'package:data7_expedicao/ui/widgets/common/dialog_routes.dart';
 import 'package:data7_expedicao/ui/widgets/common/servidor_emergencia_host.dart';
 import 'package:data7_expedicao/ui/widgets/separate_items/cart_item_card.dart';
 import 'package:data7_expedicao/ui/widgets/separate_items/cart_item_card/cart_cancel_confirmation_dialog.dart';
-
-import 'common/emergency_fakes.dart';
+import 'package:data7_expedicao/ui/widgets/separate_items/carts_list_view.dart';
+import 'package:data7_expedicao/ui/widgets/separation/separation_access.dart';
 
 void main() {
   for (final duringSave in [true, false]) {
@@ -84,6 +84,29 @@ void main() {
       expect(vm.saves, 1);
     });
   }
+  testWidgets('mantém o estado de cada cartão ao reordenar e inserir estágios', (tester) async {
+    final vm = _Carts();
+    addTearDown(vm.reloaded.dispose);
+    final first = _Picking(_Outcome.success).cart.copyWith(codEmpresa: 1, codCarrinhoPercurso: 3, item: '00001');
+    final other = first.copyWith(codCarrinhoPercurso: 4);
+    final added = first.copyWith(item: '00002');
+    Widget list() => MaterialApp(
+      home: Scaffold(body: CartsListView(viewModel: vm)),
+    );
+    Finder card(ExpeditionCartRouteInternshipConsultationModel cart) =>
+        find.byWidgetPredicate((w) => w is CartItemCard && identical(w.cartRouteInternshipConsultation, cart));
+    await tester.binding.setSurfaceSize(const Size(800, 2000));
+    addTearDown(() => tester.binding.setSurfaceSize(null));
+    vm.carts = [first, other];
+    await tester.pumpWidget(list());
+    final original = tester.state(card(first));
+    final second = tester.state(card(other));
+    vm.carts = [added, other, first];
+    await tester.pumpWidget(list());
+    expect(tester.state(card(first)), same(original));
+    expect(tester.state(card(other)), same(second));
+    expect(tester.state(card(added)), isNot(same(original)));
+  });
   for (final removed in [true, false]) {
     testWidgets('bloqueia salvamento durante avisos por ${removed ? "carrinho removido" : "troca de operador"}', (
       tester,
@@ -598,6 +621,13 @@ class _CartCoordinator extends Fake implements CartSeparationCoordinator {
 }
 
 class _Carts extends Fake implements SeparationItemsViewModel {
+  @override
+  bool get cartsLoaded => true;
+  @override
+  bool get hasCartsData => carts.isNotEmpty;
+  @override
+  List<ExpeditionCartRouteInternshipConsultationModel> carts = [];
+
   bool exists = true;
   final reloaded = ValueNotifier(false);
   @override

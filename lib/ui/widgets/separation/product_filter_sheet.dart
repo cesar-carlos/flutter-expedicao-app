@@ -7,6 +7,7 @@ import 'package:data7_expedicao/core/utils/app_logger.dart';
 import 'package:data7_expedicao/domain/models/expedition_sector_stock_model.dart';
 import 'package:data7_expedicao/domain/models/separation_item_status.dart';
 import 'package:data7_expedicao/ui/widgets/common/filters/filter_sheet.dart';
+import 'package:data7_expedicao/ui/widgets/separation/sector_filter_field.dart';
 
 typedef ProductCriteria = ({
   String? codProduto,
@@ -68,13 +69,7 @@ class _ProductFilterSheetState extends State<ProductFilterSheet> {
     _enderecoDescricaoController = TextEditingController(text: widget.initial.enderecoDescricao ?? '');
     _selectedSituacao = widget.initial.situacao;
     _selectedSetorEstoque = widget.initial.setorEstoque;
-
-    final load = widget.loadSectors;
-    if (load != null) unawaited(_run(load));
   }
-
-  ExpeditionSectorStockModel? get _matchingSector =>
-      widget.availableSectors.where((sector) => sector == _selectedSetorEstoque).firstOrNull;
 
   @override
   void dispose() {
@@ -106,7 +101,7 @@ class _ProductFilterSheetState extends State<ProductFilterSheet> {
       nomeProduto: _value(_nomeProdutoController),
       enderecoDescricao: _value(_enderecoDescricaoController),
       situacao: _selectedSituacao,
-      setorEstoque: widget.availableSectors.isEmpty ? _selectedSetorEstoque : _matchingSector,
+      setorEstoque: SectorFilterField.match(widget.availableSectors, _selectedSetorEstoque),
     );
     unawaited(_run(() => widget.onApply(criteria)));
   }
@@ -121,6 +116,7 @@ class _ProductFilterSheetState extends State<ProductFilterSheet> {
     active: widget.active,
     loading: widget.loading,
     canSubmit: widget.canSubmit,
+    applyEnabled: widget.loadSectors == null,
     spacing: widget.spacing,
     maxHeight: widget.maxHeight,
     onClear: _clear,
@@ -204,28 +200,11 @@ class _ProductFilterSheetState extends State<ProductFilterSheet> {
 
         const SizedBox(height: 16),
 
-        DropdownButtonFormField<ExpeditionSectorStockModel?>(
-          isExpanded: true,
-          decoration: const InputDecoration(
-            labelText: 'Setor de Estoque',
-            border: OutlineInputBorder(),
-            prefixIcon: Icon(Icons.business),
-          ),
-          initialValue: _matchingSector,
-          items: [
-            const DropdownMenuItem<ExpeditionSectorStockModel?>(value: null, child: Text('Todos os setores')),
-            ...widget.availableSectors.map((setor) {
-              return DropdownMenuItem<ExpeditionSectorStockModel?>(
-                value: setor,
-                child: Text(setor.descricao, overflow: TextOverflow.ellipsis),
-              );
-            }),
-          ],
-          onChanged: (setor) {
-            setState(() {
-              _selectedSetorEstoque = setor;
-            });
-          },
+        SectorFilterField(
+          sectors: widget.availableSectors,
+          selected: _selectedSetorEstoque,
+          load: widget.loadSectors,
+          onChanged: (value) => setState(() => _selectedSetorEstoque = value),
         ),
       ],
     ),

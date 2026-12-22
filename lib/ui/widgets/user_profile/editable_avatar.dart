@@ -67,26 +67,13 @@ class EditableAvatar extends StatelessWidget {
     final selectedPhoto = viewModel.selectedPhoto;
     final user = viewModel.currentUser;
 
-    if (selectedPhoto != null) {
-      return ClipOval(
-        child: Container(
-          width: 120,
-          height: 120,
-          decoration: BoxDecoration(shape: BoxShape.circle, color: colorScheme.surface),
-          child: Image.file(
-            selectedPhoto,
-            width: 120,
-            height: 120,
-            fit: BoxFit.cover,
-            errorBuilder: (context, error, stackTrace) {
-              return _buildDefaultAvatar(colorScheme, user);
-            },
-          ),
-        ),
-      );
-    }
-
-    return _buildDefaultAvatar(colorScheme, user);
+    return AvatarUtils.photoOrFallback(
+      saved: user?.fotoUsuario,
+      selected: selectedPhoto == null ? null : FileImage(selectedPhoto),
+      removed: viewModel.photoWasRemoved,
+      size: 120,
+      fallback: () => _buildDefaultAvatar(colorScheme, user),
+    );
   }
 
   /// Bug latente anterior: o parametro `user` era declarado como
@@ -128,10 +115,14 @@ class EditableAvatar extends StatelessWidget {
   void _showPhotoOptions(BuildContext context) {
     final user = viewModel.currentUser;
     final photo = viewModel.selectedPhoto;
+    final removed = viewModel.photoWasRemoved;
     PhotoOptionsModal.show(
       context,
-      allowRemove: user?.hasPhoto == true || photo != null,
-      valid: () => identical(user, viewModel.currentUser) && photo == viewModel.selectedPhoto,
+      allowRemove: (user?.hasPhoto == true && !removed) || photo != null,
+      valid: () =>
+          identical(user, viewModel.currentUser) &&
+          photo == viewModel.selectedPhoto &&
+          removed == viewModel.photoWasRemoved,
       onChanged: viewModel.setSelectedPhoto,
     );
   }

@@ -14,12 +14,14 @@ class FilterSheet extends StatefulWidget {
     required this.child,
     this.spacing = 16,
     this.canSubmit,
+    this.applyEnabled = true,
     this.scrollAll = false,
     this.maxHeight,
   });
   final String title;
   final bool active;
   final bool loading;
+  final bool applyEnabled;
   final Widget child;
   final VoidCallback onClear;
   final VoidCallback onApply;
@@ -38,7 +40,13 @@ class _FilterSheetState extends State<FilterSheet> {
   bool _submitted = false;
 
   void _submit({required bool clear}) {
-    if (!mounted || _submitted || widget.loading || widget.canSubmit?.call() == false) return;
+    if (!mounted ||
+        (!clear && !widget.applyEnabled) ||
+        _submitted ||
+        widget.loading ||
+        widget.canSubmit?.call() == false) {
+      return;
+    }
     if (!DialogRoutes.close(context)) return;
     _submitted = true;
     (clear ? widget.onClear : widget.onApply)();
@@ -84,7 +92,7 @@ class _FilterSheetState extends State<FilterSheet> {
         const SizedBox(width: 16),
         Expanded(
           child: ElevatedButton(
-            onPressed: loading ? null : () => _submit(clear: false),
+            onPressed: loading || !widget.applyEnabled ? null : () => _submit(clear: false),
             child: loading ? const ButtonProgress(size: 16) : const Text('Aplicar Filtros'),
           ),
         ),

@@ -10,6 +10,7 @@ import 'package:data7_expedicao/core/localization/localization_extensions.dart';
 import 'package:data7_expedicao/core/results/app_failure.dart';
 import 'package:data7_expedicao/core/theme/app_colors.dart';
 import 'package:data7_expedicao/core/theme/app_fonts.dart';
+import 'package:data7_expedicao/ui/widgets/common/dialog_routes.dart';
 
 class CameraBarcodeScannerScreen extends StatefulWidget {
   const CameraBarcodeScannerScreen({super.key});
@@ -23,6 +24,8 @@ class _CameraBarcodeScannerScreenState extends State<CameraBarcodeScannerScreen>
   bool _isProcessing = false;
   String? _errorMessage;
   bool _isDisposed = false;
+  Result<String>? _pendingResult;
+  bool _closing = false;
 
   @override
   void initState() {
@@ -54,8 +57,16 @@ class _CameraBarcodeScannerScreenState extends State<CameraBarcodeScannerScreen>
   }
 
   Future<void> _closeWithResult(Result<String> result) async {
-    if (_isDisposed || !mounted) return;
-    Navigator.of(context).pop(result);
+    if (_isDisposed || !mounted || _pendingResult != null) return;
+    _pendingResult = result;
+    await _finishWhenVisible();
+  }
+
+  Future<void> _finishWhenVisible() async {
+    if (!mounted || _closing || _pendingResult == null) return;
+    _closing = true;
+    if (await DialogRoutes.ready(context) && mounted && DialogRoutes.close(context, _pendingResult)) return;
+    _closing = false;
   }
 
   Future<void> _closeCancelled() async {
@@ -107,7 +118,7 @@ class _CameraBarcodeScannerScreenState extends State<CameraBarcodeScannerScreen>
   }
 
   void _onDetect(BarcodeCapture barcodeCapture) {
-    if (_isProcessing || _isDisposed) return;
+    if (_isProcessing || _isDisposed || _pendingResult != null || !DialogRoutes.canScan(context)) return;
 
     final barcode = barcodeCapture.barcodes.firstOrNull;
     if (barcode?.rawValue == null || barcode!.rawValue!.isEmpty) return;
@@ -136,6 +147,10 @@ class _CameraBarcodeScannerScreenState extends State<CameraBarcodeScannerScreen>
 
   @override
   Widget build(BuildContext context) {
+    // Um modal comum também pode cobrir a câmera durante o cancelamento.
+    if (ModalRoute.isCurrentOf(context) == true && _pendingResult != null && !_closing) {
+      WidgetsBinding.instance.addPostFrameCallback((_) => unawaited(_finishWhenVisible()));
+    }
     if (_errorMessage != null) {
       return PopScope(
         canPop: false,
@@ -215,7 +230,7 @@ class _CameraBarcodeScannerScreenState extends State<CameraBarcodeScannerScreen>
               onDetect: _onDetect,
               errorBuilder: (context, error) {
                 WidgetsBinding.instance.addPostFrameCallback((_) {
-                  unawaited(_closeScannerError(error));
+                  if (mounted && _pendingResult == null) unawaited(_closeScannerError(error));
                 });
                 return Center(
                   child: Column(

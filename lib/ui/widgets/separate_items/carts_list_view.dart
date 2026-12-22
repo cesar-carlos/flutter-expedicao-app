@@ -20,6 +20,9 @@ class CartsListView extends StatelessWidget {
       return const CartsEmptyState();
     }
 
+    final carts = viewModel.carts;
+    final keys = [for (final cart in carts) ValueKey((cart.codEmpresa, cart.codCarrinhoPercurso, cart.item))];
+    final positions = {for (var i = 0; i < keys.length; i++) keys[i]: i};
     return RefreshIndicator(
       onRefresh: () async {
         await viewModel.refresh();
@@ -27,10 +30,11 @@ class CartsListView extends StatelessWidget {
       child: ListView.builder(
         controller: scrollController,
         padding: const EdgeInsets.fromLTRB(16, 16, 16, 88),
-        itemCount: viewModel.carts.length,
+        itemCount: carts.length,
+        findChildIndexCallback: (key) => positions[key],
         itemBuilder: (context, index) {
-          final cart = viewModel.carts[index];
-          return CartItemCard(cartRouteInternshipConsultation: cart, viewModel: viewModel);
+          final cart = carts[index];
+          return CartItemCard(key: keys[index], cartRouteInternshipConsultation: cart, viewModel: viewModel);
         },
       ),
     );

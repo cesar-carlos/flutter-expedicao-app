@@ -1,11 +1,11 @@
 import 'package:material_ui/material_ui.dart';
 
-import 'package:data7_expedicao/core/theme/status_colors.dart';
-import 'package:data7_expedicao/domain/models/separate_consultation_model.dart';
-import 'package:data7_expedicao/ui/widgets/common/custom_simple_button.dart';
 import 'package:data7_expedicao/core/theme/app_colors.dart';
 import 'package:data7_expedicao/core/theme/app_text_styles.dart';
 import 'package:data7_expedicao/core/theme/theme_extensions.dart';
+import 'package:data7_expedicao/domain/models/separate_consultation_model.dart';
+import 'package:data7_expedicao/ui/widgets/common/custom_simple_button.dart';
+import 'package:data7_expedicao/ui/widgets/common/expedition_status_chip.dart';
 
 class SeparationCard extends StatelessWidget {
   final SeparateConsultationModel separation;
@@ -51,10 +51,15 @@ class SeparationCard extends StatelessWidget {
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
-                Row(
-                  children: [
-                    Expanded(
-                      child: Column(
+                SizedBox(
+                  width: double.infinity,
+                  child: Wrap(
+                    alignment: WrapAlignment.spaceBetween,
+                    crossAxisAlignment: WrapCrossAlignment.center,
+                    spacing: 8,
+                    runSpacing: 6,
+                    children: [
+                      Column(
                         crossAxisAlignment: CrossAxisAlignment.start,
                         children: [
                           Text(
@@ -74,25 +79,10 @@ class SeparationCard extends StatelessWidget {
                           ),
                         ],
                       ),
-                    ),
-
-                    Container(
-                      padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 8),
-                      decoration: BoxDecoration(
-                        color: separation.situacao.color,
-                        borderRadius: BorderRadius.circular(20),
-                      ),
-                      child: Text(
-                        separation.situacao.description,
-                        style: theme.textTheme.labelMedium?.copyWith(
-                          color: AppColors.white,
-                          fontWeight: FontWeight.w600,
-                        ),
-                      ),
-                    ),
-                  ],
+                      ExpeditionStatusChip.document(separation.situacao),
+                    ],
+                  ),
                 ),
-
                 const SizedBox(height: 20),
 
                 _buildInfoRow(

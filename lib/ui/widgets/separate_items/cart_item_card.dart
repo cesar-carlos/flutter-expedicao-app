@@ -14,7 +14,6 @@ import 'package:data7_expedicao/core/validation/common/socket_validation_helper.
 import 'package:data7_expedicao/di/locator.dart';
 import 'package:data7_expedicao/domain/models/expedition_cart_route_internship_consultation_model.dart';
 import 'package:data7_expedicao/domain/models/separate_item_consultation_model.dart';
-import 'package:data7_expedicao/domain/models/situation/expedition_situation_model.dart';
 import 'package:data7_expedicao/domain/models/user_system_models.dart';
 import 'package:data7_expedicao/domain/services/cart_validation_service.dart';
 import 'package:data7_expedicao/domain/services/i_user_session_service.dart';
@@ -104,7 +103,7 @@ class _CartItemCardState extends State<CartItemCard> {
 
     final isActive = widget.cartRouteInternshipConsultation.ativo.code == 'S';
     final isFinalized = widget.cartRouteInternshipConsultation.dataFinalizacao != null;
-    final situationColor = _getSituationColor(widget.cartRouteInternshipConsultation.situacao, colorScheme);
+    final situationColor = widget.cartRouteInternshipConsultation.situacao.color;
 
     return Card(
       margin: const EdgeInsets.only(bottom: 8),
@@ -639,10 +638,5 @@ class _CartItemCardState extends State<CartItemCard> {
         backgroundColor: success ? AppColors.success : errorColor,
       ),
     );
-  }
-
-  Color _getSituationColor(ExpeditionSituation situacao, ColorScheme colorScheme) {
-    final cardSituation = ExpeditionSituation.fromCode(situacao.code);
-    return cardSituation?.color ?? AppColors.grey;
   }
 }

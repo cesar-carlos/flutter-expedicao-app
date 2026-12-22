@@ -36,7 +36,16 @@ class TitleWithConnectionStatus extends StatelessWidget {
         return Column(
           crossAxisAlignment: CrossAxisAlignment.start,
           mainAxisSize: MainAxisSize.min,
-          children: [_buildTitle(context, theme, connectionState), _buildConnectionStatus(theme, socketViewModel)],
+          children: [
+            Flexible(
+              child: DefaultTextStyle.merge(
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
+                child: _buildTitle(context, theme, connectionState),
+              ),
+            ),
+            _buildConnectionStatus(theme, socketViewModel),
+          ],
         );
       },
     );
@@ -66,16 +75,27 @@ class TitleWithConnectionStatus extends StatelessWidget {
     return AnimatedContainer(
       duration: const Duration(milliseconds: 300),
       margin: const EdgeInsets.only(top: 2),
-      child: Row(
-        mainAxisSize: MainAxisSize.min,
-        children: [
-          Icon(socketViewModel.statusIcon, size: 12, color: statusColor),
-          const SizedBox(width: 4),
-          Text(
-            socketViewModel.connectionStateDescription,
-            style: theme.textTheme.labelSmall?.copyWith(color: statusColor, fontWeight: FontWeight.w600, fontSize: 10),
-          ),
-        ],
+      child: Tooltip(
+        message: socketViewModel.connectionStateDescription,
+        child: Row(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            Icon(socketViewModel.statusIcon, size: 12, color: statusColor),
+            const SizedBox(width: 4),
+            Flexible(
+              child: Text(
+                socketViewModel.connectionStateDescription,
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
+                style: theme.textTheme.labelSmall?.copyWith(
+                  color: statusColor,
+                  fontWeight: FontWeight.w600,
+                  fontSize: 10,
+                ),
+              ),
+            ),
+          ],
+        ),
       ),
     );
   }

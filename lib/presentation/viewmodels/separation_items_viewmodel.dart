@@ -382,7 +382,12 @@ class SeparationItemsViewModel extends ChangeNotifier {
     _safeNotifyListeners();
   }
 
-  Future<void> loadAvailableSectors() async {
+  Future<void>? _sectorRequest;
+
+  Future<void> loadAvailableSectors() =>
+      _sectorRequest ??= _loadAvailableSectors().whenComplete(() => _sectorRequest = null);
+
+  Future<void> _loadAvailableSectors() async {
     if (_disposed || _sectorsLoaded) return;
 
     try {
@@ -403,7 +408,7 @@ class SeparationItemsViewModel extends ChangeNotifier {
       // Log fora do `if (kDebugMode)` para que erros tambem apareçam
       // em release builds (AppLogger ja respeita o nivel global).
       AppLogger.error('Erro ao carregar setores de estoque', tag: 'SeparationItemsVM', error: e);
-      _sectorsLoaded = true;
+      _sectorsLoaded = false;
       _safeNotifyListeners();
     }
   }

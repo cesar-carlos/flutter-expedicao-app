@@ -56,6 +56,26 @@ class AvatarUtils {
     }
   }
 
+  static Widget photoOrFallback({
+    required String? saved,
+    required double size,
+    required Widget Function() fallback,
+    ImageProvider? selected,
+    bool removed = false,
+  }) {
+    final image = selected ?? (removed ? null : getImageProvider(saved));
+    if (image == null) return fallback();
+    return ClipOval(
+      child: Image(
+        image: image,
+        width: size,
+        height: size,
+        fit: BoxFit.cover,
+        errorBuilder: (_, error, stack) => fallback(),
+      ),
+    );
+  }
+
   /// Converte um arquivo de imagem para string base64
   static Future<String?> convertImageToBase64(dynamic imageFile) async {
     try {
@@ -80,17 +100,18 @@ class AvatarUtils {
     return CircleAvatar(
       radius: radius,
       backgroundColor: backgroundColor,
-      backgroundImage: getImageProvider(photoBase64),
-      child: photoBase64 == null || photoBase64.isEmpty
-          ? Text(
-              getInitials(name),
-              style: AppFonts.inter(
-                color: textColor,
-                fontSize: fontSize ?? radius * 0.6,
-                fontWeight: fontWeight ?? FontWeight.bold,
-              ),
-            )
-          : null,
+      child: photoOrFallback(
+        saved: photoBase64,
+        size: radius * 2,
+        fallback: () => Text(
+          getInitials(name),
+          style: AppFonts.inter(
+            color: textColor,
+            fontSize: fontSize ?? radius * 0.6,
+            fontWeight: fontWeight ?? FontWeight.bold,
+          ),
+        ),
+      ),
     );
   }
 }
