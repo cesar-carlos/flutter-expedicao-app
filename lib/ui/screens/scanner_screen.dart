@@ -5,18 +5,20 @@ import 'package:flutter/services.dart';
 import 'package:provider/provider.dart';
 import 'package:go_router/go_router.dart';
 
-import 'package:data7_expedicao/di/locator.dart';
-import 'package:data7_expedicao/core/utils/app_logger.dart';
-import 'package:data7_expedicao/ui/widgets/common/index.dart';
-import 'package:data7_expedicao/presentation/viewmodels/scanner_viewmodel.dart';
-import 'package:data7_expedicao/ui/widgets/scanner_title_with_connection_status.dart';
-import 'package:data7_expedicao/core/services/barcode_broadcast_service.dart';
-import 'package:data7_expedicao/core/services/scanner_mode_coordinator.dart';
-import 'package:data7_expedicao/presentation/viewmodels/config_viewmodel.dart';
-import 'package:data7_expedicao/core/theme/app_colors.dart';
-import 'package:data7_expedicao/core/theme/app_fonts.dart';
 import 'package:data7_expedicao/core/constants/ui_constants.dart';
 import 'package:data7_expedicao/core/localization/localization_extensions.dart';
+import 'package:data7_expedicao/core/services/barcode_broadcast_service.dart';
+import 'package:data7_expedicao/core/services/scanner_mode_coordinator.dart';
+import 'package:data7_expedicao/core/theme/app_colors.dart';
+import 'package:data7_expedicao/core/theme/app_fonts.dart';
+import 'package:data7_expedicao/core/utils/app_logger.dart';
+import 'package:data7_expedicao/di/locator.dart';
+import 'package:data7_expedicao/domain/models/scanner_data.dart';
+import 'package:data7_expedicao/presentation/viewmodels/config_viewmodel.dart';
+import 'package:data7_expedicao/presentation/viewmodels/scanner_viewmodel.dart';
+import 'package:data7_expedicao/ui/widgets/common/dialog_routes.dart';
+import 'package:data7_expedicao/ui/widgets/common/index.dart';
+import 'package:data7_expedicao/ui/widgets/scanner_title_with_connection_status.dart';
 
 class ScannerScreen extends StatefulWidget {
   const ScannerScreen({super.key});
@@ -46,12 +48,7 @@ class _ScannerScreenState extends State<ScannerScreen> {
     WidgetsBinding.instance.addPostFrameCallback((_) {
       unawaited(
         _startScannerCoordinator().catchError((Object e, StackTrace s) {
-          AppLogger.warning(
-            'Falha ao iniciar ScannerModeCoordinator',
-            tag: 'ScannerScreen',
-            error: e,
-            stackTrace: s,
-          );
+          AppLogger.warning('Falha ao iniciar ScannerModeCoordinator', tag: 'ScannerScreen', error: e, stackTrace: s);
         }),
       );
     });
@@ -352,7 +349,7 @@ class _ScannerScreenState extends State<ScannerScreen> {
                 const SizedBox(width: 8),
                 IconButton(
                   icon: Icon(Icons.delete_outline, color: Theme.of(context).colorScheme.error),
-                  onPressed: () => _showDeleteDialog(context, viewModel, index),
+                  onPressed: () => _showDeleteDialog(context, viewModel, scan),
                   tooltip: 'Remover leitura',
                 ),
               ],
@@ -382,21 +379,18 @@ class _ScannerScreenState extends State<ScannerScreen> {
   }
 
   /// Mostra diálogo de confirmação para deletar uma leitura
-  void _showDeleteDialog(BuildContext context, ScannerViewModel viewModel, int index) {
-    final scan = viewModel.scanHistory[index];
-
+  void _showDeleteDialog(BuildContext context, ScannerViewModel viewModel, ScannerData scan) {
     unawaited(
-      showDialog<void>(
+      DialogRoutes.show<void>(
         context: context,
         builder: (dialogContext) => AlertDialog(
           title: const Text('Remover Leitura'),
           content: Text('Deseja remover a leitura "${scan.code}"?'),
           actions: [
-            TextButton(onPressed: () => Navigator.of(dialogContext).pop(), child: const Text('Cancelar')),
+            TextButton(onPressed: () => DialogRoutes.close(dialogContext), child: const Text('Cancelar')),
             TextButton(
               onPressed: () {
-                viewModel.removeFromHistory(index);
-                Navigator.of(dialogContext).pop();
+                if (DialogRoutes.close(dialogContext)) viewModel.removeFromHistory(scan);
               },
               style: TextButton.styleFrom(foregroundColor: Theme.of(dialogContext).colorScheme.error),
               child: const Text('Remover'),
@@ -404,30 +398,25 @@ class _ScannerScreenState extends State<ScannerScreen> {
           ],
         ),
       ).catchError((Object e, StackTrace s) {
-        AppLogger.warning(
-          'Falha ao exibir dialog de remover leitura',
-          tag: 'ScannerScreen',
-          error: e,
-          stackTrace: s,
-        );
+        AppLogger.warning('Falha ao exibir dialog de remover leitura', tag: 'ScannerScreen', error: e, stackTrace: s);
       }),
     );
   }
 
   /// Mostra diálogo de confirmação para limpar todas as leituras
   void _showClearAllDialog(BuildContext context, ScannerViewModel viewModel) {
+    final snapshot = viewModel.scanHistory;
     unawaited(
-      showDialog<void>(
+      DialogRoutes.show<void>(
         context: context,
         builder: (dialogContext) => AlertDialog(
           title: const Text('Limpar Todas as Leituras'),
-          content: Text('Deseja remover todas as ${viewModel.scanHistory.length} leituras?'),
+          content: Text('Deseja remover todas as ${snapshot.length} leituras?'),
           actions: [
-            TextButton(onPressed: () => Navigator.of(dialogContext).pop(), child: const Text('Cancelar')),
+            TextButton(onPressed: () => DialogRoutes.close(dialogContext), child: const Text('Cancelar')),
             TextButton(
               onPressed: () {
-                viewModel.clearHistory();
-                Navigator.of(dialogContext).pop();
+                if (DialogRoutes.close(dialogContext)) viewModel.removeConfirmedHistory(snapshot);
               },
               style: TextButton.styleFrom(foregroundColor: Theme.of(dialogContext).colorScheme.error),
               child: const Text('Limpar Tudo'),
@@ -435,12 +424,7 @@ class _ScannerScreenState extends State<ScannerScreen> {
           ],
         ),
       ).catchError((Object e, StackTrace s) {
-        AppLogger.warning(
-          'Falha ao exibir dialog de limpar leituras',
-          tag: 'ScannerScreen',
-          error: e,
-          stackTrace: s,
-        );
+        AppLogger.warning('Falha ao exibir dialog de limpar leituras', tag: 'ScannerScreen', error: e, stackTrace: s);
       }),
     );
   }

@@ -198,9 +198,10 @@ class _UserSelectionScreenState extends State<UserSelectionScreen> {
           ),
         );
       }
-    } catch (e) {
+    } catch (e, stack) {
+      AppLogger.warning('Falha ao vincular usuário', tag: 'UserSelection', error: e, stackTrace: stack);
       if (mounted) {
-        ScaffoldMessenger.of(context).showMessage('Erro inesperado: $e', color: Theme.of(context).colorScheme.error);
+        ScaffoldMessenger.of(context).showFailure('Não foi possível vincular o usuário. Tente novamente.');
       }
     }
   }

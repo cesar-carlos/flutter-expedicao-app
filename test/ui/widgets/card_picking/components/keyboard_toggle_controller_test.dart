@@ -9,6 +9,22 @@ import 'package:data7_expedicao/ui/widgets/card_picking/components/picking_scan_
 import 'package:data7_expedicao/ui/widgets/card_picking/widgets/barcode_scanner_card.dart';
 
 void main() {
+  testWidgets('should cancel delayed shelf focus and keyboard when broadcast takes over', (tester) async {
+    final harness = _ScannerHarness();
+    addTearDown(harness.dispose);
+    await tester.pumpWidget(harness.app);
+    harness.keyboard.setShelfMode(manual: true, broadcast: false);
+    harness.keyboard.setShelfMode(manual: false, broadcast: true);
+    await tester.pump(const Duration(seconds: 1));
+    await tester.pump();
+    expect(harness.focus.hasFocus, isFalse);
+    expect(tester.testTextInput.isVisible, isFalse);
+    harness.keyboard.setShelfMode(manual: false, broadcast: false);
+    await tester.pump(const Duration(seconds: 1));
+    await tester.pump();
+    expect(harness.focus.hasFocus, isTrue);
+  });
+
   testWidgets('should block submission and retain retry when the scanner is unavailable', (tester) async {
     final harness = _ScannerHarness();
     addTearDown(harness.dispose);

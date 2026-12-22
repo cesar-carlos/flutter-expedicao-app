@@ -41,10 +41,8 @@ class _CartsFilterModalState extends State<CartsFilterModal> {
       text: widget.viewModel.cartsFilters.codigoBarrasCarrinho ?? '',
     );
     _nomeUsuarioInicioController = TextEditingController(text: widget.viewModel.cartsFilters.nomeUsuarioInicio ?? '');
-    _selectedSituacoes = widget.viewModel.cartsFilters.situacoes ?? [];
-    _selectedCarrinhoAgrupador = widget.viewModel.cartsFilters.carrinhoAgrupador == Situation.inativo
-        ? null
-        : widget.viewModel.cartsFilters.carrinhoAgrupador;
+    _selectedSituacoes = List.of(widget.viewModel.cartsFilters.situacoes ?? const <String>[]);
+    _selectedCarrinhoAgrupador = widget.viewModel.cartsFilters.carrinhoAgrupador;
     _dataInicioInicial = widget.viewModel.cartsFilters.dataInicioInicial;
     _dataInicioFinal = widget.viewModel.cartsFilters.dataInicioFinal;
   }
@@ -58,15 +56,22 @@ class _CartsFilterModalState extends State<CartsFilterModal> {
     super.dispose();
   }
 
+  bool get _busy => widget.viewModel.isLoading || widget.viewModel.isLoadingCarts;
+
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
-    return FilterSheet(
-      title: 'Filtros de Carrinhos',
-      active: widget.viewModel.hasActiveCartsFilters,
-      loading: widget.viewModel.isLoading,
-      onClear: _clearFilters,
-      onApply: _applyFilters,
+    return ListenableBuilder(
+      listenable: widget.viewModel,
+      builder: (context, child) => FilterSheet(
+        title: 'Filtros de Carrinhos',
+        active: widget.viewModel.hasActiveCartsFilters,
+        loading: _busy,
+        canSubmit: () => !_busy,
+        onClear: _clearFilters,
+        onApply: _applyFilters,
+        child: child!,
+      ),
       child: Column(
         children: [
           TextField(
@@ -148,6 +153,7 @@ class _CartsFilterModalState extends State<CartsFilterModal> {
           const SizedBox(height: 16),
 
           DropdownButtonFormField<Situation>(
+            isExpanded: true,
             initialValue: _selectedCarrinhoAgrupador,
             decoration: const InputDecoration(
               labelText: 'Carrinho Agrupador',
@@ -246,7 +252,7 @@ class _CartsFilterModalState extends State<CartsFilterModal> {
           return null;
         });
 
-    if (picked != null && picked != _dataInicioInicial) {
+    if (mounted && picked != null && picked != _dataInicioInicial) {
       setState(() {
         _dataInicioInicial = picked;
       });
@@ -270,7 +276,7 @@ class _CartsFilterModalState extends State<CartsFilterModal> {
           return null;
         });
 
-    if (picked != null && picked != _dataInicioFinal) {
+    if (mounted && picked != null && picked != _dataInicioFinal) {
       setState(() {
         _dataInicioFinal = picked;
       });
@@ -278,23 +284,11 @@ class _CartsFilterModalState extends State<CartsFilterModal> {
   }
 
   void _clearFilters() {
-    setState(() {
-      _codCarrinhoController.clear();
-      _nomeCarrinhoController.clear();
-      _codigoBarrasCarrinhoController.clear();
-      _nomeUsuarioInicioController.clear();
-      _selectedSituacoes.clear();
-      _selectedCarrinhoAgrupador = null;
-      _dataInicioInicial = null;
-      _dataInicioFinal = null;
-    });
-
     unawaited(
       widget.viewModel.clearCartsFilters().catchError((Object e, StackTrace s) {
         AppLogger.warning('Falha ao limpar filtros de carrinhos', tag: 'CartsFilterModal', error: e, stackTrace: s);
       }),
     );
-    Navigator.of(context).pop();
   }
 
   void _applyFilters() {
@@ -310,10 +304,9 @@ class _CartsFilterModalState extends State<CartsFilterModal> {
           : null,
       dataInicioInicial: _dataInicioInicial,
       dataInicioFinal: _dataInicioFinal,
-      carrinhoAgrupador: _selectedCarrinhoAgrupador ?? Situation.inativo,
+      carrinhoAgrupador: _selectedCarrinhoAgrupador,
     );
 
-    Navigator.of(context).pop();
     unawaited(
       widget.viewModel.applyCartsFilters(filters).catchError((Object e, StackTrace s) {
         AppLogger.warning('Falha ao aplicar filtros de carrinhos', tag: 'CartsFilterModal', error: e, stackTrace: s);

@@ -3,7 +3,7 @@ import 'package:material_ui/material_ui.dart';
 import 'package:data7_expedicao/ui/widgets/common/buttons/action_button.dart';
 import 'package:data7_expedicao/ui/widgets/common/dialog_routes.dart';
 
-class FilterSheet extends StatelessWidget {
+class FilterSheet extends StatefulWidget {
   const FilterSheet({
     super.key,
     required this.title,
@@ -13,6 +13,7 @@ class FilterSheet extends StatelessWidget {
     required this.onApply,
     required this.child,
     this.spacing = 16,
+    this.canSubmit,
     this.scrollAll = false,
     this.maxHeight,
   });
@@ -26,72 +27,115 @@ class FilterSheet extends StatelessWidget {
   final bool scrollAll;
   final double? maxHeight;
 
+  final bool Function()? canSubmit;
+
+  @override
+  State<FilterSheet> createState() => _FilterSheetState();
+}
+
+class _FilterSheetState extends State<FilterSheet> {
+  final _fieldsKey = GlobalKey();
+  bool _submitted = false;
+
+  void _submit({required bool clear}) {
+    if (!mounted || _submitted || widget.loading || widget.canSubmit?.call() == false) return;
+    if (!DialogRoutes.close(context)) return;
+    _submitted = true;
+    (clear ? widget.onClear : widget.onApply)();
+  }
+
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
     final colorScheme = theme.colorScheme;
-    final content = Column(
-      mainAxisSize: MainAxisSize.min,
-      crossAxisAlignment: CrossAxisAlignment.start,
+    final keyboard = MediaQuery.viewInsetsOf(context).bottom;
+    final header = Row(
       children: [
-        Row(
-          children: [
-            Icon(Icons.filter_alt, color: colorScheme.primary),
-            const SizedBox(width: 8),
-            Expanded(
-              child: Text(title, style: theme.textTheme.titleLarge?.copyWith(fontWeight: FontWeight.bold)),
-            ),
-            if (active)
-              Container(
-                padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
-                decoration: BoxDecoration(
-                  color: colorScheme.primary.withValues(alpha: 0.1),
-                  borderRadius: BorderRadius.circular(12),
-                ),
-                child: Text(
-                  'Ativos',
-                  style: theme.textTheme.labelSmall?.copyWith(color: colorScheme.primary, fontWeight: FontWeight.bold),
-                ),
-              ),
-            const SizedBox(width: 8),
-            IconButton(onPressed: () => DialogRoutes.close(context), icon: const Icon(Icons.close)),
-          ],
+        Icon(Icons.filter_alt, color: colorScheme.primary),
+        const SizedBox(width: 8),
+        Expanded(
+          child: Text(widget.title, style: theme.textTheme.titleLarge?.copyWith(fontWeight: FontWeight.bold)),
         ),
-        SizedBox(height: spacing),
-        if (scrollAll)
-          child
-        else
-          Flexible(
-            fit: maxHeight == null ? FlexFit.tight : FlexFit.loose,
-            child: SingleChildScrollView(child: child),
+        if (widget.active)
+          Container(
+            padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
+            decoration: BoxDecoration(
+              color: colorScheme.primary.withValues(alpha: 0.1),
+              borderRadius: BorderRadius.circular(12),
+            ),
+            child: Text(
+              'Ativos',
+              style: theme.textTheme.labelSmall?.copyWith(color: colorScheme.primary, fontWeight: FontWeight.bold),
+            ),
           ),
-        SizedBox(height: spacing),
-        Row(
-          children: [
-            Expanded(
-              child: OutlinedButton(onPressed: loading ? null : onClear, child: const Text('Limpar Filtros')),
-            ),
-            const SizedBox(width: 16),
-            Expanded(
-              child: ElevatedButton(
-                onPressed: loading ? null : onApply,
-                child: loading ? const ButtonProgress(size: 16) : const Text('Aplicar Filtros'),
-              ),
-            ),
-          ],
-        ),
-
-        SizedBox(height: MediaQuery.viewInsetsOf(context).bottom),
+        const SizedBox(width: 8),
+        IconButton(onPressed: () => DialogRoutes.close(context), icon: const Icon(Icons.close)),
       ],
     );
-    return Container(
-      constraints: maxHeight == null ? null : BoxConstraints(maxHeight: maxHeight!),
-      padding: const EdgeInsets.all(24),
-      decoration: BoxDecoration(
-        color: colorScheme.surface,
-        borderRadius: const BorderRadius.vertical(top: Radius.circular(20)),
+    final loading = widget.loading;
+    final actions = Row(
+      children: [
+        Expanded(
+          child: OutlinedButton(
+            onPressed: loading ? null : () => _submit(clear: true),
+            child: const Text('Limpar Filtros'),
+          ),
+        ),
+        const SizedBox(width: 16),
+        Expanded(
+          child: ElevatedButton(
+            onPressed: loading ? null : () => _submit(clear: false),
+            child: loading ? const ButtonProgress(size: 16) : const Text('Aplicar Filtros'),
+          ),
+        ),
+      ],
+    );
+    final gap = SizedBox(height: widget.spacing);
+    final fields = KeyedSubtree(key: _fieldsKey, child: widget.child);
+    return Padding(
+      padding: EdgeInsets.only(bottom: keyboard),
+      child: Container(
+        constraints: widget.maxHeight == null ? null : BoxConstraints(maxHeight: widget.maxHeight!),
+        decoration: BoxDecoration(
+          color: colorScheme.surface,
+          borderRadius: const BorderRadius.vertical(top: Radius.circular(20)),
+        ),
+        child: LayoutBuilder(
+          builder: (context, bounds) {
+            const inset = EdgeInsets.all(24);
+            final scale = MediaQuery.textScalerOf(context).scale(16) / 16;
+            final scroll =
+                widget.scrollAll || keyboard > 0 || bounds.maxHeight < 360 * scale || bounds.maxWidth < 320 * scale;
+            if (scroll) {
+              return SingleChildScrollView(
+                padding: inset,
+                child: Column(
+                  mainAxisSize: MainAxisSize.min,
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [header, gap, fields, gap, actions],
+                ),
+              );
+            }
+            return Padding(
+              padding: inset,
+              child: Column(
+                mainAxisSize: MainAxisSize.min,
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  header,
+                  gap,
+                  Flexible(
+                    fit: widget.maxHeight == null ? FlexFit.tight : FlexFit.loose,
+                    child: SingleChildScrollView(child: fields),
+                  ),
+                  gap,
+                  actions,
+                ],
+              ),
+            );
+          },
+        ),
       ),
-      child: scrollAll ? SingleChildScrollView(child: content) : content,
     );
   }
 }

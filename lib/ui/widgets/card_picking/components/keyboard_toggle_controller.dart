@@ -5,7 +5,6 @@ import 'package:flutter/services.dart';
 
 import 'package:data7_expedicao/core/constants/ui_constants.dart';
 import 'package:data7_expedicao/core/utils/app_logger.dart';
-
 import 'package:data7_expedicao/ui/widgets/common/dialog_routes.dart';
 
 class KeyboardToggleController {
@@ -56,46 +55,53 @@ class KeyboardToggleController {
     scanFocusNode.requestFocus();
   }
 
+  void setShelfMode({required bool manual, required bool broadcast}) {
+    if (manual) {
+      enableKeyboardMode();
+      return;
+    }
+    final revision = ++_revision;
+    if (!_allowed(revision)) return;
+    _hideKeyboard();
+    if (broadcast) {
+      scanFocusNode.unfocus();
+      return;
+    }
+    unawaited(
+      Future<void>.delayed(_focusDelay, () {
+        if (_allowed(revision)) scanFocusNode.requestFocus();
+      }),
+    );
+  }
+
   void _forceKeyboardShow(int revision) {
     unawaited(
-      Future<void>.delayed(_keyboardDelay, () {
-        if (_allowed(revision)) {
-          try {
-            SystemChannels.textInput.invokeMethod('TextInput.show');
-          } catch (e) {
-            unawaited(
-              Future<void>.delayed(_focusDelay, () {
-                if (_allowed(revision)) {
-                  scanFocusNode.requestFocus();
-                }
-              }).catchError((Object err, StackTrace st) {
-                AppLogger.warning(
-                  'Falha no delayed de fallback de foco (teclado)',
-                  tag: 'KeyboardToggleController',
-                  error: err,
-                  stackTrace: st,
-                );
-              }),
-            );
-          }
+      Future<void>.delayed(_keyboardDelay, () async {
+        if (!_allowed(revision)) return;
+        try {
+          await SystemChannels.textInput.invokeMethod<void>('TextInput.show');
+        } catch (error, stack) {
+          AppLogger.warning(
+            'Falha ao exibir teclado',
+            tag: 'KeyboardToggleController',
+            error: error,
+            stackTrace: stack,
+          );
+          await Future<void>.delayed(_focusDelay);
+          if (_allowed(revision)) scanFocusNode.requestFocus();
         }
-      }).catchError((Object e, StackTrace s) {
-        AppLogger.warning(
-          'Falha ao exibir teclado (delayed)',
-          tag: 'KeyboardToggleController',
-          error: e,
-          stackTrace: s,
-        );
       }),
     );
   }
 
   void _hideKeyboard() {
-    try {
-      SystemChannels.textInput.invokeMethod('TextInput.hide');
-    } catch (e) {
-      FocusScope.of(context).unfocus();
-    }
+    final revision = _revision;
+    unawaited(
+      SystemChannels.textInput.invokeMethod<void>('TextInput.hide').catchError((Object error, StackTrace stack) {
+        AppLogger.warning('Falha ao ocultar teclado', tag: 'KeyboardToggleController', error: error, stackTrace: stack);
+        if (context.mounted && _allowed(revision)) scanFocusNode.unfocus();
+      }),
+    );
   }
 
   void requestInitialFocus() {

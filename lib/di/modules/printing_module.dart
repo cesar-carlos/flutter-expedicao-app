@@ -10,11 +10,13 @@ import 'package:data7_expedicao/domain/repositories/basic_consultation_repositor
 import 'package:data7_expedicao/domain/repositories/i_printer_discovery_service.dart';
 import 'package:data7_expedicao/domain/repositories/i_printer_preferences_repository.dart';
 import 'package:data7_expedicao/domain/repositories/i_thermal_printer_repository.dart';
+import 'package:data7_expedicao/domain/services/i_user_session_service.dart';
 import 'package:data7_expedicao/domain/usecases/get_default_printer/get_default_printer_usecase.dart';
 import 'package:data7_expedicao/domain/usecases/print_expedition_ticket/print_expedition_ticket_usecase.dart';
 import 'package:data7_expedicao/infrastructure/services/esc_pos_ticket_builder_service.dart';
 import 'package:data7_expedicao/infrastructure/services/printer_discovery_service.dart';
 import 'package:data7_expedicao/infrastructure/services/thermal_printer_tcp_service.dart';
+import 'package:data7_expedicao/presentation/coordinators/separation_print_coordinator.dart';
 
 void registerPrintingModule(GetIt locator) {
   locator.registerLazySingleton(() => const PrinterPreferencesService());
@@ -49,6 +51,13 @@ void registerPrintingModule(GetIt locator) {
     () => PrintExpeditionTicketUseCase(
       expeditionItemPrintRepository: locator<BasicConsultationRepository<ExpeditionItemPrintConsultationModel>>(),
       thermalPrinterRepository: locator<IThermalPrinterRepository>(),
+    ),
+  );
+  locator.registerLazySingleton<SeparationPrintCoordinator>(
+    () => SeparationPrintCoordinator(
+      getDefaultPrinterUseCase: locator<GetDefaultPrinterUseCase>(),
+      userSessionService: locator<IUserSessionService>(),
+      printExpeditionTicketUseCase: locator<PrintExpeditionTicketUseCase>(),
     ),
   );
 }

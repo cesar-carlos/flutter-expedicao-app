@@ -16,9 +16,7 @@ import 'package:data7_expedicao/domain/services/added_cart_auto_open.dart';
 import 'package:data7_expedicao/domain/services/i_user_session_service.dart';
 import 'package:data7_expedicao/domain/usecases/add_cart/add_cart_success.dart';
 import 'package:data7_expedicao/domain/usecases/check_separation_user_sector_completion/check_separation_user_sector_completion_usecase.dart';
-import 'package:data7_expedicao/domain/usecases/get_default_printer/get_default_printer_usecase.dart';
 import 'package:data7_expedicao/domain/usecases/get_separation_consultation/get_separation_consultation_usecase.dart';
-import 'package:data7_expedicao/domain/usecases/print_expedition_ticket/print_expedition_ticket_usecase.dart';
 import 'package:data7_expedicao/domain/usecases/resolve_separation_user_link/resolve_separation_user_link_usecase.dart';
 import 'package:data7_expedicao/presentation/coordinators/add_cart_flow_coordinator.dart';
 import 'package:data7_expedicao/presentation/coordinators/separation_print_coordinator.dart';
@@ -27,6 +25,7 @@ import 'package:data7_expedicao/presentation/viewmodels/separation_items_viewmod
 import 'package:data7_expedicao/ui/widgets/common/custom_app_bar.dart';
 import 'package:data7_expedicao/ui/widgets/common/dialog_routes.dart';
 import 'package:data7_expedicao/ui/widgets/common/feedback/action_feedback.dart';
+import 'package:data7_expedicao/ui/widgets/common/filters/filter_icon_button.dart';
 import 'package:data7_expedicao/ui/widgets/separate_items/carts_filter_modal.dart';
 import 'package:data7_expedicao/ui/widgets/separate_items/carts_list_view.dart';
 import 'package:data7_expedicao/ui/widgets/separate_items/separate_item_card.dart';
@@ -40,7 +39,8 @@ import 'package:data7_expedicao/ui/widgets/separation_title_with_connection_stat
 class SeparationItemsScreen extends StatefulWidget {
   final SeparateConsultationModel separation;
 
-  const SeparationItemsScreen({super.key, required this.separation});
+  final SeparationPrintCoordinator printCoordinator;
+  const SeparationItemsScreen({required this.printCoordinator, super.key, required this.separation});
 
   @override
   State<SeparationItemsScreen> createState() => _SeparationItemsScreenState();
@@ -216,27 +216,11 @@ class _SeparationItemsScreenState extends State<SeparationItemsScreen>
                       tooltip: 'Imprimir lista de separação',
                     ),
 
-                    IconButton(
+                    FilterIconButton(
                       onPressed: () => _showFilterModal(context),
-                      icon: Stack(
-                        children: [
-                          const Icon(Icons.filter_alt),
-                          if ((_tabController.index == 1 && filters.hasActiveItemsFilters) ||
-                              (_tabController.index == 0 && filters.hasActiveCartsFilters))
-                            Positioned(
-                              right: 0,
-                              top: 0,
-                              child: Container(
-                                width: 8,
-                                height: 8,
-                                decoration: BoxDecoration(
-                                  color: Theme.of(context).colorScheme.error,
-                                  shape: BoxShape.circle,
-                                ),
-                              ),
-                            ),
-                        ],
-                      ),
+                      active:
+                          (_tabController.index == 1 && filters.hasActiveItemsFilters) ||
+                          (_tabController.index == 0 && filters.hasActiveCartsFilters),
                       tooltip: _tabController.index == 1 ? 'Filtros de Produtos' : 'Filtros de Carrinhos',
                     ),
 
@@ -414,33 +398,8 @@ class _SeparationItemsScreenState extends State<SeparationItemsScreen>
 
     setState(() => _isPrinting = true);
 
-    final messenger = ScaffoldMessenger.of(context);
-
     try {
-      final coordinator = SeparationPrintCoordinator(
-        getDefaultPrinterUseCase: locator<GetDefaultPrinterUseCase>(),
-        userSessionService: locator<IUserSessionService>(),
-        printExpeditionTicketUseCase: locator<PrintExpeditionTicketUseCase>(),
-      );
-
-      final result = await coordinator.printSeparationTicket(
-        codEmpresa: widget.separation.codEmpresa,
-        codSepararEstoque: widget.separation.codSepararEstoque,
-      );
-
-      if (!mounted) return;
-
-      showPrintResult(
-        messenger,
-        result,
-        configure: () {
-          if (context.mounted) context.push(AppRouter.printerConfig);
-        },
-      );
-    } catch (e, stackTrace) {
-      AppLogger.error('Erro ao imprimir separação', tag: 'SeparationItemsScreen', error: e, stackTrace: stackTrace);
-      if (!mounted) return;
-      messenger.showFailure('Erro ao imprimir separação. Tente novamente.');
+      await printSeparation(context, widget.printCoordinator, widget.separation);
     } finally {
       if (mounted) {
         setState(() => _isPrinting = false);

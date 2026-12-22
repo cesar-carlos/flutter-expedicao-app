@@ -35,7 +35,7 @@ class _SeparationFilterModalState extends State<SeparationFilterModal> {
     _codSepararEstoqueController = TextEditingController(text: viewModel.codSepararEstoqueFilter ?? '');
     _codOrigemController = TextEditingController(text: viewModel.codOrigemFilter ?? '');
     _selectedOrigem = viewModel.origemFilter;
-    _selectedSituacoes = viewModel.situacoesFilter ?? [];
+    _selectedSituacoes = List.of(viewModel.situacoesFilter ?? const <String>[]);
     _selectedDate = viewModel.dataEmissaoFilter;
     _selectedSetorEstoque = viewModel.setorEstoqueFilter;
 
@@ -82,6 +82,7 @@ class _SeparationFilterModalState extends State<SeparationFilterModal> {
       loading: context.select<SeparationViewModel, bool>((vm) => vm.isLoading),
       scrollAll: true,
       spacing: 24,
+      canSubmit: () => !context.read<SeparationViewModel>().isLoading,
       onClear: _clearFilters,
       onApply: _applyFilters,
       child: Column(
@@ -102,6 +103,7 @@ class _SeparationFilterModalState extends State<SeparationFilterModal> {
           const SizedBox(height: 16),
 
           DropdownButtonFormField<String>(
+            isExpanded: true,
             initialValue: _selectedOrigem,
             decoration: const InputDecoration(
               labelText: 'Origem',
@@ -111,7 +113,10 @@ class _SeparationFilterModalState extends State<SeparationFilterModal> {
             items: [
               const DropdownMenuItem<String>(value: null, child: Text('Todas as origens')),
               ...ExpeditionOrigem.values.map(
-                (origem) => DropdownMenuItem<String>(value: origem.code, child: Text(origem.description)),
+                (origem) => DropdownMenuItem<String>(
+                  value: origem.code,
+                  child: Text(origem.description, overflow: TextOverflow.ellipsis),
+                ),
               ),
             ],
             onChanged: (value) {
@@ -168,6 +173,7 @@ class _SeparationFilterModalState extends State<SeparationFilterModal> {
           Consumer<SeparationViewModel>(
             builder: (context, viewModel, child) {
               return DropdownButtonFormField<ExpeditionSectorStockModel?>(
+                isExpanded: true,
                 decoration: const InputDecoration(
                   labelText: 'Setor de Estoque',
                   border: OutlineInputBorder(),
@@ -177,7 +183,10 @@ class _SeparationFilterModalState extends State<SeparationFilterModal> {
                 items: [
                   const DropdownMenuItem<ExpeditionSectorStockModel?>(value: null, child: Text('Todos os setores')),
                   ...viewModel.availableSectors.map((setor) {
-                    return DropdownMenuItem<ExpeditionSectorStockModel?>(value: setor, child: Text(setor.descricao));
+                    return DropdownMenuItem<ExpeditionSectorStockModel?>(
+                      value: setor,
+                      child: Text(setor.descricao, overflow: TextOverflow.ellipsis),
+                    );
                   }),
                 ],
                 onChanged: (setor) {
@@ -228,7 +237,7 @@ class _SeparationFilterModalState extends State<SeparationFilterModal> {
           return null;
         });
 
-    if (picked != null && picked != _selectedDate) {
+    if (mounted && picked != null && picked != _selectedDate) {
       setState(() {
         _selectedDate = picked;
       });
@@ -236,15 +245,6 @@ class _SeparationFilterModalState extends State<SeparationFilterModal> {
   }
 
   void _clearFilters() {
-    setState(() {
-      _codSepararEstoqueController.clear();
-      _codOrigemController.clear();
-      _selectedOrigem = null;
-      _selectedSituacoes = [];
-      _selectedDate = null;
-      _selectedSetorEstoque = null;
-    });
-
     final viewModel = context.read<SeparationViewModel>();
     unawaited(
       viewModel.clearFilters().catchError((Object e, StackTrace s) {
@@ -256,7 +256,6 @@ class _SeparationFilterModalState extends State<SeparationFilterModal> {
         );
       }),
     );
-    Navigator.of(context).pop();
   }
 
   void _applyFilters() {
@@ -269,7 +268,6 @@ class _SeparationFilterModalState extends State<SeparationFilterModal> {
     viewModel.setDataEmissaoFilter(_selectedDate);
     viewModel.setSetorEstoqueFilter(_selectedSetorEstoque);
 
-    Navigator.of(context).pop();
     unawaited(
       viewModel.applyFilters().catchError((Object e, StackTrace s) {
         AppLogger.warning(

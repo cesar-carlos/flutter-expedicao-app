@@ -126,6 +126,13 @@ class EditableAvatar extends StatelessWidget {
   }
 
   void _showPhotoOptions(BuildContext context) {
-    PhotoOptionsModal.show(context, viewModel);
+    final user = viewModel.currentUser;
+    final photo = viewModel.selectedPhoto;
+    PhotoOptionsModal.show(
+      context,
+      allowRemove: user?.hasPhoto == true || photo != null,
+      valid: () => identical(user, viewModel.currentUser) && photo == viewModel.selectedPhoto,
+      onChanged: viewModel.setSelectedPhoto,
+    );
   }
 }

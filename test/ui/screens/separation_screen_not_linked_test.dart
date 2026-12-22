@@ -9,26 +9,27 @@ import 'package:provider/provider.dart';
 import 'package:result_dart/result_dart.dart';
 
 import 'package:data7_expedicao/core/constants/ui_constants.dart';
+import 'package:data7_expedicao/core/services/audio_service.dart';
+import 'package:data7_expedicao/core/services/notification_service.dart';
+import 'package:data7_expedicao/data/services/filters_storage_service.dart';
+import 'package:data7_expedicao/data/services/user_session_service.dart';
 import 'package:data7_expedicao/di/locator.dart';
-import 'package:data7_expedicao/domain/services/i_user_session_service.dart';
+import 'package:data7_expedicao/domain/models/expedition_sector_stock_model.dart';
+import 'package:data7_expedicao/domain/models/filter/separation_filters_model.dart';
 import 'package:data7_expedicao/domain/models/separate_consultation_model.dart';
 import 'package:data7_expedicao/domain/models/situation/situation_model.dart';
 import 'package:data7_expedicao/domain/models/user/app_user.dart';
 import 'package:data7_expedicao/domain/models/user_system_models.dart';
 import 'package:data7_expedicao/domain/repositories/basic_consultation_repository.dart';
 import 'package:data7_expedicao/domain/repositories/basic_repository.dart';
+import 'package:data7_expedicao/domain/repositories/separate_event_repository.dart';
+import 'package:data7_expedicao/domain/services/i_user_session_service.dart';
 import 'package:data7_expedicao/domain/usecases/resolve_separation_user_link/resolve_separation_user_link_usecase.dart';
+import 'package:data7_expedicao/presentation/coordinators/separation_print_coordinator.dart';
 import 'package:data7_expedicao/presentation/viewmodels/auth_viewmodel.dart';
 import 'package:data7_expedicao/presentation/viewmodels/separation_viewmodel.dart';
 import 'package:data7_expedicao/presentation/viewmodels/socket_viewmodel.dart';
 import 'package:data7_expedicao/ui/screens/separation_screen.dart';
-import 'package:data7_expedicao/data/services/filters_storage_service.dart';
-import 'package:data7_expedicao/domain/models/expedition_sector_stock_model.dart';
-import 'package:data7_expedicao/domain/models/filter/separation_filters_model.dart';
-import 'package:data7_expedicao/domain/repositories/separate_event_repository.dart';
-import 'package:data7_expedicao/core/services/audio_service.dart';
-import 'package:data7_expedicao/core/services/notification_service.dart';
-import 'package:data7_expedicao/data/services/user_session_service.dart';
 
 import 'separation_screen_not_linked_test.mocks.dart';
 
@@ -154,7 +155,7 @@ void main() {
             ChangeNotifierProvider<SeparationViewModel>.value(value: viewModel),
             ChangeNotifierProvider<SocketViewModel>.value(value: locator<SocketViewModel>()),
           ],
-          child: const SeparationScreen(),
+          child: SeparationScreen(printCoordinator: _PrintCoordinator()),
         ),
       ),
     );
@@ -276,3 +277,5 @@ class _Auth extends Fake with ChangeNotifier implements AuthViewModel {
     notifyListeners();
   }
 }
+
+class _PrintCoordinator extends Fake implements SeparationPrintCoordinator {}

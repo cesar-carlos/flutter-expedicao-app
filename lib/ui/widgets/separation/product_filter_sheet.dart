@@ -6,7 +6,6 @@ import 'package:data7_expedicao/core/theme/status_colors.dart';
 import 'package:data7_expedicao/core/utils/app_logger.dart';
 import 'package:data7_expedicao/domain/models/expedition_sector_stock_model.dart';
 import 'package:data7_expedicao/domain/models/separation_item_status.dart';
-import 'package:data7_expedicao/ui/widgets/common/dialog_routes.dart';
 import 'package:data7_expedicao/ui/widgets/common/filters/filter_sheet.dart';
 
 typedef ProductCriteria = ({
@@ -30,6 +29,7 @@ class ProductFilterSheet extends StatefulWidget {
     required this.onApply,
     required this.onClear,
     this.loadSectors,
+    this.canSubmit,
     this.maxHeight,
     this.spacing = 16,
   });
@@ -37,6 +37,7 @@ class ProductFilterSheet extends StatefulWidget {
   final ProductCriteria initial;
   final bool active;
   final bool loading;
+  final bool Function()? canSubmit;
   final List<ExpeditionSectorStockModel> availableSectors;
   final List<SeparationItemStatus> situacaoFilterOptions;
   final Future<void> Function(ProductCriteria) onApply;
@@ -85,10 +86,11 @@ class _ProductFilterSheetState extends State<ProductFilterSheet> {
   }
 
   Future<void> _run(Future<void> Function() action) async {
+    final title = widget.title;
     try {
       await action();
     } catch (e, stack) {
-      AppLogger.warning('Falha nos filtros de produtos', tag: widget.title, error: e, stackTrace: stack);
+      AppLogger.warning('Falha nos filtros de produtos', tag: title, error: e, stackTrace: stack);
     }
   }
 
@@ -106,11 +108,11 @@ class _ProductFilterSheetState extends State<ProductFilterSheet> {
       situacao: _selectedSituacao,
       setorEstoque: widget.availableSectors.isEmpty ? _selectedSetorEstoque : _matchingSector,
     );
-    if (DialogRoutes.close(context)) unawaited(_run(() => widget.onApply(criteria)));
+    unawaited(_run(() => widget.onApply(criteria)));
   }
 
   void _clear() {
-    if (DialogRoutes.close(context)) unawaited(_run(widget.onClear));
+    unawaited(_run(widget.onClear));
   }
 
   @override
@@ -118,6 +120,7 @@ class _ProductFilterSheetState extends State<ProductFilterSheet> {
     title: widget.title,
     active: widget.active,
     loading: widget.loading,
+    canSubmit: widget.canSubmit,
     spacing: widget.spacing,
     maxHeight: widget.maxHeight,
     onClear: _clear,
@@ -174,6 +177,7 @@ class _ProductFilterSheetState extends State<ProductFilterSheet> {
         const SizedBox(height: 16),
 
         DropdownButtonFormField<SeparationItemStatus?>(
+          isExpanded: true,
           decoration: const InputDecoration(labelText: 'Situação', border: OutlineInputBorder()),
           initialValue: _selectedSituacao,
           items: [
@@ -185,7 +189,7 @@ class _ProductFilterSheetState extends State<ProductFilterSheet> {
                   children: [
                     Icon(Icons.circle, color: situacao.color, size: 12),
                     const SizedBox(width: 8),
-                    Text(situacao.description),
+                    Flexible(child: Text(situacao.description, overflow: TextOverflow.ellipsis)),
                   ],
                 ),
               );
@@ -201,6 +205,7 @@ class _ProductFilterSheetState extends State<ProductFilterSheet> {
         const SizedBox(height: 16),
 
         DropdownButtonFormField<ExpeditionSectorStockModel?>(
+          isExpanded: true,
           decoration: const InputDecoration(
             labelText: 'Setor de Estoque',
             border: OutlineInputBorder(),
@@ -210,7 +215,10 @@ class _ProductFilterSheetState extends State<ProductFilterSheet> {
           items: [
             const DropdownMenuItem<ExpeditionSectorStockModel?>(value: null, child: Text('Todos os setores')),
             ...widget.availableSectors.map((setor) {
-              return DropdownMenuItem<ExpeditionSectorStockModel?>(value: setor, child: Text(setor.descricao));
+              return DropdownMenuItem<ExpeditionSectorStockModel?>(
+                value: setor,
+                child: Text(setor.descricao, overflow: TextOverflow.ellipsis),
+              );
             }),
           ],
           onChanged: (setor) {

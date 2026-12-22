@@ -1,6 +1,6 @@
 import 'dart:async';
 import 'package:material_ui/material_ui.dart';
-import 'package:flutter/services.dart';
+
 import 'package:go_router/go_router.dart';
 
 import 'package:data7_expedicao/core/constants/ui_constants.dart';
@@ -15,8 +15,10 @@ import 'package:data7_expedicao/core/utils/app_logger.dart';
 import 'package:data7_expedicao/di/locator.dart';
 import 'package:data7_expedicao/presentation/viewmodels/card_picking_viewmodel.dart';
 import 'package:data7_expedicao/presentation/viewmodels/config_viewmodel.dart';
+import 'package:data7_expedicao/ui/widgets/card_picking/components/keyboard_toggle_controller.dart';
 import 'package:data7_expedicao/ui/widgets/card_picking/components/shelf_scan_input.dart';
 import 'package:data7_expedicao/ui/widgets/common/custom_app_bar.dart';
+import 'package:data7_expedicao/ui/widgets/common/dialog_routes.dart';
 
 class ShelfScanningScreen extends StatefulWidget {
   final String expectedAddress;
@@ -39,6 +41,12 @@ class ShelfScanningScreen extends StatefulWidget {
 class _ShelfScanningScreenState extends State<ShelfScanningScreen> {
   late final TextEditingController _scanController;
   late final FocusNode _focusNode;
+  late final KeyboardToggleController _keyboard = KeyboardToggleController(
+    scanFocusNode: _focusNode,
+    context: context,
+    canFocus: () => _canRead,
+  );
+  bool get _canRead => mounted && !_isClosingFromSuccess && DialogRoutes.canScan(context);
   late final ShelfScanInput _input;
   late final ConfigViewModel _configViewModel;
   late final ScannerModeCoordinator _coordinator;
@@ -89,26 +97,7 @@ class _ShelfScanningScreenState extends State<ShelfScanningScreen> {
     if (!mounted) return;
     await _coordinator.start(_loadScannerPreferences());
     if (!mounted) return;
-    if (_coordinator.isBroadcastActive) {
-      _hideKeyboard();
-      _focusNode.unfocus();
-    } else {
-      _enableScannerMode();
-      unawaited(
-        Future<void>.delayed(UIConstants.shortDelay, () {
-          if (mounted) {
-            _focusNode.requestFocus();
-          }
-        }).catchError((Object e, StackTrace s) {
-          AppLogger.warning(
-            'Falha ao solicitar foco do campo de scan (prateleira)',
-            tag: 'ShelfScanningScreen',
-            error: e,
-            stackTrace: s,
-          );
-        }),
-      );
-    }
+    _handleKeyboardControl();
   }
 
   @override
@@ -132,7 +121,7 @@ class _ShelfScanningScreenState extends State<ShelfScanningScreen> {
   }
 
   void _onBroadcastCode(String code) {
-    if (!mounted) return;
+    if (!_canRead) return;
     _input.readCode(code, _handleCompleteBarcode);
   }
 
@@ -168,7 +157,7 @@ class _ShelfScanningScreenState extends State<ShelfScanningScreen> {
     _validationTimer = _input.schedule(
       controller: _scanController,
       delay: const Duration(milliseconds: 100),
-      canRead: () => mounted && !_isClosingFromSuccess,
+      canRead: () => _canRead,
       onCode: _handleCompleteBarcode,
     );
   }
@@ -216,7 +205,7 @@ class _ShelfScanningScreenState extends State<ShelfScanningScreen> {
   }
 
   void _runShelfValidation(String input) {
-    if (_isClosingFromSuccess) return;
+    if (!_canRead) return;
     _input.validate(
       context,
       input: input,
@@ -226,16 +215,16 @@ class _ShelfScanningScreenState extends State<ShelfScanningScreen> {
       onAccepted: (value) {
         _isClosingFromSuccess = true;
         widget.viewModel.updateScannedAddress(value);
-        WidgetsBinding.instance.addPostFrameCallback((_) {
-          if (mounted) {
-            context.pop();
-          }
+        WidgetsBinding.instance.addPostFrameCallback((_) async {
+          if (mounted && await DialogRoutes.ready(context) && mounted && DialogRoutes.current(context)) context.pop();
         });
       },
     );
   }
 
   void _toggleInputMode() {
+    if (!_canRead) return;
+    _validationTimer?.cancel();
     AppLogger.debug('toggle manual=${!_isManualMode}', tag: 'ShelfScreen');
     setState(() {
       _isManualMode = !_isManualMode;
@@ -250,95 +239,7 @@ class _ShelfScanningScreenState extends State<ShelfScanningScreen> {
     );
   }
 
-  void _handleKeyboardControl() {
-    if (_isManualMode) {
-      _enableKeyboardMode();
-    } else {
-      _enableScannerMode();
-    }
-  }
-
-  void _enableScannerMode() {
-    AppLogger.debug('enable scanner mode', tag: 'ShelfScreen');
-    _hideKeyboard();
-
-    if (!_isBroadcastActive) {
-      unawaited(
-        Future<void>.delayed(UIConstants.shortDelay, () {
-          if (mounted) {
-            _focusNode.requestFocus();
-          }
-        }).catchError((Object e, StackTrace s) {
-          AppLogger.warning(
-            'Falha no delayed de foco (scanner mode / tela prateleira)',
-            tag: 'ShelfScreen',
-            error: e,
-            stackTrace: s,
-          );
-        }),
-      );
-    } else {
-      _focusNode.unfocus();
-    }
-  }
-
-  void _enableKeyboardMode() {
-    AppLogger.debug('enable keyboard mode', tag: 'ShelfScreen');
-    _focusNode.unfocus();
-
-    unawaited(
-      Future<void>.delayed(UIConstants.shortDelay, () {
-        if (mounted) {
-          _focusNode.requestFocus();
-          _forceKeyboardShow();
-        }
-      }).catchError((Object e, StackTrace s) {
-        AppLogger.warning(
-          'Falha no delayed de foco (keyboard mode / tela prateleira)',
-          tag: 'ShelfScreen',
-          error: e,
-          stackTrace: s,
-        );
-      }),
-    );
-  }
-
-  void _forceKeyboardShow() {
-    unawaited(
-      Future<void>.delayed(UIConstants.shortLoadingDelay, () {
-        if (mounted) {
-          try {
-            SystemChannels.textInput.invokeMethod('TextInput.show');
-          } catch (e) {
-            unawaited(
-              Future<void>.delayed(UIConstants.shortDelay, () {
-                if (mounted) {
-                  _focusNode.requestFocus();
-                }
-              }).catchError((Object err, StackTrace st) {
-                AppLogger.warning(
-                  'Falha no delayed de fallback de foco (tela prateleira)',
-                  tag: 'ShelfScreen',
-                  error: err,
-                  stackTrace: st,
-                );
-              }),
-            );
-          }
-        }
-      }).catchError((Object e, StackTrace s) {
-        AppLogger.warning('Falha ao exibir teclado (tela prateleira)', tag: 'ShelfScreen', error: e, stackTrace: s);
-      }),
-    );
-  }
-
-  void _hideKeyboard() {
-    try {
-      SystemChannels.textInput.invokeMethod('TextInput.hide');
-    } catch (e) {
-      FocusScope.of(context).unfocus();
-    }
-  }
+  void _handleKeyboardControl() => _keyboard.setShelfMode(manual: _isManualMode, broadcast: _isBroadcastActive);
 
   void _handleBack() {
     if (_isClosingFromSuccess) {
@@ -415,7 +316,7 @@ class _ShelfScanningScreenState extends State<ShelfScanningScreen> {
                 onTap: () {
                   if (_isBroadcastActive) {
                     _focusNode.unfocus();
-                    _hideKeyboard();
+                    _handleKeyboardControl();
                   } else if (!_isManualMode) {
                     _focusNode.requestFocus();
                   }

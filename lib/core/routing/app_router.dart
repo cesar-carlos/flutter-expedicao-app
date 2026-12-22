@@ -1,56 +1,57 @@
-import 'package:data7_expedicao/domain/services/active_separations.dart';
-import 'package:data7_expedicao/ui/widgets/separation/separation_access.dart';
 import 'package:data7_expedicao/core/config/stock_shortage_feature.dart';
 import 'package:data7_expedicao/domain/models/stock_shortage.dart';
+import 'package:data7_expedicao/domain/services/active_separations.dart';
+import 'package:data7_expedicao/presentation/coordinators/separation_print_coordinator.dart';
 import 'package:data7_expedicao/presentation/viewmodels/stock_shortage_viewmodel.dart';
 import 'package:data7_expedicao/ui/screens/stock_shortage_screen.dart';
+import 'package:data7_expedicao/ui/widgets/separation/separation_access.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:go_router/go_router.dart';
 import 'package:provider/provider.dart';
 
-import 'package:data7_expedicao/di/locator.dart';
-import 'package:data7_expedicao/ui/screens/login_screen.dart';
-import 'package:data7_expedicao/ui/screens/splash_screen.dart';
-import 'package:data7_expedicao/ui/screens/profile_screen.dart';
-import 'package:data7_expedicao/ui/screens/register_screen.dart';
-import 'package:data7_expedicao/ui/screens/qrcode_login_screen.dart';
-import 'package:data7_expedicao/ui/screens/camera_barcode_scanner_screen.dart';
-import 'package:data7_expedicao/presentation/viewmodels/auth_viewmodel.dart';
-import 'package:data7_expedicao/ui/screens/counter_delivery_screen.dart';
-import 'package:data7_expedicao/domain/repositories/user_repository.dart';
-import 'package:data7_expedicao/presentation/viewmodels/separation_viewmodel.dart';
-import 'package:data7_expedicao/domain/usecases/user/register_via_qrcode_usecase.dart';
-import 'package:data7_expedicao/ui/screens/separate_consultation_screen.dart';
-import 'package:data7_expedicao/domain/models/separate_consultation_model.dart';
-import 'package:data7_expedicao/presentation/viewmodels/separation_items_viewmodel.dart';
-import 'package:data7_expedicao/presentation/viewmodels/separate_consultation_viewmodel.dart';
-import 'package:data7_expedicao/presentation/viewmodels/user_selection_viewmodel.dart';
-import 'package:data7_expedicao/presentation/viewmodels/profile_viewmodel.dart';
-import 'package:data7_expedicao/ui/screens/separation_items_screen.dart';
-import 'package:data7_expedicao/ui/wrappers/user_selection_wrapper.dart';
-import 'package:data7_expedicao/ui/screens/separation_screen.dart';
-import 'package:data7_expedicao/ui/screens/conference_screen.dart';
-import 'package:data7_expedicao/ui/screens/collection_screen.dart';
-import 'package:data7_expedicao/ui/screens/packaging_screen.dart';
-import 'package:data7_expedicao/ui/screens/storage_screen.dart';
-import 'package:data7_expedicao/ui/screens/scanner_screen.dart';
-import 'package:data7_expedicao/ui/screens/config_screen.dart';
-import 'package:data7_expedicao/ui/screens/scanner_config_screen.dart';
-import 'package:data7_expedicao/ui/screens/printer_config_screen.dart';
-import 'package:data7_expedicao/ui/services/camera_barcode_scan_service.dart';
-import 'package:data7_expedicao/ui/screens/home_screen.dart';
-import 'package:data7_expedicao/ui/screens/shelf_scanning_screen.dart';
-import 'package:data7_expedicao/presentation/viewmodels/card_picking_viewmodel.dart';
-import 'package:data7_expedicao/ui/screens/card_picking_screen.dart';
-import 'package:data7_expedicao/ui/screens/picking_products_list_screen.dart';
-import 'package:data7_expedicao/ui/screens/add_cart_screen.dart';
-import 'package:data7_expedicao/presentation/viewmodels/add_cart_viewmodel.dart';
-import 'package:data7_expedicao/domain/models/expedition_cart_route_internship_consultation_model.dart';
-import 'package:data7_expedicao/domain/models/user_system_models.dart';
 import 'package:data7_expedicao/core/routing/route_extra.dart';
 import 'package:data7_expedicao/core/utils/app_logger.dart';
+import 'package:data7_expedicao/di/locator.dart';
+import 'package:data7_expedicao/domain/models/expedition_cart_route_internship_consultation_model.dart';
+import 'package:data7_expedicao/domain/models/separate_consultation_model.dart';
+import 'package:data7_expedicao/domain/models/user_system_models.dart';
+import 'package:data7_expedicao/domain/repositories/user_repository.dart';
+import 'package:data7_expedicao/domain/usecases/user/register_via_qrcode_usecase.dart';
+import 'package:data7_expedicao/presentation/viewmodels/add_cart_viewmodel.dart';
+import 'package:data7_expedicao/presentation/viewmodels/auth_viewmodel.dart';
+import 'package:data7_expedicao/presentation/viewmodels/card_picking_viewmodel.dart';
+import 'package:data7_expedicao/presentation/viewmodels/profile_viewmodel.dart';
+import 'package:data7_expedicao/presentation/viewmodels/separate_consultation_viewmodel.dart';
+import 'package:data7_expedicao/presentation/viewmodels/separation_items_viewmodel.dart';
+import 'package:data7_expedicao/presentation/viewmodels/separation_viewmodel.dart';
+import 'package:data7_expedicao/presentation/viewmodels/user_selection_viewmodel.dart';
 import 'package:data7_expedicao/ui/routing/app_route_extra_codec.dart';
+import 'package:data7_expedicao/ui/screens/add_cart_screen.dart';
+import 'package:data7_expedicao/ui/screens/camera_barcode_scanner_screen.dart';
+import 'package:data7_expedicao/ui/screens/card_picking_screen.dart';
+import 'package:data7_expedicao/ui/screens/collection_screen.dart';
+import 'package:data7_expedicao/ui/screens/conference_screen.dart';
+import 'package:data7_expedicao/ui/screens/config_screen.dart';
+import 'package:data7_expedicao/ui/screens/counter_delivery_screen.dart';
+import 'package:data7_expedicao/ui/screens/home_screen.dart';
+import 'package:data7_expedicao/ui/screens/login_screen.dart';
+import 'package:data7_expedicao/ui/screens/packaging_screen.dart';
+import 'package:data7_expedicao/ui/screens/picking_products_list_screen.dart';
+import 'package:data7_expedicao/ui/screens/printer_config_screen.dart';
+import 'package:data7_expedicao/ui/screens/profile_screen.dart';
+import 'package:data7_expedicao/ui/screens/qrcode_login_screen.dart';
+import 'package:data7_expedicao/ui/screens/register_screen.dart';
+import 'package:data7_expedicao/ui/screens/scanner_config_screen.dart';
+import 'package:data7_expedicao/ui/screens/scanner_screen.dart';
+import 'package:data7_expedicao/ui/screens/separate_consultation_screen.dart';
+import 'package:data7_expedicao/ui/screens/separation_items_screen.dart';
+import 'package:data7_expedicao/ui/screens/separation_screen.dart';
+import 'package:data7_expedicao/ui/screens/shelf_scanning_screen.dart';
+import 'package:data7_expedicao/ui/screens/splash_screen.dart';
+import 'package:data7_expedicao/ui/screens/storage_screen.dart';
+import 'package:data7_expedicao/ui/services/camera_barcode_scan_service.dart';
 import 'package:data7_expedicao/ui/widgets/common/navigation_error_screen.dart';
+import 'package:data7_expedicao/ui/wrappers/user_selection_wrapper.dart';
 
 class AppRouter {
   static const String splash = '/';
@@ -233,7 +234,7 @@ class AppRouter {
               name: 'separation',
               builder: (context, state) => ChangeNotifierProvider(
                 create: (_) => locator<SeparationViewModel>(),
-                child: const SeparationScreen(),
+                child: SeparationScreen(printCoordinator: locator<SeparationPrintCoordinator>()),
               ),
             ),
 
@@ -267,7 +268,10 @@ class AppRouter {
                   document: separation.codSepararEstoque,
                   child: ChangeNotifierProvider(
                     create: (_) => locator<SeparationItemsViewModel>(),
-                    child: SeparationItemsScreen(separation: separation),
+                    child: SeparationItemsScreen(
+                      separation: separation,
+                      printCoordinator: locator<SeparationPrintCoordinator>(),
+                    ),
                   ),
                 );
               },

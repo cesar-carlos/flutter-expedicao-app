@@ -5,7 +5,7 @@ import 'package:data7_expedicao/core/theme/app_fonts.dart';
 class DrawerMenuTile extends StatelessWidget {
   final IconData icon;
   final String title;
-  final VoidCallback onTap;
+  final VoidCallback? onTap;
   final Color? iconColor;
   final Color? textColor;
   final bool isPlaceholder;
@@ -52,7 +52,7 @@ class DrawerMenuTile extends StatelessWidget {
             )
           : null,
       onTap: isPlaceholder ? null : onTap,
-      enabled: !isPlaceholder,
+      enabled: !isPlaceholder && onTap != null,
     );
   }
 }

@@ -1,25 +1,26 @@
 import 'package:data7_expedicao/di/locator.dart';
+import 'package:data7_expedicao/ui/widgets/common/filters/filter_icon_button.dart';
 import 'dart:async';
 
 import 'package:material_ui/material_ui.dart';
 import 'package:provider/provider.dart';
 import 'package:go_router/go_router.dart';
 
-import 'package:data7_expedicao/core/utils/app_logger.dart';
-import 'package:data7_expedicao/ui/widgets/common/custom_app_bar.dart';
 import 'package:data7_expedicao/core/constants/ui_constants.dart';
+import 'package:data7_expedicao/core/theme/app_colors.dart';
+import 'package:data7_expedicao/core/utils/app_logger.dart';
 import 'package:data7_expedicao/domain/models/expedition_cart_route_internship_consultation_model.dart';
 import 'package:data7_expedicao/domain/models/separate_item_consultation_model.dart';
-import 'package:data7_expedicao/ui/widgets/picking_products_list/picking_product_list_item.dart';
-import 'package:data7_expedicao/ui/widgets/separated_products/separated_product_item.dart';
-import 'package:data7_expedicao/ui/widgets/picking_products_list/pending_products_filter_modal.dart';
-import 'package:data7_expedicao/presentation/viewmodels/separated_products_viewmodel.dart';
 import 'package:data7_expedicao/presentation/viewmodels/card_picking_viewmodel.dart';
-import 'package:data7_expedicao/ui/widgets/separated_products_title_with_connection_status.dart';
+import 'package:data7_expedicao/presentation/viewmodels/separated_products_viewmodel.dart';
+import 'package:data7_expedicao/ui/widgets/common/custom_app_bar.dart';
 import 'package:data7_expedicao/ui/widgets/pending_products_title_with_connection_status.dart';
+import 'package:data7_expedicao/ui/widgets/picking_products_list/pending_products_filter_modal.dart';
 import 'package:data7_expedicao/ui/widgets/picking_products_list/picking_list_header.dart';
+import 'package:data7_expedicao/ui/widgets/picking_products_list/picking_product_list_item.dart';
 import 'package:data7_expedicao/ui/widgets/picking_products_list/picking_status_views.dart';
-import 'package:data7_expedicao/core/theme/app_colors.dart';
+import 'package:data7_expedicao/ui/widgets/separated_products/separated_product_item.dart';
+import 'package:data7_expedicao/ui/widgets/separated_products_title_with_connection_status.dart';
 
 class PickingProductsListScreen extends StatefulWidget {
   final String filterType;
@@ -247,23 +248,9 @@ class _PickingProductsListScreenState extends State<PickingProductsListScreen> w
   Widget _buildFilterButton(BuildContext context) {
     return Consumer<CardPickingViewModel>(
       builder: (context, viewModel, child) {
-        return IconButton(
+        return FilterIconButton(
           onPressed: () => _showFilterModal(context),
-          icon: Stack(
-            children: [
-              const Icon(Icons.filter_alt),
-              if (viewModel.hasActiveFilters)
-                Positioned(
-                  right: 0,
-                  top: 0,
-                  child: Container(
-                    width: 8,
-                    height: 8,
-                    decoration: BoxDecoration(color: Theme.of(context).colorScheme.error, shape: BoxShape.circle),
-                  ),
-                ),
-            ],
-          ),
+          active: viewModel.hasActiveFilters,
           tooltip: 'Filtros de Produtos Pendentes',
         );
       },

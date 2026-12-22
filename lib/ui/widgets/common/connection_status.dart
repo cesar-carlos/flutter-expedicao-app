@@ -6,7 +6,8 @@ import 'package:data7_expedicao/presentation/viewmodels/socket_viewmodel.dart';
 
 extension ConnectionStatus on SocketViewModel {
   bool get isConnecting =>
-      connectionState == SocketConnectionState.connecting || connectionState == SocketConnectionState.reconnecting;
+      !isSessionEndedByServer &&
+      (connectionState == SocketConnectionState.connecting || connectionState == SocketConnectionState.reconnecting);
 
   IconData get statusIcon => isSessionEndedByServer
       ? Icons.link_off
@@ -17,7 +18,12 @@ extension ConnectionStatus on SocketViewModel {
           SocketConnectionState.error => Icons.error_outline,
         };
 
-  Color get statusColor => isSessionEndedByServer || connectionState == SocketConnectionState.error
+  Color get statusColor => isSessionEndedByServer
       ? AppColors.error
-      : Color(connectionStateColor);
+      : switch (connectionState) {
+          SocketConnectionState.connected => AppColors.success,
+          SocketConnectionState.connecting || SocketConnectionState.reconnecting => AppColors.warning,
+          SocketConnectionState.disconnected => AppColors.grey,
+          SocketConnectionState.error => AppColors.error,
+        };
 }

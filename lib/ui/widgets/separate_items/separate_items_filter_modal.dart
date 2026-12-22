@@ -26,7 +26,7 @@ class SeparateItemsFilterModal extends StatelessWidget {
         ),
         active: viewModel.hasActiveItemsFilters,
         loading: viewModel.isLoading,
-
+        canSubmit: () => !viewModel.isLoading,
         availableSectors: viewModel.availableSectors,
         situacaoFilterOptions: viewModel.situacaoFilterOptions,
         loadSectors: viewModel.sectorsLoaded ? null : viewModel.loadAvailableSectors,

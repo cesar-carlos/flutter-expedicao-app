@@ -1,35 +1,35 @@
-import 'package:data7_expedicao/domain/services/active_separations.dart';
-import 'package:data7_expedicao/domain/models/cart_reconciliation_failure.dart';
 import 'package:data7_expedicao/domain/models/cart_cancellation.dart';
+import 'package:data7_expedicao/domain/models/cart_reconciliation_failure.dart';
+import 'package:data7_expedicao/domain/services/active_separations.dart';
 import 'package:data7_expedicao/domain/services/cart_cancellation_review.dart';
 import 'package:data7_expedicao/domain/usecases/cancel_cart/cancel_cart_usecase.dart';
 import 'dart:async';
 
 import 'package:flutter/foundation.dart';
 
-import 'package:data7_expedicao/di/locator.dart';
 import 'package:data7_expedicao/core/results/app_failure.dart';
 import 'package:data7_expedicao/core/utils/app_logger.dart';
 import 'package:data7_expedicao/core/utils/picking_utils.dart';
-import 'package:data7_expedicao/domain/models/separation_item_status.dart';
-import 'package:data7_expedicao/domain/models/expedition_origem_model.dart';
-import 'package:data7_expedicao/domain/models/situation/situation_model.dart';
-import 'package:data7_expedicao/domain/models/separate_consultation_model.dart';
-import 'package:data7_expedicao/domain/models/separate_item_consultation_model.dart';
-import 'package:data7_expedicao/domain/services/separate_item_unit_conversions_service.dart';
-import 'package:data7_expedicao/domain/models/filter/separate_items_filters_model.dart';
-import 'package:data7_expedicao/domain/repositories/basic_consultation_repository.dart';
+import 'package:data7_expedicao/di/locator.dart';
+import 'package:data7_expedicao/domain/models/event_model/basic_event_model.dart';
+import 'package:data7_expedicao/domain/models/event_model/event_listener_model.dart';
 import 'package:data7_expedicao/domain/models/expedition_cart_route_internship_consultation_model.dart';
+import 'package:data7_expedicao/domain/models/expedition_origem_model.dart';
 import 'package:data7_expedicao/domain/models/expedition_sector_stock_model.dart';
 import 'package:data7_expedicao/domain/models/filter/carts_filters_model.dart';
+import 'package:data7_expedicao/domain/models/filter/separate_items_filters_model.dart';
 import 'package:data7_expedicao/domain/models/pagination/query_builder.dart';
-import 'package:data7_expedicao/domain/services/i_filters_storage_service.dart';
+import 'package:data7_expedicao/domain/models/separate_consultation_model.dart';
+import 'package:data7_expedicao/domain/models/separate_item_consultation_model.dart';
+import 'package:data7_expedicao/domain/models/separation_item_status.dart';
+import 'package:data7_expedicao/domain/models/situation/situation_model.dart';
+import 'package:data7_expedicao/domain/repositories/basic_consultation_repository.dart';
 import 'package:data7_expedicao/domain/repositories/basic_repository.dart';
 import 'package:data7_expedicao/domain/repositories/separate_cart_internship_event_repository.dart';
-import 'package:data7_expedicao/domain/models/event_model/event_listener_model.dart';
-import 'package:data7_expedicao/domain/models/event_model/basic_event_model.dart';
-import 'package:data7_expedicao/presentation/viewmodels/controllers/separation_items_filters_controller.dart';
+import 'package:data7_expedicao/domain/services/i_filters_storage_service.dart';
+import 'package:data7_expedicao/domain/services/separate_item_unit_conversions_service.dart';
 import 'package:data7_expedicao/presentation/viewmodels/controllers/separation_carts_filters_controller.dart';
+import 'package:data7_expedicao/presentation/viewmodels/controllers/separation_items_filters_controller.dart';
 
 enum SeparateItemsState { initial, loading, loaded, error }
 
@@ -156,6 +156,7 @@ class SeparationItemsViewModel extends ChangeNotifier {
 
   SeparateItemsState get state => _state;
   String? get errorMessage => _errorMessage;
+  bool get isLoadingCarts => _loadingCarts;
   bool get isLoading => _state == SeparateItemsState.loading;
   bool get hasError => _state == SeparateItemsState.error;
   bool get hasData => _items.isNotEmpty;
@@ -251,6 +252,7 @@ class SeparationItemsViewModel extends ChangeNotifier {
 
     final revision = ++_cartRevision;
     _loadingCarts = true;
+    _safeNotifyListeners();
     try {
       final queryBuilder = QueryBuilder()
         ..equals('CodEmpresa', separation.codEmpresa)
@@ -270,7 +272,6 @@ class SeparationItemsViewModel extends ChangeNotifier {
 
       _carts = filteredCarts..sort((a, b) => b.item.compareTo(a.item));
       _cartsLoaded = true;
-      _safeNotifyListeners();
     } catch (e, s) {
       if (_disposed) return;
       if (revision != _cartRevision) return;
@@ -279,9 +280,11 @@ class SeparationItemsViewModel extends ChangeNotifier {
       // pista do motivo. Agora logamos e mantemos comportamento.
       AppLogger.warning('Erro ao carregar carrinhos da separacao', tag: 'SeparationItemsVM', error: e, stackTrace: s);
       _cartsLoaded = true;
-      _safeNotifyListeners();
     } finally {
-      if (revision == _cartRevision) _loadingCarts = false;
+      if (revision == _cartRevision) {
+        _loadingCarts = false;
+        _safeNotifyListeners();
+      }
       _flushQueuedResync();
     }
   }

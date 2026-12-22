@@ -123,11 +123,14 @@ class ScannerViewModel extends ChangeNotifier {
     _safeNotify();
   }
 
-  void removeFromHistory(int index) {
-    if (index >= 0 && index < _scanHistory.length) {
-      _scanHistory.removeAt(index);
-      _safeNotify();
-    }
+  void removeFromHistory(ScannerData target) => removeConfirmedHistory([target]);
+
+  void removeConfirmedHistory(List<ScannerData> snapshot) {
+    if (_disposed) return;
+    final confirmed = Set<ScannerData>.identity()..addAll(snapshot);
+    final previousSize = _scanHistory.length;
+    _scanHistory.removeWhere(confirmed.contains);
+    if (_scanHistory.length != previousSize) _safeNotify();
   }
 
   List<ScannerData> searchInHistory(String query) {

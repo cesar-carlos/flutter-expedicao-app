@@ -1,6 +1,3 @@
-import 'package:data7_expedicao/domain/usecases/check_separation_user_sector_completion/check_separation_user_sector_completion_usecase.dart';
-import 'package:data7_expedicao/ui/widgets/common/feedback/action_feedback.dart';
-import 'package:data7_expedicao/ui/widgets/separation/print_ticket_feedback.dart';
 import 'dart:async';
 
 import 'package:go_router/go_router.dart';
@@ -17,10 +14,9 @@ import 'package:data7_expedicao/core/utils/app_logger.dart';
 import 'package:data7_expedicao/di/locator.dart';
 import 'package:data7_expedicao/domain/models/separate_consultation_model.dart';
 import 'package:data7_expedicao/domain/services/i_user_session_service.dart';
-import 'package:data7_expedicao/domain/usecases/get_default_printer/get_default_printer_usecase.dart';
+import 'package:data7_expedicao/domain/usecases/check_separation_user_sector_completion/check_separation_user_sector_completion_usecase.dart';
 import 'package:data7_expedicao/domain/usecases/get_separation_consultation/get_separation_consultation_usecase.dart';
 import 'package:data7_expedicao/domain/usecases/next_separation_user/next_separation_user_usecase.dart';
-import 'package:data7_expedicao/domain/usecases/print_expedition_ticket/print_expedition_ticket_usecase.dart';
 import 'package:data7_expedicao/domain/usecases/resolve_separation_user_link/resolve_separation_user_link_usecase.dart';
 import 'package:data7_expedicao/presentation/coordinators/next_separation_coordinator.dart';
 import 'package:data7_expedicao/presentation/coordinators/separation_print_coordinator.dart';
@@ -30,6 +26,9 @@ import 'package:data7_expedicao/presentation/viewmodels/separation_viewmodel.dar
 import 'package:data7_expedicao/ui/widgets/app_drawer/app_drawer.dart';
 import 'package:data7_expedicao/ui/widgets/common/custom_app_bar.dart';
 import 'package:data7_expedicao/ui/widgets/common/dialog_routes.dart';
+import 'package:data7_expedicao/ui/widgets/common/feedback/action_feedback.dart';
+import 'package:data7_expedicao/ui/widgets/common/filters/filter_icon_button.dart';
+import 'package:data7_expedicao/ui/widgets/separation/print_ticket_feedback.dart';
 import 'package:data7_expedicao/ui/widgets/separation/separation_card.dart';
 import 'package:data7_expedicao/ui/widgets/separation/separation_filter_modal.dart';
 import 'package:data7_expedicao/ui/widgets/separation/separation_list_states.dart';
@@ -37,7 +36,8 @@ import 'package:data7_expedicao/ui/widgets/separation_title_with_connection_stat
 
 /// Tela principal de listagem de separações
 class SeparationScreen extends StatefulWidget {
-  const SeparationScreen({super.key});
+  final SeparationPrintCoordinator printCoordinator;
+  const SeparationScreen({required this.printCoordinator, super.key});
 
   @override
   State<SeparationScreen> createState() => _SeparationScreenState();
@@ -260,30 +260,7 @@ class _SeparationScreenState extends State<SeparationScreen> with TickerProvider
     }
 
     try {
-      final coordinator = SeparationPrintCoordinator(
-        getDefaultPrinterUseCase: locator<GetDefaultPrinterUseCase>(),
-        userSessionService: locator<IUserSessionService>(),
-        printExpeditionTicketUseCase: locator<PrintExpeditionTicketUseCase>(),
-      );
-
-      final result = await coordinator.printSeparationTicket(
-        codEmpresa: separation.codEmpresa,
-        codSepararEstoque: separation.codSepararEstoque,
-      );
-
-      if (!mounted) return;
-
-      showPrintResult(
-        ScaffoldMessenger.of(context),
-        result,
-        configure: () {
-          if (context.mounted) context.push(AppRouter.printerConfig);
-        },
-      );
-    } catch (e, stackTrace) {
-      AppLogger.error('Erro ao imprimir separação', tag: 'SeparationScreen', error: e, stackTrace: stackTrace);
-      if (!mounted) return;
-      ScaffoldMessenger.of(context).showFailure('Erro ao imprimir separação. Tente novamente.');
+      await printSeparation(context, widget.printCoordinator, separation);
     } finally {
       if (mounted) {
         setState(() => _printingTickets.remove(key));
@@ -500,11 +477,7 @@ class _SeparationScreenState extends State<SeparationScreen> with TickerProvider
       builder: (context, hasActiveFilters, child) => Row(
         mainAxisSize: MainAxisSize.min,
         children: [
-          IconButton(
-            onPressed: _showFilterModal,
-            icon: _FilterIconWithBadge(hasActiveFilters: hasActiveFilters),
-            tooltip: 'Filtros',
-          ),
+          FilterIconButton(onPressed: _showFilterModal, active: hasActiveFilters, tooltip: 'Filtros'),
           IconButton(
             onPressed: () => _refreshAndScrollToTop(context.read<SeparationViewModel>()),
             icon: const Icon(Icons.refresh),
@@ -609,31 +582,6 @@ class _SeparationScreenState extends State<SeparationScreen> with TickerProvider
 }
 
 /// Widget auxiliar para exibir ícone de filtro com badge de indicador
-class _FilterIconWithBadge extends StatelessWidget {
-  final bool hasActiveFilters;
-
-  const _FilterIconWithBadge({required this.hasActiveFilters});
-
-  @override
-  Widget build(BuildContext context) {
-    return Stack(
-      children: [
-        const Icon(Icons.filter_alt),
-        if (hasActiveFilters)
-          Positioned(
-            right: 0,
-            top: 0,
-            child: Container(
-              width: 8,
-              height: 8,
-              decoration: const BoxDecoration(color: AppColors.error, shape: BoxShape.circle),
-            ),
-          ),
-      ],
-    );
-  }
-}
-
 class _NextSeparationButton extends StatelessWidget {
   const _NextSeparationButton({required this.loadingGeneration, required this.onPressed});
 

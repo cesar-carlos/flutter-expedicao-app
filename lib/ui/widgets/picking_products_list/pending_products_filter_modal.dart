@@ -26,6 +26,7 @@ class PendingProductsFilterModal extends StatelessWidget {
         ),
         active: viewModel.hasActiveFilters,
         loading: viewModel.isLoading,
+        canSubmit: () => !viewModel.isLoading,
         maxHeight: MediaQuery.sizeOf(context).height * 0.8,
         spacing: 24,
         availableSectors: viewModel.availableSectors,

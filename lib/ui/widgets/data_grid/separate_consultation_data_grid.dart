@@ -1,13 +1,14 @@
 import 'package:material_ui/material_ui.dart';
 import 'package:syncfusion_flutter_datagrid/datagrid.dart';
 
+import 'package:data7_expedicao/core/constants/ui_constants.dart';
+import 'package:data7_expedicao/core/theme/app_colors.dart';
+import 'package:data7_expedicao/core/theme/app_fonts.dart';
+import 'package:data7_expedicao/core/theme/status_colors.dart';
+import 'package:data7_expedicao/core/utils/app_logger.dart';
+import 'package:data7_expedicao/core/utils/fields_helper.dart';
 import 'package:data7_expedicao/domain/models/separate_consultation_model.dart';
 import 'package:data7_expedicao/domain/models/situation/expedition_situation_model.dart';
-import 'package:data7_expedicao/core/utils/fields_helper.dart';
-import 'package:data7_expedicao/core/theme/app_colors.dart';
-import 'package:data7_expedicao/core/theme/status_colors.dart';
-import 'package:data7_expedicao/core/theme/app_fonts.dart';
-import 'package:data7_expedicao/core/constants/ui_constants.dart';
 
 class SeparateConsultationDataGrid extends StatelessWidget {
   final List<SeparateConsultationModel> consultations;
@@ -219,12 +220,13 @@ class ShipmentSeparateConsultationDataSource extends DataGridSource {
               ),
             ),
           );
-        } catch (e) {
+        } catch (e, stack) {
+          AppLogger.warning('Falha ao exibir célula', tag: 'ConsultationGrid', error: e, stackTrace: stack);
           cells.add(
             Container(
               padding: const EdgeInsets.all(8.0),
               child: Text(
-                'ERRO: $e',
+                'Dado indisponível',
                 style: AppFonts.inter(fontSize: UIConstants.extraSmallFontSize, color: AppColors.error),
               ),
             ),
@@ -233,14 +235,15 @@ class ShipmentSeparateConsultationDataSource extends DataGridSource {
       }
 
       return DataGridRowAdapter(cells: cells);
-    } catch (e) {
+    } catch (e, stack) {
+      AppLogger.warning('Falha ao exibir linha', tag: 'ConsultationGrid', error: e, stackTrace: stack);
       return DataGridRowAdapter(
         cells: List.generate(
           8,
           (index) => Container(
             padding: const EdgeInsets.all(8.0),
             child: Text(
-              'ERRO GERAL: $e',
+              'Linha indisponível',
               style: AppFonts.inter(fontSize: UIConstants.extraSmallFontSize, color: AppColors.error),
             ),
           ),

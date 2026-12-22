@@ -1,7 +1,7 @@
 import 'package:flutter/foundation.dart';
 
-import 'package:data7_expedicao/domain/services/i_socket_connection_port.dart';
 import 'package:data7_expedicao/di/locator.dart';
+import 'package:data7_expedicao/domain/services/i_socket_connection_port.dart';
 
 class SocketViewModel extends ChangeNotifier {
   ISocketConnectionPort? _socketService;
@@ -80,23 +80,6 @@ class SocketViewModel extends ChangeNotifier {
         return 'Reconectando...';
       case SocketConnectionState.error:
         return 'Erro de conexão';
-    }
-  }
-
-  int get connectionStateColor {
-    if (isSessionEndedByServer) {
-      return 0xFFFF5722;
-    }
-    switch (connectionState) {
-      case SocketConnectionState.disconnected:
-        return 0xFF9E9E9E;
-      case SocketConnectionState.connecting:
-      case SocketConnectionState.reconnecting:
-        return 0xFFFF9800;
-      case SocketConnectionState.connected:
-        return 0xFF4CAF50;
-      case SocketConnectionState.error:
-        return 0xFFFF5722;
     }
   }
 

@@ -8,13 +8,12 @@ import 'package:data7_expedicao/core/utils/app_logger.dart';
 import 'package:data7_expedicao/domain/services/i_socket_connection_port.dart';
 import 'package:data7_expedicao/presentation/viewmodels/socket_viewmodel.dart';
 import 'package:data7_expedicao/ui/widgets/common/connection_status.dart';
+import 'package:data7_expedicao/ui/widgets/common/feedback/action_feedback.dart';
 
-Future<void> _performSocketConnectionButtonTap({
-  required BuildContext context,
-  required SocketViewModel socketViewModel,
-  required bool isConnected,
-}) async {
+Future<void> toggleSocketConnection(BuildContext context, SocketViewModel socketViewModel) async {
+  if (socketViewModel.isConnecting) return;
   try {
+    final isConnected = !socketViewModel.isSessionEndedByServer && socketViewModel.isConnected;
     if (isConnected) {
       socketViewModel.disconnect();
     } else if (socketViewModel.isSessionEndedByServer) {
@@ -30,9 +29,7 @@ Future<void> _performSocketConnectionButtonTap({
       stackTrace: stackTrace,
     );
     if (!context.mounted) return;
-    ScaffoldMessenger.of(context).showSnackBar(
-      SnackBar(content: Text('Erro na conexão: $e'), backgroundColor: Theme.of(context).colorScheme.error),
-    );
+    ScaffoldMessenger.of(context).showFailure('Não foi possível alterar a conexão. Tente novamente.');
   }
 }
 
@@ -108,7 +105,7 @@ class _SocketStatusIndicatorState extends State<SocketStatusIndicator> with Sing
           });
         }
 
-        final stateColor = Color(socketViewModel.connectionStateColor);
+        final stateColor = socketViewModel.statusColor;
 
         return AnimatedContainer(
           duration: const Duration(milliseconds: 300),
@@ -177,31 +174,17 @@ class SocketConnectionButton extends StatelessWidget {
   Widget build(BuildContext context) {
     return Consumer<SocketViewModel>(
       builder: (context, socketViewModel, child) {
-        final isConnected = socketViewModel.isConnected;
+        final isConnected = !socketViewModel.isSessionEndedByServer && socketViewModel.isConnected;
         final isConnecting = socketViewModel.isConnecting;
-        final hasError = socketViewModel.connectionState == SocketConnectionState.error;
+        final state = socketViewModel.isSessionEndedByServer
+            ? SocketConnectionState.disconnected
+            : socketViewModel.connectionState;
+        final hasError = state == SocketConnectionState.error;
 
         return AnimatedContainer(
           duration: const Duration(milliseconds: 200),
           child: ElevatedButton.icon(
-            onPressed: isConnecting
-                ? null
-                : () {
-                    unawaited(
-                      _performSocketConnectionButtonTap(
-                        context: context,
-                        socketViewModel: socketViewModel,
-                        isConnected: isConnected,
-                      ).catchError((Object e, StackTrace s) {
-                        AppLogger.warning(
-                          'Falha não tratada ao alternar WebSocket',
-                          tag: 'SocketConnectionButton',
-                          error: e,
-                          stackTrace: s,
-                        );
-                      }),
-                    );
-                  },
+            onPressed: isConnecting ? null : () => unawaited(toggleSocketConnection(context, socketViewModel)),
             icon: AnimatedSwitcher(
               duration: const Duration(milliseconds: 200),
               child: _buildIcon(isConnected, isConnecting, hasError),
@@ -214,8 +197,8 @@ class SocketConnectionButton extends StatelessWidget {
               ),
             ),
             style: ElevatedButton.styleFrom(
-              backgroundColor: _getButtonColor(context, socketViewModel.connectionState),
-              foregroundColor: _getButtonTextColor(context, socketViewModel.connectionState),
+              backgroundColor: _getButtonColor(context, state),
+              foregroundColor: _getButtonTextColor(context, state),
             ),
           ),
         );
@@ -240,6 +223,7 @@ class SocketConnectionButton extends StatelessWidget {
   }
 
   String _getButtonLabel(SocketViewModel model, String? customLabel) {
+    if (model.isSessionEndedByServer) return 'Reconectar';
     if (customLabel != null) return customLabel;
 
     switch (model.connectionState) {
@@ -293,7 +277,7 @@ class SocketStatusCard extends StatelessWidget {
               children: [
                 Row(
                   children: [
-                    Icon(Icons.wifi, color: Color(socketViewModel.connectionStateColor)),
+                    Icon(socketViewModel.statusIcon, color: socketViewModel.statusColor),
                     const SizedBox(width: 8),
                     Text(
                       'Status WebSocket',
@@ -306,7 +290,7 @@ class SocketStatusCard extends StatelessWidget {
                   context,
                   'Status',
                   socketViewModel.connectionStateDescription,
-                  Color(socketViewModel.connectionStateColor),
+                  socketViewModel.statusColor,
                 ),
                 const SizedBox(height: 8),
                 if (socketViewModel.userId != null)
@@ -319,11 +303,10 @@ class SocketStatusCard extends StatelessWidget {
                 const SizedBox(height: 16),
                 Row(
                   children: [
-                    Expanded(
-                      child: SocketConnectionButton(label: socketViewModel.isConnected ? 'Desconectar' : 'Conectar'),
-                    ),
+                    Expanded(child: const SocketConnectionButton()),
                     const SizedBox(width: 8),
-                    if (socketViewModel.connectionState == SocketConnectionState.error)
+                    if (!socketViewModel.isSessionEndedByServer &&
+                        socketViewModel.connectionState == SocketConnectionState.error)
                       Expanded(
                         child: ElevatedButton.icon(
                           // Bug latente anterior: `reconnect()` retorna

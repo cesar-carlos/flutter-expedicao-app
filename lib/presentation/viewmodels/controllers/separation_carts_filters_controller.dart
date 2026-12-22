@@ -19,6 +19,7 @@ import 'package:data7_expedicao/domain/services/i_filters_storage_service.dart';
 /// por orquestrar o fluxo (recarregar a lista) e chamar `notifyListeners`.
 class SeparationCartsFiltersController {
   final IFiltersStorageService _storage;
+  int _revision = 0;
 
   CartsFiltersModel _current = const CartsFiltersModel();
 
@@ -27,27 +28,25 @@ class SeparationCartsFiltersController {
   CartsFiltersModel get current => _current;
   bool get hasActive => _current.isNotEmpty;
 
-  /// Carrega filtros salvos e, se houver algum ativo, aplica ao
-  /// `queryBuilder`. Espelha o comportamento original do ViewModel:
-  /// só atualiza o estado e a query quando há filtro persistido.
   Future<void> loadSavedAndApplyToQuery(QueryBuilder queryBuilder) async {
+    final revision = ++_revision;
     try {
       final saved = await _storage.loadCartsFilters();
-      if (saved.isNotEmpty) {
-        _current = saved;
-        applyToQueryWithoutSituacao(queryBuilder);
-      }
+      if (revision == _revision) _current = saved;
     } catch (e, s) {
       developer.log('Erro ao aplicar filtros salvos de carrinhos', error: e, stackTrace: s);
     }
+    applyToQueryWithoutSituacao(queryBuilder);
   }
 
   Future<void> apply(CartsFiltersModel filters) async {
+    _revision++;
     _current = filters;
     await _save();
   }
 
   Future<void> clear() async {
+    _revision++;
     _current = const CartsFiltersModel();
     await _clearStorage();
   }
@@ -71,7 +70,8 @@ class SeparationCartsFiltersController {
     if (_current.dataInicioFinal != null) {
       queryBuilder.lessThan('DataInicio', _current.dataInicioFinal!.toIso8601String());
     }
-    queryBuilder.equals('CarrinhoAgrupador', _current.carrinhoAgrupador.code);
+    final grouping = _current.carrinhoAgrupador;
+    if (grouping != null) queryBuilder.equals('CarrinhoAgrupador', grouping.code);
   }
 
   List<ExpeditionCartRouteInternshipConsultationModel> applySituacaoLocal(

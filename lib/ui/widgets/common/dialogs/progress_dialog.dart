@@ -9,12 +9,13 @@ class ProgressDialog extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) => AlertDialog(
+    scrollable: true,
     content: Row(
       mainAxisSize: compact ? MainAxisSize.min : MainAxisSize.max,
       children: [
         const CircularProgressIndicator(),
         const SizedBox(width: UIConstants.defaultPadding),
-        Text(message),
+        Flexible(child: Text(message)),
       ],
     ),
   );

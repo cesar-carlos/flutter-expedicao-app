@@ -9,7 +9,7 @@ class CartsFiltersModel {
   final String? nomeUsuarioInicio;
   final DateTime? dataInicioInicial;
   final DateTime? dataInicioFinal;
-  final Situation carrinhoAgrupador;
+  final Situation? carrinhoAgrupador;
 
   const CartsFiltersModel({
     this.codCarrinho,
@@ -19,7 +19,7 @@ class CartsFiltersModel {
     this.nomeUsuarioInicio,
     this.dataInicioInicial,
     this.dataInicioFinal,
-    this.carrinhoAgrupador = Situation.inativo,
+    this.carrinhoAgrupador,
   });
 
   factory CartsFiltersModel.fromJson(Map<String, dynamic> json) {
@@ -36,7 +36,7 @@ class CartsFiltersModel {
       nomeUsuarioInicio: JsonParse.parseStringOrNull(json['nomeUsuarioInicio']),
       dataInicioInicial: JsonParse.parseDateTime(json['dataInicioInicial']),
       dataInicioFinal: JsonParse.parseDateTime(json['dataInicioFinal']),
-      carrinhoAgrupador: agrupRaw != null ? Situation.fromCodeWithFallback(agrupRaw.toString()) : Situation.inativo,
+      carrinhoAgrupador: agrupRaw == null ? null : Situation.fromCode(agrupRaw.toString()),
     );
   }
 
@@ -49,7 +49,7 @@ class CartsFiltersModel {
       'nomeUsuarioInicio': nomeUsuarioInicio,
       'dataInicioInicial': dataInicioInicial?.toIso8601String(),
       'dataInicioFinal': dataInicioFinal?.toIso8601String(),
-      'carrinhoAgrupador': carrinhoAgrupador.code,
+      'carrinhoAgrupador': carrinhoAgrupador?.code,
     };
   }
 
@@ -61,7 +61,7 @@ class CartsFiltersModel {
       nomeUsuarioInicio == null &&
       dataInicioInicial == null &&
       dataInicioFinal == null &&
-      carrinhoAgrupador == Situation.inativo;
+      carrinhoAgrupador == null;
 
   bool get isNotEmpty => !isEmpty;
 
@@ -101,7 +101,7 @@ class CartsFiltersModel {
         'nomeUsuarioInicio: $nomeUsuarioInicio, '
         'dataInicioInicial: $dataInicioInicial, '
         'dataInicioFinal: $dataInicioFinal, '
-        'carrinhoAgrupador: ${carrinhoAgrupador.code} (${carrinhoAgrupador.description})'
+        'carrinhoAgrupador: ${carrinhoAgrupador?.code} (${carrinhoAgrupador?.description})'
         ')';
   }
 
@@ -125,7 +125,7 @@ class CartsFiltersModel {
       codCarrinho,
       nomeCarrinho,
       codigoBarrasCarrinho,
-      situacoes,
+      situacoes == null ? null : Object.hashAll(situacoes!),
       nomeUsuarioInicio,
       dataInicioInicial,
       dataInicioFinal,

@@ -9,10 +9,20 @@ extension ActionFeedback on ScaffoldMessengerState {
     Color? color,
     Duration duration = UIConstants.snackBarLongDuration,
     SnackBarAction? action,
+    bool floating = false,
   }) {
-    showSnackBar(SnackBar(content: Text(message), backgroundColor: color, duration: duration, action: action));
+    showSnackBar(
+      SnackBar(
+        content: Text(message),
+        backgroundColor: color,
+        duration: duration,
+        action: action,
+        behavior: floating ? SnackBarBehavior.floating : null,
+        margin: floating ? const EdgeInsets.all(16) : null,
+      ),
+    );
   }
 
-  void showFailure(String message, {Duration duration = UIConstants.snackBarLongDuration}) =>
-      showMessage(message, color: AppColors.error, duration: duration);
+  void showFailure(String message, {bool floating = false, Duration duration = UIConstants.snackBarLongDuration}) =>
+      showMessage(message, floating: floating, color: AppColors.error, duration: duration);
 }

@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
 
@@ -5,11 +7,56 @@ import 'package:data7_expedicao/domain/models/expedition_sector_stock_model.dart
 import 'package:data7_expedicao/domain/models/separation_item_status.dart';
 import 'package:data7_expedicao/domain/models/situation/expedition_situation_model.dart';
 import 'package:data7_expedicao/domain/models/situation/situation_model.dart';
+import 'package:data7_expedicao/ui/widgets/common/dialogs/progress_dialog.dart';
 import 'package:data7_expedicao/ui/widgets/common/filters/filter_sheet.dart';
 import 'package:data7_expedicao/ui/widgets/separation/product_filter_sheet.dart';
 import 'package:data7_expedicao/ui/widgets/separation/situation_filter_dialog.dart';
 
 void main() {
+  testWidgets('should keep filter actions reachable above the keyboard on a small screen', (tester) async {
+    await tester.binding.setSurfaceSize(const Size(360, 640));
+    addTearDown(() => tester.binding.setSurfaceSize(null));
+    await tester.pumpWidget(
+      MaterialApp(
+        home: Scaffold(
+          body: MediaQuery(
+            data: const MediaQueryData(size: Size(360, 640), viewInsets: EdgeInsets.only(bottom: 320)),
+            child: FilterSheet(
+              title: 'Filtros de Produtos Pendentes',
+              active: true,
+              loading: false,
+              maxHeight: 512,
+              spacing: 24,
+              onApply: () {},
+              onClear: () {},
+              child: const SizedBox(height: 400),
+            ),
+          ),
+        ),
+      ),
+    );
+    expect(tester.takeException(), isNull);
+    final apply = find.text('Aplicar Filtros');
+    await tester.ensureVisible(apply);
+    await tester.pump();
+    expect(apply.hitTestable(), findsOneWidget);
+    expect(tester.getBottomLeft(apply).dy, lessThanOrEqualTo(320));
+  });
+  testWidgets('should wrap the progress message with large type on a narrow display', (tester) async {
+    await tester.binding.setSurfaceSize(const Size(320, 568));
+    addTearDown(() => tester.binding.setSurfaceSize(null));
+    await tester.pumpWidget(
+      const MaterialApp(
+        home: MediaQuery(
+          data: MediaQueryData(size: Size(320, 568), textScaler: TextScaler.linear(1.5)),
+          child: ProgressDialog('Finalizando carrinho...'),
+        ),
+      ),
+    );
+    expect(tester.takeException(), isNull);
+    expect(find.text('Finalizando carrinho...'), findsOneWidget);
+  });
+
   testWidgets('should disable clear and apply when filters are loading', (tester) async {
     await tester.pumpWidget(
       MaterialApp(
@@ -34,8 +81,17 @@ void main() {
     testWidgets('should retain the selected sector and trim inputs when applying product filters (pending=$pending)', (
       tester,
     ) async {
-      final sector = ExpeditionSectorStockModel(codSetorEstoque: 2, descricao: 'Estoque', ativo: Situation.ativo);
+      if (pending) {
+        await tester.binding.setSurfaceSize(const Size(360, 640));
+        addTearDown(() => tester.binding.setSurfaceSize(null));
+      }
+      final sector = ExpeditionSectorStockModel(
+        codSetorEstoque: 2,
+        descricao: pending ? 'Setor de estoque com descrição longa para coletores estreitos' : 'Estoque',
+        ativo: Situation.ativo,
+      );
       final results = <ProductCriteria>[];
+      final response = Completer<void>();
       await tester.pumpWidget(
         MaterialApp(
           home: Scaffold(
@@ -62,6 +118,7 @@ void main() {
                     spacing: pending ? 24 : 16,
                     onApply: (filters) async {
                       results.add(filters);
+                      await response.future;
                     },
                     onClear: () async => fail('clear'),
                   ),
@@ -82,6 +139,14 @@ void main() {
       expect(results.single.situacao, SeparationItemStatus.pendente);
       expect(results.single.setorEstoque, same(sector));
       expect(find.text('Abrir'), findsOneWidget);
+      expect(find.byType(ProductFilterSheet), findsNothing);
+      if (pending) {
+        response.completeError(StateError('Falha depois de fechar'));
+      } else {
+        response.complete();
+      }
+      await tester.pump();
+      expect(tester.takeException(), isNull);
     });
   }
   testWidgets('should retain original situation codes until selection is applied', (tester) async {

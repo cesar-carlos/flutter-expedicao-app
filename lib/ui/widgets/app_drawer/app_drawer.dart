@@ -21,6 +21,8 @@ import 'package:data7_expedicao/presentation/viewmodels/theme_viewmodel.dart';
 import 'package:data7_expedicao/ui/widgets/app_drawer/drawer_menu_tile.dart';
 import 'package:data7_expedicao/ui/widgets/app_update_dialog.dart';
 import 'package:data7_expedicao/ui/widgets/auth/logout_confirmation.dart';
+import 'package:data7_expedicao/ui/widgets/common/connection_status.dart';
+import 'package:data7_expedicao/ui/widgets/common/socket_widgets.dart';
 
 class AppDrawer extends StatelessWidget {
   const AppDrawer({super.key});
@@ -246,24 +248,13 @@ class AppDrawer extends StatelessWidget {
                 Consumer<SocketViewModel>(
                   builder: (context, socketViewModel, child) {
                     return DrawerMenuTile(
-                      iconColor: Color(socketViewModel.connectionStateColor),
-                      textColor: Color(socketViewModel.connectionStateColor),
-                      icon: socketViewModel.isConnected ? Icons.wifi : Icons.wifi_off,
-                      title: socketViewModel.isConnected ? 'Conectado' : 'Desconectado',
-                      onTap: () {
-                        // Bug JJJJJJJJJ: connect() retorna Future. Antes era
-                        // fire-and-forget sem catch — qualquer erro virava
-                        // uncaught exception silenciosa em release. Agora
-                        // logamos o erro pelo proprio SocketViewModel/Service
-                        // (ja tem AppLogger) e ignoramos o future via unawaited.
-                        if (socketViewModel.isConnected) {
-                          socketViewModel.disconnect();
-                        } else {
-                          socketViewModel.connect().catchError((Object _) {
-                            // Erro ja logado em SocketViewModel.connect.
-                          });
-                        }
-                      },
+                      iconColor: socketViewModel.statusColor,
+                      textColor: socketViewModel.statusColor,
+                      icon: socketViewModel.statusIcon,
+                      title: socketViewModel.connectionStateDescription,
+                      onTap: socketViewModel.isConnecting
+                          ? null
+                          : () => unawaited(toggleSocketConnection(context, socketViewModel)),
                     );
                   },
                 ),
