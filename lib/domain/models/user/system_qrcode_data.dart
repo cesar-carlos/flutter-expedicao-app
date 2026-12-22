@@ -107,7 +107,9 @@ class SystemQRCodeData {
 
   static Result<SystemQRCodeData> fromQRCodeString(String qrCodeContent) {
     try {
-      final decoded = jsonDecode(qrCodeContent);
+      final content = qrCodeContent.trim();
+      final jsonText = content.startsWith('{') ? content : utf8.decode(base64Decode(content));
+      final decoded = jsonDecode(jsonText);
       if (decoded is! Map) {
         return Failure(ValidationFailure(message: 'QR Code com formato JSON inválido: esperado objeto JSON'));
       }
@@ -131,14 +133,19 @@ class SystemQRCodeData {
       final data = SystemQRCodeData.fromJson(json);
       final validationResult = SystemQRCodeDataSchema.safeValidate(data.toMap());
       if (validationResult.isError()) {
-        return Failure(ValidationFailure(message: 'QR Code inválido: ${validationResult.exceptionOrNull()}'));
+        // O erro do schema pode conter o valor da senha.
+        return Failure(const ValidationFailure(message: 'Dados de acesso inválidos. Solicite um novo QR Code no ERP.'));
       }
 
       return Success(data);
-    } on FormatException catch (e) {
-      return Failure(ValidationFailure(message: 'QR Code com formato JSON inválido: ${e.message}'));
-    } catch (e) {
-      return Failure(ValidationFailure(message: 'Erro ao processar QR Code: ${e.toString()}'));
+    } on FormatException {
+      return Failure(
+        const ValidationFailure(
+          message: 'QR Code com formato JSON inválido. Use JSON direto ou Base64 de JSON em UTF-8.',
+        ),
+      );
+    } catch (_) {
+      return Failure(const ValidationFailure(message: 'Erro ao processar o QR Code. Confira o cadastro no ERP.'));
     }
   }
 

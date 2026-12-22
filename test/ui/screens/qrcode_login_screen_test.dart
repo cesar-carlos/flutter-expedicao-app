@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'dart:convert';
 import 'dart:io';
 
 import 'package:material_ui/material_ui.dart';
@@ -100,6 +101,45 @@ void main() {
 
       expect(find.text('Permissão de câmera negada. Libere o acesso à câmera e tente novamente.'), findsOneWidget);
       expect(find.textContaining('raw permission message'), findsNothing);
+    });
+
+    testWidgets('QR inválido não inicia login e nova leitura Base64 usa o perfil confirmado pelo servidor', (
+      tester,
+    ) async {
+      final repository = _FakeUserRepository();
+      final useCase = RegisterViaQRCodeUseCase(
+        userRepository: repository,
+        userSystemRepository: userSystemRepository,
+        userSessionService: sessionService,
+      );
+      final confirmed = _userSystemModel(codUsuario: 123, nomeUsuario: 'Maria');
+      userSystemRepository.user = confirmed;
+      scanService.nextResult = Success('%%%');
+      await tester.pumpWidget(_buildScreen(authViewModel, scanService, useCase));
+
+      await tester.tap(find.text('Escanear QR Code'));
+      await tester.pump();
+
+      expect(repository.logins, isEmpty);
+      expect(sessionService.session, isNull);
+      expect(find.text('Tentar novamente'), findsOneWidget);
+
+      final json = jsonEncode({
+        'CodUsuario': 123,
+        'CodEmpresa': 1,
+        'NomeUsuario': 'Maria',
+        'SenhaUsuario': 'Ação1234',
+        'EditaCarrinhoOutroUsuario': 'S',
+      });
+      scanService.nextResult = Success(base64Encode(utf8.encode(json)));
+      await tester.tap(find.text('Tentar novamente'));
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 600));
+
+      expect(repository.logins, [('Maria', 'Ação1234')]);
+      expect(authViewModel.status, AuthStatus.authenticated);
+      expect(sessionService.session?.userSystemModel, same(confirmed));
+      expect(authViewModel.currentUser?.userSystemModel?.editaCarrinhoOutroUsuario, Situation.inativo);
     });
 
     testWidgets('should refresh auth status after successful registration', (tester) async {
@@ -244,6 +284,8 @@ class _FakeUserSystemRepository implements UserSystemRepository {
 }
 
 class _FakeUserRepository implements UserRepository {
+  final logins = <(String, String)>[];
+
   @override
   Future<bool> changePassword({required String nome, required String currentPassword, required String newPassword}) {
     throw UnimplementedError();
@@ -265,8 +307,12 @@ class _FakeUserRepository implements UserRepository {
   }
 
   @override
-  Future<LoginResponse> login(String nome, String senha) {
-    throw UnimplementedError();
+  Future<LoginResponse> login(String nome, String senha) async {
+    logins.add((nome, senha));
+    return LoginResponse(
+      message: 'OK',
+      user: AppUser(codLoginApp: 99, ativo: Situation.ativo, nome: nome, codUsuario: 123),
+    );
   }
 
   @override

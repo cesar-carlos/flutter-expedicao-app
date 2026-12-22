@@ -1,3 +1,5 @@
+import 'dart:convert';
+
 import 'package:flutter_test/flutter_test.dart';
 import 'package:mockito/annotations.dart';
 import 'package:mockito/mockito.dart';
@@ -102,8 +104,9 @@ void main() {
         verifyNever(mockUserSessionService.saveUserSession(any));
       });
 
-      test('deve registrar usuario quando login retorna 401 e confirmar via /usuarios', () async {
-        final qrCodeData = _defaultQrCodeData(nomeUsuario: 'Teste QR');
+      test('QR Base64 sem CodLoginApp cadastra após 401 e confirma via /usuarios', () async {
+        const json = '{"CodUsuario":123,"NomeUsuario":"Teste QR","SenhaUsuario":"1234","CodEmpresa":1}';
+        final qrCodeData = SystemQRCodeData.fromQRCodeString(base64Encode(utf8.encode(json))).getOrNull()!;
         final createUserResponse = CreateUserResponse(codLoginApp: 456, ativo: 'S', nome: 'Teste QR');
         final authoritativeUser = _userSystemModel(codUsuario: 123, nomeUsuario: 'Teste QR');
 
