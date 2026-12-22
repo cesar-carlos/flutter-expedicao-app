@@ -83,6 +83,7 @@ void main() {
   late RecoveryInbox inbox;
   late bool reviewFailed;
   Future<void> Function()? duringReview;
+  Future<void> Function(int, int)? confirm;
   late List<String?> reviewed;
   final scan = createTestSeparationItem().copyWith(
     sessionId: 'original',
@@ -98,6 +99,9 @@ void main() {
       if (reviewFailed) throw StateError('Saldo indisponível');
       return (active: active && item != null, present: present && item != null, line: createTestItem());
     },
+    confirmRecovery: (company, document, localScan) async {
+      await confirm?.call(company, document);
+    },
     inbox: inbox,
     isCurrent: (s) => s == scope,
     command: ScanCommand(socket: socket),
@@ -109,6 +113,7 @@ void main() {
     socket = _Socket();
     scope = (server: 'local', user: 1, company: 1, login: 11, session: 'original', generation: 1);
     duringReview = null;
+    confirm = null;
     reviewed = [];
     reviewFailed = false;
   });
@@ -331,6 +336,18 @@ void main() {
     expect(socket.events, hasLength(2));
   });
 
+  test('recibo imediato permanece salvo se a grade falha e dispensa nova resolução', () async {
+    confirm = (_, _) async => throw StateError('grade indisponível');
+    await expectLater(store().insert(scan), throwsA(anything));
+    final box = Hive.box<String>('pending_se_scans');
+    expect(jsonDecode(box.values.single)['item'], '00012');
+    confirm = null;
+    await store().recover();
+    expect(box.isEmpty, isTrue);
+    expect(reviewed, ['00012', '00012']);
+    expect(socket.events, ['original separacao.item.bipar']);
+  });
+
   test('bipagens rápidas persistem uma operação por leitura sem CRUD', () async {
     final repo = SeparationItemRepositoryImpl(scans: store());
     final results = await Future.wait([repo.insert(scan), repo.insert(scan)]);
@@ -446,6 +463,32 @@ void main() {
   });
 
   for (final applied in [true, false]) {
+    test('falha na tela mantém decisão SP até reconectar e confirmar a grade, aplicada=$applied', () async {
+      socket
+        ..lose = true
+        ..applied = applied;
+      final notices = <RecoveryNotice>[];
+      final sub = inbox.results.listen(notices.add);
+      addTearDown(sub.cancel);
+      final checks = <(int, int)>[];
+      confirm = (company, document) async {
+        checks.add((company, document));
+        if (checks.length == 1) throw StateError('grade indisponível');
+      };
+      await expectLater(store().insert(scan), throwsA(anything));
+      final box = Hive.box<String>('pending_se_scans');
+      expect(jsonDecode(box.values.single), containsPair('item', applied ? '00012' : null));
+      expect(notices, isEmpty);
+      await Hive.close();
+      scope = (server: 'local', company: 1, user: 1, login: 11, session: 'nova', generation: 2);
+      await store().recover();
+      await Future<void>.delayed(Duration.zero);
+      expect(checks, List.filled(2, (scan.codEmpresa, scan.codSepararEstoque)));
+      expect(socket.events, ['original separacao.item.bipar', 'original separacao.item.bipar.resolver']);
+      expect(notices.single.outcome, applied ? RecoveryOutcome.scanApplied : RecoveryOutcome.scanSealed);
+      expect(Hive.box<String>('pending_se_scans').isEmpty, isTrue);
+    });
+
     test('retoma decisão SP sem repetir resolver após falha de saldo, aplicada=$applied', () async {
       socket
         ..lose = true

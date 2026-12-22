@@ -1,3 +1,4 @@
+import 'package:data7_expedicao/domain/models/separate_item_model.dart';
 import 'package:data7_expedicao/domain/services/cart_edit_guard.dart';
 import 'dart:async';
 import 'package:data7_expedicao/core/utils/app_logger.dart';
@@ -30,7 +31,16 @@ class CartCancellationEvents {
   final _pendingBalances = <(int, int), ({int? owner, String? event})>{};
   final _readingGeneration = <(int, int), int?>{};
   int? _identity;
-  final _listeners = <String, ({bool cart, EventCallback callback, Future<void> Function(int, int)? refresh})>{};
+  final _listeners =
+      <
+        String,
+        ({
+          bool cart,
+          EventCallback callback,
+          Future<void> Function(int, int)? refresh,
+          Future<void> Function(SeparateItemModel)? scan,
+        })
+      >{};
   final DocumentFinalizationEvents? finalizations;
   CartCancellationEvents(
     this.events,
@@ -144,7 +154,12 @@ class CartCancellationEvents {
         );
       }
     }
-    _listeners[listener.id] = (cart: cart, callback: listener.callback, refresh: listener.refreshBalance);
+    _listeners[listener.id] = (
+      cart: cart,
+      callback: listener.callback,
+      refresh: listener.refreshBalance,
+      scan: listener.refreshScan,
+    );
     unawaited(retryPendingBalances());
   }
 
@@ -169,6 +184,13 @@ class CartCancellationEvents {
       }
       events.unsubscribe('$_id-conferencia-salvar');
       events.unsubscribe('$_id-conferencia-cancelar');
+    }
+  }
+
+  void _syncIdentity() {
+    if (_identity != finalizations?.identity) {
+      _identity = finalizations?.identity;
+      _seen.clear();
     }
   }
 
@@ -232,9 +254,10 @@ class CartCancellationEvents {
       return;
     }
     if (finalizations?.acceptsCompany(company) == false) return;
+    _syncIdentity();
     final key = physical || deletion
         ? 'saldo/${finalizations?.generation}/$company/$document/${event.session}/$response'
-        : '$channel/${finalizations?.generation}/$company/$document/$item/${operation.toLowerCase()}';
+        : '$channel/$_identity/$company/$document/${operation.toLowerCase()}';
     if (!_seen.add(key)) return;
     if (_seen.length > 128) _seen.remove(_seen.first);
     await refreshBalance(company, document, source: event.session, key: key);
@@ -260,6 +283,7 @@ class CartCancellationEvents {
     int document, {
     String? source,
     String? key,
+    SeparateItemModel? localScan,
     bool requireConfirmation = false,
     bool retry = false,
   }) async {
@@ -267,6 +291,9 @@ class CartCancellationEvents {
     if (finalizations?.acceptsEvents == false || finalizations?.acceptsCompany(company) == false) {
       if (requireConfirmation) throw StateError('Sessão alterada');
       return;
+    }
+    if (localScan != null && (localScan.codEmpresa != company || localScan.codSepararEstoque != document)) {
+      throw StateError('Bipagem de outro documento.');
     }
     final recover = recoverDocument;
     final target = (company, document);
@@ -278,7 +305,7 @@ class CartCancellationEvents {
     try {
       if (source == null || source != session?.call()) finalizations?.active.balanceChanged(company, document);
       await Future.wait<void>([
-        _refreshListeners(true, company, document, source),
+        _refreshListeners(true, company, document, source, localScan: localScan),
         if (recover != null) recover(company, document),
         if (retry || requireConfirmation || _listeners.values.any((listener) => !listener.cart))
           documents
@@ -408,10 +435,7 @@ class CartCancellationEvents {
   }) async {
     if (finalizations?.acceptsEvents == false) return;
     final generation = finalizations?.generation;
-    if (_identity != finalizations?.identity) {
-      _identity = finalizations?.identity;
-      _seen.clear();
-    }
+    _syncIdentity();
     final rows = event.data?['Mutation'];
     final response = event.data?['ResponseIn'];
     if (rows is! List || rows.length != 1 || rows.single is! Map || response is! String || response.trim().isEmpty) {
@@ -627,6 +651,7 @@ class CartCancellationEvents {
     int document,
     String? source, {
     Map<String, dynamic>? row,
+    SeparateItemModel? localScan,
   }) async {
     final event = BasicEventModel.create(
       session: source,
@@ -640,6 +665,8 @@ class CartCancellationEvents {
     final listeners = _listeners.values.where((l) => l.cart == cart).toList();
     await Future.wait<void>(
       listeners.map((listener) async {
+        final scan = listener.scan;
+        if (localScan != null && scan != null) return scan(localScan);
         final refresh = listener.refresh;
         if (refresh != null) return refresh(company, document);
         final callback = listener.callback;

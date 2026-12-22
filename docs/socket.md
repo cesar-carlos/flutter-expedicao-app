@@ -682,8 +682,11 @@ disponível com o F9 desligado. Instale o servidor atualizado antes do coletor.
 
 O recibo SP ou a decisão do resolvedor fica no Hive até confirmar a linha
 da demanda, o saldo e a leitura no estágio exato. Se a consulta falhar após
-persistir a decisão, a recuperação repete somente a leitura. A tela recebe
-o saldo conferido pela mesma operação. O aviso distingue uma bipagem aplicada,
+persistir a decisão, a recuperação repete somente a leitura. Antes de baixar
+a pendência, o coletor aguarda a confirmação das grades abertas e do documento.
+Na bipagem em andamento, o picking aplica o saldo exato da linha e mantém
+na prévia apenas as próximas leituras da fila. Na reconexão, a grade é relida
+por inteiro. Uma falha mantém o UUID e a decisão para nova consulta. O aviso distingue uma bipagem aplicada,
 não aplicada, encerrada ou removida posteriormente.
 
 Se faltar decisão após queda, reinício ou reconexão, `separacao.item.bipar.resolver`

@@ -1,3 +1,4 @@
+import 'package:data7_expedicao/domain/models/separate_item_model.dart';
 import 'package:crypto/crypto.dart';
 import 'dart:async';
 import 'package:data7_expedicao/domain/models/stock_shortage.dart';
@@ -22,6 +23,7 @@ class PendingScans {
     this.scope,
     this.stage,
     this.review, {
+    required this.confirmRecovery,
     required this.inbox,
     required this.isCurrent,
     this.beginEdit,
@@ -30,6 +32,7 @@ class PendingScans {
   final Future<ScanScope> Function() scope;
   final Future<int> Function(ScanPayload row) stage;
   final Future<ScanBalance> Function(ScanPayload row, String? item) review;
+  final Future<void> Function(int company, int document, SeparateItemModel? localScan) confirmRecovery;
   final IRecoveryInbox inbox;
   final bool Function(ScanScope) isCurrent;
   final EditPermission? beginEdit;
@@ -159,6 +162,7 @@ class PendingScans {
     String? item,
     String original, {
     required bool notify,
+    bool local = false,
   }) async {
     await _check(s);
     final row = saved['command'] as ScanPayload;
@@ -174,6 +178,14 @@ class PendingScans {
     if (box.get(key) != decision) throw _blocked();
     final owner = '${s.server}|${s.user}';
     final inform = notify || !balance.active;
+    try {
+      await confirmRecovery(s.company, row['CodSepararEstoque'] as int, local && balance.active ? balance.line : null);
+    } catch (error, stack) {
+      AppLogger.warning('Saldo da bipagem pendente nas telas', tag: 'PendingScans', error: error, stackTrace: stack);
+      throw _blocked();
+    }
+    await _check(s);
+    if (box.get(key) != decision) throw _blocked();
     if (inform) {
       final outcome = item == null
           ? RecoveryOutcome.scanSealed
@@ -257,7 +269,7 @@ class PendingScans {
         recovered = true;
         item = await command.resolve(row, s.session, validate: () async => await scope() == s && isCurrent(s));
       }
-      final balance = await _complete(box, key, s, saved, item, original, notify: recovered);
+      final balance = await _complete(box, key, s, saved, item, original, notify: recovered, local: true);
       await _check(s);
       if (item == null || !balance.active || allowed?.call() == false) throw _blocked();
       return (scan: scan.copyWith(item: item), balance: balance.line);

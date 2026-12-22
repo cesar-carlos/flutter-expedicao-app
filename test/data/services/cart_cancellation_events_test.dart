@@ -1,3 +1,4 @@
+import '../../mocks/separate_item_model_mock.dart' show createTestItem;
 import 'dart:async';
 import 'package:data7_expedicao/domain/services/separation_cancellation_lock.dart';
 import 'package:data7_expedicao/domain/models/user_system_models.dart';
@@ -271,6 +272,40 @@ void main() {
     await expectLater(service.refreshBalance(1, 5, requireConfirmation: true), throwsStateError);
     expect(docs.reads, 3);
   });
+  test('SP local confirma a linha sem zerar a fila e a recuperação exige grade completa', () async {
+    final service = CartCancellationEvents(
+      _Events(),
+      _Query(ExpeditionCartRouteInternshipConsultationModel.fromJson({})),
+      _Query(
+        SeparateConsultationModel.fromJson({
+          'CodEmpresa': 1,
+          'CodSepararEstoque': 5,
+          'DataEmissao': '2026-12-12',
+          'Situacao': 'SEPARANDO',
+        }),
+      ),
+    );
+    final line = createTestItem().copyWith(codSepararEstoque: 5);
+    final calls = <String>[];
+    service.add(
+      EventListenerModel(
+        id: 'picking',
+        event: Event.update,
+        callback: (_) {},
+        refreshScan: (row) async {
+          expect(row, same(line));
+          calls.add('linha');
+        },
+        refreshBalance: (_, _) async => calls.add('grade'),
+      ),
+      cart: true,
+    );
+    await expectLater(service.refreshBalance(2, 5, localScan: line, requireConfirmation: true), throwsStateError);
+    await service.refreshBalance(1, 5, localScan: line, requireConfirmation: true);
+    await service.refreshBalance(1, 5, requireConfirmation: true);
+    expect(calls, ['linha', 'grade']);
+  });
+
   test('should retain refresh until every affected screen confirms success', () async {
     final docs = _Query(
       SeparateConsultationModel.fromJson({
@@ -1159,6 +1194,47 @@ void main() {
       backgroundSocket.connectState(true);
       expect(calls, 4);
     });
+
+    for (final action in ['registro', 'correcao']) {
+      test('F9 $action ignora o UUID após reconexão e o aceita para outro operador', () async {
+        final callback = events.listeners['separacao.falta.$action.listen']!.callback;
+        void notify(String session, String operation) {
+          callback(
+            BasicEventModel.create(
+              session: session,
+              data: {
+                'ResponseIn': session,
+                'Mutation': [
+                  {'CodEmpresa': 1, 'CodSepararEstoque': 12, 'Item': '00001', 'Operacao': operation},
+                ],
+              },
+            ),
+          );
+        }
+
+        final uuid = receipt['Operacao'] as String;
+        notify('desktop', uuid);
+        await Future<void>.delayed(Duration.zero);
+        expect(list, hasLength(1));
+        socket.connectState(false);
+        socket.connectState(true);
+        await Future<void>.delayed(Duration.zero);
+        final before = list.length;
+        notify('nova', uuid.toUpperCase());
+        await Future<void>.delayed(Duration.zero);
+        expect(list, hasLength(before));
+        notify('nova', '3b37ae03-588c-4e79-be98-7de14217b8a5');
+        await Future<void>.delayed(Duration.zero);
+        expect(list, hasLength(before + 1));
+        socket.userId = 'outro';
+        socket.connectState(true);
+        await Future<void>.delayed(Duration.zero);
+        final changed = list.length;
+        notify('nova', uuid);
+        await Future<void>.delayed(Duration.zero);
+        expect(list, hasLength(changed + 1));
+      });
+    }
 
     test('troca de operador descarta a leitura e aceita o mesmo aviso na nova sessão', () async {
       final monitor = service.finalizations!;

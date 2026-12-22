@@ -1,3 +1,4 @@
+import 'package:data7_expedicao/domain/models/separate_item_model.dart';
 import 'package:data7_expedicao/domain/models/event_model/basic_event_model.dart';
 
 enum Event { insert, update, delete, emergencia }
@@ -9,6 +10,7 @@ class EventListenerModel {
   final Event event;
   final EventCallback callback;
   final Future<void> Function(int company, int document)? refreshBalance;
+  final Future<void> Function(SeparateItemModel)? refreshScan;
   final bool allEvent;
 
   const EventListenerModel({
@@ -16,6 +18,7 @@ class EventListenerModel {
     required this.event,
     required this.callback,
     this.refreshBalance,
+    this.refreshScan,
     this.allEvent = false,
   });
 
@@ -33,6 +36,8 @@ class EventListenerModel {
       id: id ?? this.id,
       event: event ?? this.event,
       callback: callback ?? this.callback,
+      refreshBalance: refreshBalance,
+      refreshScan: refreshScan,
       allEvent: allEvent ?? this.allEvent,
     );
   }

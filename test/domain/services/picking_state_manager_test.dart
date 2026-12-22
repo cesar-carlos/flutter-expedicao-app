@@ -1,4 +1,6 @@
 import 'package:flutter_test/flutter_test.dart';
+import 'package:data7_expedicao/domain/models/picking_state.dart';
+import 'package:data7_expedicao/domain/models/stock_shortage_coverage.dart';
 
 import 'package:data7_expedicao/domain/models/expedition_origem_model.dart';
 import 'package:data7_expedicao/domain/models/separate_item_consultation_model.dart';
@@ -50,6 +52,24 @@ void main() {
       manager.revertQuantityAndMarkOperationFailed('A', 0.0001, ts, 'falha');
       expect(manager.picked('A').wireValue, '99999999999999.9997');
       expect(manager.isComplete, isFalse);
+    });
+
+    test('saldo confirmado inclui a SP sincronizando e preserva somente a prévia da próxima', () {
+      final manager = PickingStateManager();
+      final item = buildItem(itemId: 'A');
+      manager.initial([item, buildItem(itemId: 'B')]);
+      final first = DateTime(2026);
+      manager.updateItemQuantityAndAddPending('A', 1, first);
+      manager.updateOperationStatus('A', first, PendingOperationStatus.syncing);
+      manager.updateItemQuantityAndAddPending('A', 0.0001, DateTime(2027));
+      manager.updateItemQuantityAndAddPending('B', 2, first);
+      final updated = item.copyWith(reviewed: StockShortageCoverage.fromValues('10', '7.9999', '2'));
+      manager.reviewedScan(updated);
+      expect(updated.exactPhysical.wireValue, '7.9999');
+      expect(manager.picked('A').wireValue, '8.0000');
+      expect(manager.isItemCompleted('A'), isTrue);
+      expect(manager.pickingState.getItemState('A')!.pendingOperations, hasLength(2));
+      expect(manager.picked('B').wireValue, '2.0000');
     });
 
     test('initial define totais e progresso', () {

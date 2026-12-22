@@ -144,6 +144,7 @@ class SeparateItemConsultationModel {
     double? quantidadeExterna,
     double? quantidadeSeparacao,
     double? quantidadeFaltaEstoque,
+    StockShortageCoverage? reviewed,
     List<SeparateItemUnidadeMedidaConsultationModel>? unidadeMedidas,
   }) {
     return SeparateItemConsultationModel(
@@ -180,16 +181,19 @@ class SeparateItemConsultationModel {
       quantityText: quantidade == null ? quantityText : null,
       quantidadeInterna: quantidadeInterna ?? this.quantidadeInterna,
       quantidadeExterna: quantidadeExterna ?? this.quantidadeExterna,
-      quantidadeSeparacao: quantidadeSeparacao ?? this.quantidadeSeparacao,
-      physicalText: quantidadeSeparacao == null ? physicalText : null,
-      quantidadeFaltaEstoque: quantidadeFaltaEstoque ?? this.quantidadeFaltaEstoque,
-      shortageCoverage: shortageCoverage == null
-          ? null
-          : StockShortageCoverage.fromValues(
-              quantidade ?? shortageCoverage!.demand.wireValue,
-              quantidadeSeparacao ?? shortageCoverage!.physical.wireValue,
-              quantidadeFaltaEstoque ?? shortageCoverage!.shortage.wireValue,
-            ),
+      quantidadeSeparacao: reviewed?.physical.numeric.toDouble() ?? quantidadeSeparacao ?? this.quantidadeSeparacao,
+      physicalText: reviewed?.physical.wireValue ?? (quantidadeSeparacao == null ? physicalText : null),
+      quantidadeFaltaEstoque:
+          reviewed?.shortage.numeric.toDouble() ?? quantidadeFaltaEstoque ?? this.quantidadeFaltaEstoque,
+      shortageCoverage:
+          reviewed ??
+          (shortageCoverage == null
+              ? null
+              : StockShortageCoverage.fromValues(
+                  quantidade ?? shortageCoverage!.demand.wireValue,
+                  quantidadeSeparacao ?? shortageCoverage!.physical.wireValue,
+                  quantidadeFaltaEstoque ?? shortageCoverage!.shortage.wireValue,
+                )),
       unidadeMedidas: unidadeMedidas ?? this.unidadeMedidas,
     );
   }

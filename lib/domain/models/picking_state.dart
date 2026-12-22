@@ -142,6 +142,23 @@ class PickingState {
     return PickingState(states);
   }
 
+  // A leitura em sincronização já integra o físico confirmado. Só as
+  // próximas leituras da fila continuam na prévia da grade.
+  PickingState reviewedScan(SeparateItemConsultationModel item) {
+    final previous = _itemStates[item.item];
+    if (previous == null) throw StateError('Linha ausente na grade de separação.');
+    var preview = item.exactPhysical;
+    for (final op in previous.pendingOperations) {
+      if (op.status == PendingOperationStatus.pending) {
+        preview = preview + StockShortageQuantity.parse(op.quantity.toString());
+      }
+    }
+    return PickingState({
+      ..._itemStates,
+      item.item: previous.copyWith(totalQuantity: item.physicalTarget).updateQuantity(preview),
+    });
+  }
+
   /// Obtém o estado de um item específico
   PickingItemState? getItemState(String itemId) => _itemStates[itemId];
 

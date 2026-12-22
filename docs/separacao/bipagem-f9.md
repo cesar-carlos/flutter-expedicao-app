@@ -21,7 +21,7 @@ Para decidir quanto separar, consulte a [referência de negócio do servidor](ht
 
 - **Aplicada** confirma a tentativa original. A leitura pode ter sido removida ou a falta alterada depois. Confira o saldo atual antes de prosseguir.
 - **Não aplicada** significa que o servidor bloqueou a execução futura daquele UUID. Após a releitura, decida se ainda é necessário lançar. Uma nova confirmação cria outra operação.
-- **Sem decisão** mantém o comando original. A partir da V51, o coletor usa o [resolvedor por UUID](../socket.md#recuperação-de-sp-e-f9). Depois de guardar uma decisão íntegra, repete apenas as consultas. O suporte a duplicatas no servidor não é uma instrução para reenviar.
+- **Sem decisão** mantém o comando original. A partir da V51, o coletor usa o [resolvedor por UUID](../socket.md#recuperação-de-sp-e-f9). Os resolvedores e a consulta de cobertura continuam disponíveis mesmo com novos lançamentos F9 desativados no servidor. Depois de guardar uma decisão íntegra, o coletor repete apenas as consultas e a atualização das grades. O suporte a duplicatas no servidor não é uma instrução para reenviar.
 - **Recusa explícita do envio inicial de F9** com `50090`, `50092` ou `NOT_FOUND` permite **Recarregar contexto**. Leia a causa antes de confirmar. Um `50091` pode indicar conflito de UUID. Preserve a tentativa e verifique a operação. Uma falha do resolvedor não equivale a uma recusa inicial.
 
 ## Pendência sem recuperação automática

@@ -1,3 +1,4 @@
+import 'package:data7_expedicao/domain/models/separate_item_model.dart';
 import 'dart:developer' as developer;
 
 import 'package:data7_expedicao/domain/models/event_model/basic_event_model.dart';
@@ -32,11 +33,13 @@ class CartEventListenerController {
   final Future<void> Function(int, int)? refreshBalance;
 
   ExpeditionCartRouteInternshipConsultationModel? _currentCart;
+  final Future<void> Function(SeparateItemModel)? refreshScan;
   bool _registered = false;
   bool _disposed = false;
 
   CartEventListenerController({
     this.refreshBalance,
+    this.refreshScan,
     required SeparateCartInternshipEventRepository eventRepository,
     required void Function(ExpeditionCartRouteInternshipConsultationModel cart) onCartUpdated,
     void Function(String message)? onProcessingError,
@@ -58,6 +61,7 @@ class CartEventListenerController {
           event: Event.update,
           callback: _onEvent,
           refreshBalance: refreshBalance,
+          refreshScan: refreshScan,
           // Ver [EventServiceImpl]: allEvent=false descarta atualizacoes do proprio socket.
           allEvent: true,
         ),

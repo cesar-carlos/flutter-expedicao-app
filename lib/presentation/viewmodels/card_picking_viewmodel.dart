@@ -1,3 +1,5 @@
+import 'package:data7_expedicao/domain/models/separate_item_model.dart';
+import 'package:data7_expedicao/domain/models/stock_shortage_coverage.dart';
 import 'package:data7_expedicao/domain/services/active_separations.dart';
 import 'package:data7_expedicao/domain/services/cart_edit_guard.dart';
 import 'package:data7_expedicao/domain/models/stock_shortage_quantity.dart';
@@ -500,6 +502,7 @@ class CardPickingViewModel extends ChangeNotifier {
       eventRepository: _cartEventRepository,
       onCartUpdated: _handleCartUpdate,
       refreshBalance: _refreshBalance,
+      refreshScan: _refreshScan,
       onProcessingError: _setError,
     );
     _filtersController = PickingFiltersController(storage: _filtersStorage, onChanged: _safeNotifyListeners);
@@ -1092,6 +1095,45 @@ class CardPickingViewModel extends ChangeNotifier {
   void stopCartEventMonitoring() {
     if (_disposed) return;
     _cartEventController.stop();
+  }
+
+  Future<void> _refreshScan(SeparateItemModel line) async {
+    final cart = _cart;
+    if (_disposed ||
+        cart == null ||
+        cart.origem.code != 'SE' ||
+        cart.codEmpresa != line.codEmpresa ||
+        cart.codOrigem != line.codSepararEstoque) {
+      return;
+    }
+    if (!hasPendingOperations) return _refreshBalance(line.codEmpresa, line.codSepararEstoque);
+    final revision = _stageRevision;
+    if (!await verifyOperator() || revision != _stageRevision || _disposed || _isLoading || _silentResyncInFlight) {
+      throw StateError('Grade alterada durante a bipagem.');
+    }
+    final current = _items.singleWhere((item) => item.item == line.item);
+    if (current.codProduto != line.codProduto ||
+        current.codUnidadeMedida != line.codUnidadeMedida ||
+        current.exactQuantity != line.exactQuantity ||
+        current.codEmpresa != line.codEmpresa ||
+        current.codSepararEstoque != line.codSepararEstoque) {
+      throw StateError('Linha divergente após a bipagem.');
+    }
+    final updated = current.copyWith(
+      reviewed: StockShortageCoverage(
+        demand: line.exactQuantity,
+        physical: line.exactPhysical,
+        shortage: line.exactShortage,
+      ),
+    );
+    _items = [
+      for (final item in _items)
+        if (identical(item, current)) updated else item,
+    ];
+    _itemsUnmodifiable = null;
+    _stateManager.reviewedScan(updated);
+    _nextItemCacheManager.update(_items, isItemCompleted);
+    _safeNotifyListeners();
   }
 
   /// Callback do `CartEventListenerController` quando chega evento de

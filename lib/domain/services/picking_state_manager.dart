@@ -28,6 +28,11 @@ class PickingStateManager extends ChangeNotifier {
     notifyListeners();
   }
 
+  void reviewedScan(SeparateItemConsultationModel item) {
+    _state = _state.reviewedScan(item);
+    notifyListeners();
+  }
+
   void updateExact(String itemId, StockShortageQuantity value) {
     _state = _state.updateExact(itemId, value);
     notifyListeners();

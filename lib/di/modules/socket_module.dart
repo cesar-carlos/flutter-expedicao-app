@@ -134,6 +134,13 @@ void registerSocketModule(GetIt locator) {
         }
         return locator<ScanReview>().review({...row, 'CodSetorEstoqueUsuario': user.codSetorEstoque ?? 0}, item);
       },
+      confirmRecovery: (company, document, localScan) => locator<CartCancellationEvents>().refreshBalance(
+        company,
+        document,
+        requireConfirmation: true,
+        localScan: localScan,
+        source: localScan == null ? null : SocketConfig.sessionId,
+      ),
       inbox: locator<IRecoveryInbox>(),
       isCurrent: (s) {
         final monitor = locator<DocumentFinalizationEvents>();

@@ -37,6 +37,8 @@ SeparationItemRepositoryImpl scanFixture() {
       ),
       (row) => review.stage(row),
       (row, item) => review.review({...row, 'CodSetorEstoqueUsuario': const int.fromEnvironment('TEST_SECTOR')}, item),
+      // O teste de repositório não monta telas. A revisão acima consulta o saldo no servidor.
+      confirmRecovery: (_, _, _) async {},
       inbox: RecoveryInbox(),
       isCurrent: (scope) =>
           SocketConfig.isConnected && SocketConfig.sessionId == scope.session && SocketConfig.socketUrl == scope.server,
