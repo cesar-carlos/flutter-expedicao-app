@@ -1,36 +1,59 @@
-# Documentação do coletor
+<a id="documentação-do-coletor"></a>
+
+# Índice por implementação
+
+Escolha a linha do ajuste. Abra o trecho da regra ou do guia, o ponto de
+entrada no código e o teste correspondente. Para rodar um teste na raiz,
+use `flutter test` com o caminho a partir de `test/`. Investigue chamadas
+adjacentes apenas se o comportamento depender delas.
+
+## Acesso e sessão
+
+| Ajuste | Guia | Implementação | Teste focado |
+| --- | --- | --- | --- |
+| QR, Base64, JSON e câmera | [Dados do ERP](integracao/login.md) | [Leitura](../lib/ui/screens/qrcode_login_screen.dart) · [Parser](../lib/domain/models/user/system_qrcode_data.dart) | [QR](../test/domain/models/system_qrcode_data_test.dart) · [Tela](../test/ui/screens/qrcode_login_screen_test.dart) |
+| Login manual ou por QR | [Autenticação](integracao/login.md#escolha-da-empresa-e-primeiro-vínculo) | [Sessão](../lib/presentation/viewmodels/auth_viewmodel.dart) · [Cadastro QR](../lib/domain/usecases/user/register_via_qrcode_usecase.dart) | [Login](../test/domain/viewmodels/auth_viewmodel_test.dart) · [QR](../test/domain/usecases/user/register_via_qrcode_usecase_test.dart) |
+| Primeiro vínculo, empresa e CaixaOperador | [Perfil e setores](integracao/login.md#perfil-confirmado-e-paginação) | [Seleção](../lib/presentation/viewmodels/user_selection_viewmodel.dart) · [API](../lib/data/services/user_system_api_service.dart) | [Vínculo](../test/presentation/viewmodels/user_selection_integration_contract_test.dart) · [Perfil](../test/data/services/user_system_api_service_test.dart) |
+| Troca de operador ou servidor, reconexão e revogação | [Sessão e fila](integracao/sessao.md) | [Sessão local](../lib/data/services/user_session_service.dart) · [Acesso](../lib/domain/services/operator_access.dart) | [Restauração](../test/data/services/user_session_integrity_test.dart) · [Revogação](../test/data/services/queue_revocations_test.dart) |
+
+<a id="operar-e-homologar"></a>
+
+## Separação e conferência
+
+| Ajuste | Rota de leitura |
+| --- | --- |
+| Próxima Separação, botão, retomada e vínculo | [Fila por setor](proxima_separacao/regras_negocio_e_implementacao.md) · [Coordenador](../lib/presentation/coordinators/next_separation_coordinator.dart) · [Teste](../test/presentation/coordinators/next_separation_coordinator_test.dart) |
+| Lista, abertura, permissões, cancelamento ERP e F11 | [Acesso ao documento e ao carrinho](separacao/README.md#acesso-e-bloqueios) |
+| Picking, scanner, diálogos, F7, F8, F9, QE e saldos | [Coleta e falta de estoque](separacao/README.md#coleta-e-falta-de-estoque) |
+| Salvar, cancelar, F6, F10, F12 e pendências do carrinho | [Fechamento e recuperação](separacao/README.md#fechamento-e-recuperação) |
+| Buscar pelo canal HTTP ou Socket.IO | [Índice de contratos](socket.md) · [Transporte](../lib/core/network/socket_request_helper.dart) · [Teste](../test/core/network/socket_request_helper_test.dart) |
+
+## Interface e infraestrutura
+
+| Ajuste | Referência | Implementação | Teste focado |
+| --- | --- | --- | --- |
+| Tema, responsividade, componentes | [Design](../.cursor/rules/ui_ux_design.mdc) · [Reuso](../.cursor/rules/shared_components.mdc) | [Tema](../lib/core/theme/) · [Widgets comuns](../lib/ui/widgets/common/) | [Controles](../test/ui/widgets/common/shared_controls_test.dart) |
+| Avisos, sessão encerrada e rotas de diálogo | [Emergência](integracao/emergencia.md) | [Host](../lib/ui/widgets/common/servidor_emergencia_host.dart) · [Rotas](../lib/ui/widgets/common/dialog_routes.dart) | [Avisos](../test/ui/widgets/common/servidor_emergencia_host_test.dart) · [Navegação](../test/ui/widgets/separation_dialog_navigation_test.dart) |
+| Leitor físico e modo de entrada | [Broadcast Android](scanner-broadcast-android.md) | [Leitor](../lib/core/services/barcode_scanner_service.dart) · [Modo](../lib/core/services/scanner_mode_coordinator.dart) | [Leitura](../test/core/services/barcode_scanner_service_test.dart) · [Modo](../test/core/services/scanner_mode_coordinator_test.dart) |
+| Atualização do aplicativo | [Ambiente e versão](app-update.md) | [Repositório](../lib/data/repositories/app_update_repository_impl.dart) | [Atualização](../test/domain/usecases/check_app_update_usecase_test.dart) |
 
 ## Preparar e validar
 
-- [Ambiente de desenvolvimento](../README.md#pré-requisitos) e [validação local e CI](../README.md#validação-local-e-ci)
-- [Arquitetura](../.cursor/rules/architecture.mdc), [injeção de dependências](../lib/di/README.md) e [testes dos modelos](../test/domain/models/README.md)
-- [Integração HTTP e Socket.IO](socket.md) com referências ao contrato do servidor
-
-## Operar e homologar
-
-| Tarefa | Guia |
-| --- | --- |
-| Retomar trabalho ou atribuir uma separação | [Próxima Separação](proxima_separacao/regras_negocio_e_implementacao.md) |
-| Conferir setor, permissões, leitura e fechamento | [Separação e picking](separacao/README.md) |
-| Configurar o leitor físico | [Scanner por broadcast no Android](scanner-broadcast-android.md) |
-| Decidir entre bipar, registrar, corrigir ou cancelar | [Regras e testes de bipagem e F9](separacao/bipagem-f9.md) |
-| Investigar pendência após troca de setor ou falha de recuperação | [Procedimento para o operador e o suporte](separacao/bipagem-f9.md#pendência-sem-recuperação-automática) |
-| Homologar a falta de estoque | [Roteiro manual e evidências](separacao/falta-estoque-teste-manual.md) |
-| Recuperar bipagem ou F9 após queda | [Decisão por UUID e releitura](socket.md#recuperação-de-sp-e-f9) |
-| Cancelar uma marca ou o carrinho inteiro | [Autoria e versões](socket.md#cancelamento-de-qe-e-do-carrinho) |
+- [Ambiente](../README.md#pré-requisitos) · [Validação local e CI](../README.md#validação-local-e-ci) · [Regras por mudança](../.cursor/rules/rules_index.mdc)
+- [Arquitetura](../.cursor/rules/architecture.mdc) · [Injeção de dependências](../lib/di/README.md) · [Testes de modelos](../test/domain/models/README.md)
+- Para homologação do F9, escolha um [cenário manual](separacao/falta-estoque-teste-manual.md#escolha-do-cenário). Para suporte, veja [pendências bloqueadas](separacao/bipagem-f9.md#pendência-sem-recuperação-automática).
 
 ## Distribuir
 
-**Código atual.** Confira os [pré-requisitos por operação](socket.md#pré-requisitos-por-operação).
+**Código atual.** Confira os [pré-requisitos por operação](integracao/requisitos.md).
 Homologue o servidor em todas as instâncias antes dos coletores. Teste a
-[bipagem](socket.md#bipagem-individual), a recuperação por UUID e o
-[salvamento](socket.md#salvamento-transacional) também com o F9 desabilitado.
+[bipagem](integracao/bipagem.md), a recuperação por UUID e o
+[salvamento](integracao/salvamento.md) também com o F9 desabilitado.
 
-**Referência histórica.** Para a [versão 2.1.9+10](release/RELEASE_NOTES_v2.1.9+10.md), confirme a
-compatibilidade com o servidor 1.1.40 e as migrações até V000019. Teste o
-cancelamento sem faltas em duas sessões, inclusive no APK padrão.
-Confira também o [conteúdo dos arquivos de ambiente](app-update.md#ambiente)
-antes de gerar o APK.
+Confira o [conteúdo dos arquivos de ambiente](app-update.md#ambiente)
+antes de gerar o APK. Teste o cancelamento sem faltas em duas sessões,
+inclusive no APK padrão. A referência ao servidor 1.1.40 e à V000019
+pertence ao [histórico da versão 2.1.9+10](release/RELEASE_NOTES_v2.1.9+10.md).
 
 Consulte o [processo de release](release/RELEASE_PROCESS.md), a
 [assinatura Android](../android/RELEASE_SIGNING_GUIDE.md) e a

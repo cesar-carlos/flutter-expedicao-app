@@ -1,0 +1,44 @@
+# Salvamento transacional
+
+**Implante o servidor com o evento de salvamento antes do coletor.**
+A implementação é posterior à 1.1.40. Confira `docs/socket/salvamento-carrinho.md`
+no servidor e os [requisitos de fechamento e resolução por UUID](requisitos.md).
+O coletor não volta às gravações individuais em caso de erro.
+
+O [repositório](../../lib/data/repositories/cart_save_repository.dart) envia
+uma única mutação em `separacao.carrinho.salvar` com `CodEmpresa`,
+`CodSepararEstoque`, `CodCarrinho`, `CodCarrinhoPercurso`,
+`ItemCarrinhoPercurso`, `CodUsuario`, `Operacao`, `VersaoEdicao` e `Itens`. A lista inclui todas as
+páginas de SP e QE, sem CA. Cada registro contém `Item` da leitura ou
+marca, `CodProduto`, `Situacao` e `Quantidade` positiva em texto decimal
+com quatro casas. Os itens do estágio e das leituras têm cinco dígitos.
+
+No picking e na lista de carrinhos, o coletor carrega todas as páginas
+antes da confirmação. O diálogo mostra quantas leituras físicas e marcas
+de falta serão enviadas. Se outra sessão alterar os itens durante a
+confirmação, o pedido conserva a lista original. Em `50092`, releia os
+dados e peça nova confirmação.
+
+Antes de salvar ou cancelar o carrinho inteiro, o coletor consulta o
+[histórico de uso](../../lib/domain/services/cart_stage_history.dart) por empresa
+e carrinho, incluindo outros documentos e estágios encerrados. O último uso
+é definido pela data e hora de início. Em empate no mesmo percurso, prevalece
+o maior item de cinco dígitos. O coletor repete a consulta uma vez se não
+identificar o estágio selecionado. Persistindo empate entre percursos no
+último horário, outro uso aberto, dados inválidos ou vínculo divergente,
+interrompa a operação e confira o histórico. A reabertura por F6 é do desktop.
+
+O recibo único deve repetir as cinco chaves do carrinho, `CodUsuario` e `Operacao` e indicar
+`Situacao=SEPARADO`. O evento `separacao.carrinho.salvar.listen` dispara
+a releitura do estágio, documento, percurso e recibo em todas as sessões. Não deduza
+o encerramento do documento a partir da situação do estágio.
+
+| Retorno | Verificação |
+| --- | --- |
+| 50090 | Operador, vínculo, destino e situação do documento ou percurso |
+| 50091 | Demanda, físicos e faltas do documento |
+| 50092 | Histórico e itens alterados. Reabrir e confirmar novamente |
+| Sem resposta ou recibo divergente | [Recuperação sem reenvio](../separacao/auto-save-implementation.md#falha-ao-salvar) |
+
+Em perda de resposta, consulte a [pendência por UUID](pendencias-carrinho.md).
+Para o último carrinho, confira o [fechamento do documento](finalizacao-separacao.md).

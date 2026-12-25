@@ -1,6 +1,5 @@
 ---
 description: Padroes de projeto adotados e quando aplicar cada um
-globs: ["lib/**/*.dart"]
 alwaysApply: false
 ---
 

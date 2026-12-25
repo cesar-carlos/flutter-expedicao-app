@@ -4,7 +4,7 @@ Coletor Flutter para separar pedidos por setor, conferir produtos com scanner
 ou teclado e acompanhar o andamento dos carrinhos. A versão do aplicativo
 fica em [pubspec.yaml](pubspec.yaml).
 
-- [Documentação técnica e operacional](docs/README.md)
+- [Índice por implementação, com código e testes](docs/README.md)
 - [O que conferir se o carrinho não salvar](docs/separacao/auto-save-implementation.md#falha-ao-salvar)
 - [Próxima Separação](docs/proxima_separacao/regras_negocio_e_implementacao.md) e [picking](docs/separacao/README.md)
 - [Roteiro de teste de falta de estoque](docs/separacao/falta-estoque-teste-manual.md)
@@ -22,8 +22,8 @@ A restrição `environment.sdk: ^3.9.0` define o limite inferior da linguagem
 Dart. Para reproduzir a resolução das dependências, use o Flutter dos dois
 jobs do [CI](.github/workflows/ci.yml) e o [lockfile](pubspec.lock) versionado.
 
-**Antes de distribuir esta revisão**, verifique os [requisitos do servidor](docs/socket.md#pré-requisitos-por-operação)
-em todas as instâncias. Mesmo sem faltas, o coletor usa a [bipagem da V51](docs/socket.md#bipagem-individual),
+**Antes de distribuir esta revisão**, verifique os [requisitos do servidor](docs/integracao/requisitos.md)
+em todas as instâncias. Mesmo sem faltas, o coletor usa a [bipagem da V51](docs/integracao/bipagem.md),
 o salvamento transacional e a recuperação por UUID. O instalador 1.1.40
 original cobre apenas parte desses recursos.
 

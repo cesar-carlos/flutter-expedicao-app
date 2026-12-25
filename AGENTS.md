@@ -1,16 +1,13 @@
 # AGENTS.md
 
-As regras do projeto vivem em `.cursor/rules/` e prevalecem sobre este
-arquivo e sobre exemplos genericos de skills.
+As regras do projeto em `.cursor/rules/` prevalecem sobre este arquivo
+e sobre exemplos genéricos de skills.
 
 ## Ordem de leitura
 
 1. [Guardrails globais](.cursor/rules/global_guardrails.mdc).
-2. [Indice de regras](.cursor/rules/rules_index.mdc), com prioridade e
-   mapeamento por pasta e assunto.
-3. As regras especificas indicadas para o trabalho em andamento.
+2. [Índice de regras](.cursor/rules/rules_index.mdc) e regras aplicáveis à mudança.
+3. Se precisar localizar código e testes, busque a tarefa no [índice por implementação](docs/README.md).
 
-Para manter esta documentacao, siga
-[Manutencao de regras](.cursor/rules/rules_authoring.mdc).
-Mantenha aqui apenas a entrada de navegacao; politicas, contratos e
-exemplos pertencem ao arquivo responsavel pelo assunto.
+Para manter estas instruções, siga [Manutenção de regras](.cursor/rules/rules_authoring.mdc).
+Mantenha aqui apenas a navegação. Políticas, contratos e exemplos ficam no arquivo responsável pelo assunto.

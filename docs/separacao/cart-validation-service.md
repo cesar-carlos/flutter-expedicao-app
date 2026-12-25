@@ -23,19 +23,24 @@ O [caso de uso de cancelamento](../../lib/domain/usecases/cancel_cart/cancel_car
 exige estágio de separação aberto e verifica as pendências de falta no
 documento. A lixeira individual confirma uma marca. O cancelamento integral
 confirma o conjunto inteiro, inclusive quando vazio. Consulte o
-[contrato de cancelamento](../socket.md#cancelamento-de-qe-e-do-carrinho)
+[contrato de cancelamento](../integracao/cancelamento-carrinho.md)
 para versões, recibos e tratamento de conflitos.
 
 ## Consulta de itens por setor
 
-`hasItemsForUserSector` procura primeiro itens do setor e depois itens sem
-setor, em páginas de 20 ordenadas por item e produto. Encerra a busca ao
-encontrar `quantidadeSeparacao < quantidade`. Se a consulta falhar, registra
-um aviso e permite continuar a verificação de entrada.
+Para setor positivo, `hasItemsForUserSector` busca primeiro o setor do
+operador junto com zero e depois os itens com setor nulo. Com código zero
+consulta todos os setores. Lê páginas de 20 em ordem de item e produto.
+Uma falha nessa consulta preliminar gera aviso e permite seguir para as
+demais verificações de acesso.
 
-Essa consulta preliminar compara apenas as quantidades físicas e solicitadas.
-O [saldo do picking](picking-implementation-analysis.md) também desconta a
-falta. O [fluxo de Próxima Separação](../proxima_separacao/regras_negocio_e_implementacao.md)
+A consulta encerra ao encontrar `exactPhysical < physicalTarget`. A
+[meta física](../../lib/domain/models/separate_item_consultation_model.dart)
+já desconta a falta da quantidade solicitada. Para a edição de leituras
+existentes, `hasEditableScans` procura SP ou QE do estágio SE em separação,
+com as chaves do carrinho e setor compatíveis. Para o cálculo completo veja
+[saldo do picking](picking-implementation-analysis.md#saldo-e-avanço).
+A [fila automática](../proxima_separacao/regras_negocio_e_implementacao.md)
 usa os indicadores do setor e os carrinhos abertos.
 
 ## Testes

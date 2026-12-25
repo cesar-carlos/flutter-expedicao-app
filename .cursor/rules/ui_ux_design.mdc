@@ -1,6 +1,6 @@
 ---
 description: Design system mobile, estados de tela, acessibilidade e responsividade
-globs: ["lib/presentation/**/*.dart", "lib/ui/**/*.dart", "lib/core/theme/**/*.dart"]
+globs: ["lib/ui/screens/**/*.dart", "lib/ui/widgets/**/*.dart", "lib/core/theme/**/*.dart"]
 ---
 
 # UI UX Design

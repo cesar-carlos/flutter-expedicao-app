@@ -1,6 +1,6 @@
 ---
 description: Manutencao de rules e arquivos de entrada do agente
-globs: [".cursor/**/*.md", ".cursor/rules/**/*.mdc", ".agents/skills/**/*.md", "AGENTS.md"]
+globs: ["docs/**/*.md", "README.md", ".cursor/**/*.md", ".cursor/rules/**/*.mdc", ".agents/skills/**/*.md", "AGENTS.md"]
 ---
 
 # Manutencao de Rules
@@ -9,6 +9,17 @@ globs: [".cursor/**/*.md", ".cursor/rules/**/*.mdc", ".agents/skills/**/*.md", "
 
 Use este arquivo ao editar rules, skills do repositorio ou arquivos de
 entrada do agente.
+
+## Documentação por implementação
+
+- Em `docs/README.md`, indique a entrada por tarefa. Use o índice da área
+  para detalhar operações, arquivos de produção e testes focados.
+- Mantenha uma fonte por assunto. Separe contrato, procedimento de uso e
+  evidência histórica. Evite repetir regras de negócio nos índices.
+- Ao mover seções, atualize links relativos e preserve âncoras publicadas.
+  Confira os destinos e os caminhos de teste a partir da raiz.
+- Para um ajuste pontual, atualize o guia responsável. Altere os índices
+  só quando mudar a rota para localizar a implementação.
 
 ## Principios de autoria
 

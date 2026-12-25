@@ -1,6 +1,6 @@
 ---
 description: Criacao, promocao e evolucao segura de componentes compartilhados
-globs: ["lib/presentation/**/*.dart", "lib/ui/**/*.dart"]
+globs: ["lib/ui/widgets/common/**/*.dart"]
 ---
 
 # Componentes Compartilhados

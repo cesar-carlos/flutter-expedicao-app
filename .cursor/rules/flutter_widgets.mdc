@@ -1,6 +1,6 @@
 ---
 description: Flutter Widgets - composicao, estado local, layout e performance
-globs: ["lib/presentation/**/*.dart", "lib/ui/**/*.dart"]
+globs: ["lib/ui/screens/**/*.dart", "lib/ui/widgets/**/*.dart", "lib/ui/wrappers/**/*.dart"]
 alwaysApply: false
 ---
 

@@ -1,6 +1,5 @@
 ---
 description: Null safety e parse defensivo no codigo do app
-globs: ["lib/**/*.dart"]
 alwaysApply: false
 ---
 

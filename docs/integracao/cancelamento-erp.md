@@ -1,0 +1,121 @@
+# Cancelamento da separação pelo ERP
+
+Durante a validação no ERP, o servidor pode bloquear a separação por até 10 segundos.
+O coletor consulta `separacao.cancelamento.consulta` ao entrar no documento,
+na reconexão e antes de emitir gravações do documento. Envia `Session` com o
+ID do socket, `ResponseIn` e `Where` com dois pares `key`/`value` para
+`CodEmpresa` e `CodSepararEstoque`, ambos inteiros positivos. A resposta
+`Data` deve conter uma única linha com esses códigos, `Situacao`, `Bloqueado`
+(booleano) e `SegundosRestantes` (inteiro de 0 a 10). O aviso
+`separacao.cancelamento.listen` é JSON textual com a mesma linha em `Data`,
+sem `Session`, `Mutation` ou identificador de operação.
+
+A edição exige uma resposta atual para a empresa e a separação, com
+`Bloqueado=false` e `Situacao` igual a `AGUARDANDO` ou `SEPARANDO`.
+A regra vale também após expiração, aborto e reconexão e antes de cada envio.
+Uma releitura do documento em situação incompatível invalida consultas de
+liberação em andamento. A tela permite consultar novamente. A resolução de
+pendências por UUID continua disponível sem reenviar a gravação.
+
+O bloqueio suspende a abertura, a edição e o scanner daquele documento na
+empresa e no servidor atuais. Invalida também ações que aguardavam envio.
+O fim do prazo e o aviso de liberação disparam nova consulta. Só a confirmação
+do servidor permite retomar. Em caso de erro ou linha ausente, a edição permanece
+bloqueada e o operador pode usar **Consultar novamente**. Nenhuma gravação é
+reenviada. Consultas, histórico e resolução de pendências por UUID permanecem
+disponíveis. A situação `CANCELADA` prevalece sobre liberações atrasadas.
+
+O início transacional por `separacao.iniciar` passa pela mesma consulta
+preventiva que a bipagem e o salvamento. Se uma leitura de código de barras
+atravessar um bloqueio, o operador deve bipar novamente. A resposta anterior
+não inicia a contagem para incluir o carrinho. A troca de operador, empresa ou
+login invalida ações em andamento antes da persistência da nova sessão.
+
+## Avisos concorrentes e expiração
+
+O coletor agrupa avisos repetidos enquanto consulta a reserva. Se a resposta
+divergir do último aviso em situação ou bloqueio, a edição permanece suspensa
+até a leitura adicional. Repetições confirmadas dispensam outra consulta.
+A releitura após finalização remota restringe a edição sem cancelar o prazo
+da reserva. A opção de consultar novamente exige a mesma sessão da tela.
+
+Avisos repetidos de bloqueio não reiniciam o prazo. Se uma nova reserva estiver
+ativa, a consulta no primeiro vencimento agenda a próxima leitura. Uma situação
+desconhecida ou `NÃO LOCALIZADO` impede a liberação. Na reconexão, uma falha
+na consulta do documento mantém o scanner suspenso e mostra a opção de nova
+consulta. Um cancelamento definitivo recebido na mesma conexão prevalece ainda
+que a consulta tenha começado antes do aviso mais recente. Respostas de outra
+conexão são descartadas.
+
+Se a consulta impedir o envio de uma falta de estoque, o coletor retira apenas
+a pendência criada nessa tentativa. Preserva uma pendência anterior do mesmo
+UUID e as tentativas cujo envio já começou e ficou sem resposta confirmada.
+
+A proteção da bipagem começa ao receber os primeiros caracteres, antes da
+espera pelo restante do código. Para registrar ou corrigir falta, o coletor
+confere a empresa, o login, o operador, o setor e o servidor e descarta a ação
+se a separação for bloqueada durante a identificação. Recarregar o contexto
+consulta as pendências do operador sem reenviar o lançamento.
+
+Uma liberação recebida durante a consulta de entrada ou expiração inicia nova
+leitura. Se outros avisos chegarem durante essa leitura e o resultado ainda
+indicar bloqueio ou falha, o coletor agrupa os avisos em uma nova consulta.
+Na reconexão, as confirmações locais são fechadas e os avisos de emergência e
+de sessão permanecem na tela. A revisão de um cancelamento definitivo só é
+considerada concluída quando não há mais pendência no mesmo escopo. Se houver
+pendência, um novo aviso permite outra revisão sem repetir a gravação.
+
+Se um aviso de bloqueio chegar após uma liberação confirmada, o coletor
+suspende a edição e consulta imediatamente a reserva. Só agenda outra espera
+se o servidor confirmar o bloqueio, usando o prazo restante informado. Ao
+reabrir uma tela fechada durante a queda de conexão, consulta o documento
+pendente de validação e a reserva em paralelo. A edição exige as duas confirmações.
+
+## Abertura e falta em andamento
+
+Se houver contagem para incluir o carrinho, o bloqueio interrompe a contagem
+e limpa a leitura. Se a abertura já foi enviada, o coletor confere o recibo,
+o cadastro, o percurso e o estágio. Mostra a abertura confirmada ou orienta
+a conferir o percurso quando o resultado for incerto. O operador deve voltar
+à separação para atualizar a lista. A tela interrompida não abre outro carrinho.
+
+O coletor guarda o código de login na pendência local de falta, fora do
+comando Socket.IO. A verificação manual exige o login, o operador, a empresa,
+o setor e a linha originais no mesmo servidor. Registros antigos sem login
+permanecem armazenados e exigem conferência no servidor. O coletor não atribui
+essas pendências ao usuário que estiver conectado.
+
+## Cancelamento definitivo e pendências
+
+Após o commit, o ERP chama o POST de notificação. O coletor também escuta
+`separar.update.listen`. O JSON textual contém `Data` com linhas de
+`separar.consulta`, sem `Session` nem `Mutation`. O leitor CRUD ignora
+esse envelope. Cada linha `CANCELADA` encerra a edição somente para o par
+`CodEmpresa` e `CodSepararEstoque`. Cancelar um carrinho isolado não cancela
+o documento.
+
+A lista remove a linha e ignora páginas antigas. Se o cancelamento esvaziar
+a página, a busca continua pelo deslocamento das linhas recebidas do servidor.
+As telas de itens, inclusão, bipagem, falta e produtos separados ou pendentes
+bloqueiam a edição. O cancelamento fecha as confirmações e esperas locais do
+documento, preservando avisos de emergência e de sessão.
+
+O coletor confere as gravações antes de emitir, inclusive as que aguardaram
+conexão. A exclusão de uma leitura revalida login, empresa, usuário e geração
+da sessão após obter a trava. A troca de empresa invalida a edição mesmo
+quando o código de usuário se repete.
+
+O aviso do ERP dispara a revisão da pendência do documento. Para tentativas
+por UUID sem confirmação, o coletor consulta `.resolver` antes da releitura.
+Se a revisão normal não puder concluir, exige a decisão do UUID ou o recibo
+já confirmado e relê o documento e o percurso SE original. Ambos devem estar
+`CANCELADA` na mesma empresa e sessão, com vínculo exato. Nesse caso, grava
+a foto e a decisão em `archived_se_carts` no Hive antes de retirar a tentativa
+de `pending_se_carts`. Esse arquivamento não informa sucesso local nem reenvia
+o comando. Se faltar uma prova, a pendência permanece. Tentativas legadas sem
+UUID continuam sujeitas à revisão original.
+
+Ao reconectar, o coletor relê o documento em edição antes de liberar ações,
+mesmo sem percurso ativo. Em caso de falha, use **Consultar novamente**.
+A consulta exige a chave exata. O bloqueio por cancelamento prevalece sobre
+leituras atrasadas e é descartado na troca de servidor ou operador.

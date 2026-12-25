@@ -8,9 +8,10 @@ O coletor oferece o salvamento ao operador. A gravação de cada
 Após uma leitura aceita, o
 [PickingFlowController](../../lib/ui/widgets/card_picking/components/picking_flow_controller.dart)
 executa `checkAndShowSaveCartModal`. A oferta aparece uma vez por ciclo
-de conclusão quando há setor definido, existe pelo menos um item do
-setor ou sem setor e todos esses itens estão concluídos segundo
-`isItemCompleted`. Um operador sem setor (`null`) não recebe essa oferta.
+de conclusão, com carrinho em separação, carga concluída e sem erro.
+Exige setor positivo do operador e pelo menos um item elegível. Todos os
+itens do setor e sem setor devem estar concluídos segundo `isItemCompleted`.
+Operador sem setor (`null` ou zero) não recebe essa oferta.
 
 1. **Setor Concluído!** permite escolher se deseja salvar.
 2. **Finalizar Separação** solicita a confirmação final. O botão fica
@@ -40,7 +41,7 @@ enquanto o diálogo estava aberto.
 
 O [SaveSeparationCartUseCase](../../lib/domain/usecases/save_separation_cart/save_separation_cart_usecase.dart)
 preserva as marcas de falta (`QE`) ao finalizar os físicos (`FN`).
-O fechamento, equivalente ao F12 do desktop, verifica se o físico mais
+O salvamento do carrinho verifica se o físico mais
 a falta excede o solicitado. Uma operação de falta sem confirmação
 bloqueia o fechamento. Um carrinho apenas com QE pode ser salvo.
 O servidor decide a situação do documento e a geração de conferência.
@@ -67,15 +68,16 @@ documento original. O coletor não presume o estado do estágio nessa situação
 
 ### Confirmação pelo servidor
 
-O coletor envia os itens ativos em uma [única operação](../socket.md#salvamento-transacional).
+O coletor envia os itens ativos em uma [única operação](../integracao/salvamento.md).
 O servidor finaliza os físicos, mantém as faltas e grava o cadastro do
 carrinho e o estágio na mesma transação. O recibo confirma esse estágio.
 O móvel relê o documento, o percurso SE e o recibo de finalização
 após salvar ou cancelar o carrinho. Se o servidor fechar a separação
 automaticamente, o coletor atualiza lista e detalhe sem enviar outro F12.
-Consulte o [contrato de finalização](../socket.md#f12-do-documento-de-separação)
+Consulte o [contrato de finalização](../integracao/finalizacao-separacao.md)
 para conferir os estados aceitos na reconexão.
 
+Para investigar uma tentativa sem resposta, consulte a [revisão por UUID](../integracao/pendencias-carrinho.md).
 Antes do envio, o coletor persiste a pendência local por operador e servidor.
 Se a sessão mudar antes da emissão, o coletor interrompe a operação, remove
 a pendência sem envio e solicita nova confirmação. Se a emissão já começou,

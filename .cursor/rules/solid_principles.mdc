@@ -1,6 +1,5 @@
 ---
 description: SOLID aplicado ao desenho de classes, sem god class
-globs: ["lib/**/*.dart"]
 alwaysApply: false
 ---
 

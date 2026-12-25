@@ -4,17 +4,30 @@ Use a [matriz de decisões e testes de regressão](bipagem-f9.md) para escolher 
 Os cenários abaixo descrevem resultados esperados.
 A única [validação registrada neste roteiro](#validação-executada--reabertura-da-observação-2026-12-07)
 foi a reabertura da observação no emulador. A integração está em
-[Integração com o servidor](../socket.md#falta-de-estoque-no-exp).
+[Integração com o servidor](../integracao/falta-estoque.md).
 O contrato de negócio permanece nos documentos do servidor
 `docs/socket/bipagem.md`, `docs/socket/falta-estoque-cliente.md`,
 `docs/socket/falta-estoque-correcao-implementacao.md`,
 `docs/socket/cancelamento-carrinho.md` e `docs/socket/salvamento-carrinho.md`.
 
+## Escolha do cenário
+
+Consulte a [preparação](#preparação) e o cenário do ajuste. Registre o resultado em [evidências](#evidências-e-aprovação).
+
+- [Registro e persistência](#1-registro-e-persistência)
+- [Correção do total](#2-correção-do-total)
+- [Validação de entrada](#3-validação-de-entrada)
+- [Cancelamento individual e do carrinho](#4-cancelamento-individual-e-do-carrinho)
+- [Autoria, setor e estado do documento](#5-autoria-setor-e-estado-do-documento)
+- [Fechamento e conferência](#6-fechamento-e-conferência)
+- [Resposta perdida, reinício e concorrência](#7-resposta-perdida-reinício-e-concorrência)
+- [Foco, teclado e scanner](#8-foco-teclado-e-scanner)
+
 ## Preparação
 
 - Usar uma base/cópia autorizada para testes, sem pedidos reais.
 - Registrar as versões do coletor e do servidor, a base, a origem do documento
-  e as migrações verificadas. Conferir os [pré-requisitos por operação](../socket.md#pré-requisitos-por-operação)
+  e as migrações verificadas. Conferir os [pré-requisitos por operação](../integracao/requisitos.md)
   antes do ensaio, inclusive para carrinhos sem faltas.
 - Usar debug ou build com `--dart-define=FALTA_ESTOQUE_TESTE=true`.
   Release normal deve manter a ação indisponível.
@@ -196,7 +209,7 @@ comprova devolução comercial nem entrega de aviso ao lançador.
 
 ### Salvamento com duas sessões
 
-1. Use o servidor com [salvamento transacional](../socket.md#salvamento-transacional).
+1. Use o servidor com [salvamento transacional](../integracao/salvamento.md).
    Abra o mesmo carrinho em duas sessões autorizadas. Salve na primeira e
    confirme a atualização do estágio e do documento na segunda.
 2. No picking e na lista de carrinhos, use mais de uma página com físicos
@@ -268,7 +281,7 @@ Também testar:
 
 ### Casos adicionais de recuperação na V51
 
-Use as [regras de recuperação](../socket.md#recuperação-de-sp-e-f9) para
+Use as [regras de recuperação](../integracao/bipagem.md#recuperação-de-sp-e-f9) para
 conferir as mensagens e os pedidos enviados. Prepare os casos de divergência
 em dados sintéticos. Registre o UUID e o item solicitado separadamente do
 item da leitura ou da marca.

@@ -1,6 +1,5 @@
 ---
 description: Visao arquitetural, camadas e fluxo do projeto
-globs: ["lib/**/*.dart"]
 alwaysApply: false
 ---
 

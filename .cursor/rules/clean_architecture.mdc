@@ -1,6 +1,5 @@
 ---
 description: Fronteiras de import entre as pastas reais do pacote
-globs: ["lib/**/*.dart"]
 alwaysApply: false
 ---
 

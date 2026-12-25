@@ -4,9 +4,9 @@
 
 O [PickingItemLoader](../../lib/presentation/viewmodels/controllers/picking_item_loader.dart)
 consulta os itens da empresa e da separação. Sem setor definido
-(`null`), carrega todos. Com setor, combina duas consultas paginadas.
+(`null` ou zero), carrega todos. Com setor positivo, combina duas consultas paginadas.
 
-- `CodSetorEstoque =` setor do operador
+- `CodSetorEstoque IN (setor do operador, 0)`
 - `CodSetorEstoque IS NULL`
 
 O servidor combina filtros com `AND`. A união ocorre no coletor, sem SQL

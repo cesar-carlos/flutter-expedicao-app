@@ -1,6 +1,5 @@
 ---
 description: Nomes, arquivos, Result e injecao por construtor
-globs: ["lib/**/*.dart"]
 alwaysApply: false
 ---
 

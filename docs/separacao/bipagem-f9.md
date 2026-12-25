@@ -1,13 +1,13 @@
 # Bipagem e F9 no coletor móvel
 
-Para decidir quanto separar, consulte a [referência de negócio do servidor](https://github.com/cesar-carlos/data7-expedicao-node/blob/main/docs/expedicao/bipagem-f9.md). Os números abaixo correspondem aos mesmos dez casos. Para verificar a instalação, consulte os [pré-requisitos por operação](../socket.md#pré-requisitos-por-operação). A disponibilidade do F9 depende da configuração do aplicativo e do servidor.
+Para decidir quanto separar, consulte a [referência de negócio do servidor](https://github.com/cesar-carlos/data7-expedicao-node/blob/main/docs/expedicao/bipagem-f9.md). Os números abaixo correspondem aos mesmos dez casos. Para verificar a instalação, consulte os [pré-requisitos por operação](../integracao/requisitos.md). A disponibilidade do F9 depende da configuração do aplicativo e do servidor.
 
 ## Matriz de decisão no coletor
 
 | Caso | O que você observa | Como proceder |
 | --- | --- | --- |
 | 1. Identidade e setor | O operador mudou ou a linha pertence a outro setor. | Confira empresa, login e usuário do processo. Atualize o cadastro se estiver desatualizado. Dois setores positivos diferentes impedem o lançamento. Zero ou nulo dispensa apenas essa comparação. |
-| 2. Destino e bloqueios | Carrinho fechado, reserva do ERP, cancelamento ou sobra do F11. | Pare a coleta afetada. Após expiração ou liberação, aguarde a consulta do servidor. Se o documento foi cancelado, preserve as tentativas anteriores para conferência. Consulte os [bloqueios do ERP](../socket.md#cancelamento-da-separação-pelo-erp) e do [F11](../socket.md#recuperação-pelo-f11-do-desktop). |
+| 2. Destino e bloqueios | Carrinho fechado, reserva do ERP, cancelamento ou sobra do F11. | Pare a coleta afetada. Após expiração ou liberação, aguarde a consulta do servidor. Se o documento foi cancelado, preserve as tentativas anteriores para conferência. Consulte os [bloqueios do ERP](../integracao/cancelamento-erp.md) e do [F11](../integracao/recuperacao-f11.md). |
 | 3. Bipagem | Há saldo positivo para o produto no estágio aberto. | Bipe a quantidade física. Confira a linha atualizada pelo servidor. Com 10 solicitadas, 7 físicas e 2 em falta, ainda cabe 1. A marca de falta (QE) não aumenta o físico. |
 | 4. Registro | Não existe falta ativa na linha solicitada. | Use **Informar falta**, confira a linha e o carrinho, digite o total positivo e o motivo. A sugestão é o saldo disponível. Confirme uma vez. |
 | 5. Correção | A marca já existe e o autor pode editá-la. | Use **Alterar falta** no estágio original. Para passar de 2 para 3, informe 3. Confira a observação. Aceitam-se até quatro casas decimais. |
@@ -21,7 +21,7 @@ Para decidir quanto separar, consulte a [referência de negócio do servidor](ht
 
 - **Aplicada** confirma a tentativa original. A leitura pode ter sido removida ou a falta alterada depois. Confira o saldo atual antes de prosseguir.
 - **Não aplicada** significa que o servidor bloqueou a execução futura daquele UUID. Após a releitura, decida se ainda é necessário lançar. Uma nova confirmação cria outra operação.
-- **Sem decisão** mantém o comando original. A partir da V51, o coletor usa o [resolvedor por UUID](../socket.md#recuperação-de-sp-e-f9). Os resolvedores e a consulta de cobertura continuam disponíveis mesmo com novos lançamentos F9 desativados no servidor. Depois de guardar uma decisão íntegra, o coletor repete apenas as consultas e a atualização das grades. O suporte a duplicatas no servidor não é uma instrução para reenviar.
+- **Sem decisão** mantém o comando original. A partir da V51, o coletor usa o [resolvedor por UUID](../integracao/bipagem.md#recuperação-de-sp-e-f9). Os resolvedores e a consulta de cobertura continuam disponíveis mesmo com novos lançamentos F9 desativados no servidor. Depois de guardar uma decisão íntegra, o coletor repete apenas as consultas e a atualização das grades. O suporte a duplicatas no servidor não é uma instrução para reenviar.
 - **Recusa explícita do envio inicial de F9** com `50090`, `50092` ou `NOT_FOUND` permite **Recarregar contexto**. Leia a causa antes de confirmar. Um `50091` pode indicar conflito de UUID. Preserve a tentativa e verifique a operação. Uma falha do resolvedor não equivale a uma recusa inicial.
 
 ## Pendência sem recuperação automática

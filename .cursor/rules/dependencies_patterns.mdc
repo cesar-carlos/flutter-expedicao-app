@@ -1,6 +1,6 @@
 ---
 description: Bibliotecas adotadas e o lugar de cada uma no pacote
-globs: ["lib/**/*.dart", "pubspec.yaml"]
+globs: ["pubspec.yaml", "lib/di/**/*.dart", "lib/core/network/**/*.dart", "lib/core/routing/**/*.dart"]
 alwaysApply: false
 ---
 
@@ -44,14 +44,15 @@ Nao crie `Dio`, cliente HTTP ou container de DI novo numa tela.
 
 Ao alterar consultas ou eventos de socket, consulte o contrato do
 servidor em
-`D:\Developer\Node\data7-api-pix Campo\docs\socket\protecoes-cliente.md`.
+`D:\Developer\Node\expedicao-server\docs\socket\protecoes-cliente.md`.
 No repositorio Node, o indice e `docs/comunicacao.md`; veja tambem a
 regra 27 de `docs/expedicao/regras.md`.
 
 O estado da integracao local, as divergencias conhecidas e os cuidados
 com HTTP, pagina, listen e reenvio de mutacoes ficam em `docs/socket.md`
-neste repositorio. Consulte-o antes de aplicar exemplos do contrato;
-ele nao substitui as regras de negocio nem o contrato do servidor.
+e no guia da operacao vinculado ali. Consulte o trecho pertinente antes
+de aplicar exemplos. O guia local nao substitui as regras de negocio
+nem o contrato do servidor.
 
 - nao reintroduza `LIKE` em `CodSetoresEstoque` ou `DataEmissao`
 - os dois clientes Flutter escutam `servidor.emergencia.listen`; neste
