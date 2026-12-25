@@ -16,7 +16,7 @@ registros. Use ordenação determinística com desempate por chave. O padrão
 `ORDER BY (SELECT NULL)` não garante continuidade. Mesmo com ordenação,
 alterações concorrentes podem deslocar linhas entre consultas.
 
-`separar.consulta.listen` entrega uma página global de até 20 registros
+A lista inicial usa `separar.consulta`. O aviso `separar.consulta.listen` entrega uma página global de até 20 registros
 por padrão. O servidor espera 8 s após cada ciclo, suprime conteúdo repetido
 e aumenta a espera em caso de falhas. Mantenha a consulta inicial. A ausência
 de uma linha nessa página não indica exclusão.

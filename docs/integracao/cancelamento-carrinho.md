@@ -5,7 +5,8 @@ A homologação em cópia da Copecal não comprova implantação em outras bases
 O cancelamento integral exige o evento transacional mesmo sem faltas.
 
 Antes da confirmação, valide o estágio SE aberto e consulte todas as páginas
-dos itens do carrinho. Para cada QE, identifique uma única linha solicitada
+dos itens do carrinho. A presença de FN nesse estágio impede o envio (`50092`).
+Para cada QE, identifique uma única linha solicitada
 por empresa, separação, produto e unidade. Consulte o contexto de correção
 pelo item solicitado e confira `ItemMarca`, total, autoria, carrinho, percurso
 e estágio. Só o autor pode cancelar a QE, inclusive quando o operador é
@@ -21,8 +22,7 @@ Cada entrada de `Quebras` contém `ItemMarca`, `CodProduto` e `VersaoQuebra`.
 Envie exatamente o conjunto apresentado ao operador. Se a lista estava
 vazia ao abrir o diálogo, envie `Quebras: []` mesmo que outra sessão tenha
 criado uma QE antes do aceite. O servidor deve recusar o conjunto desatualizado.
-Com a função de falta
-desativada, só é possível cancelar carrinho sem QE. Nenhuma falha autoriza
+Com a função de falta desativada, só é possível cancelar carrinho sem QE. Nenhuma falha autoriza
 substituir a operação por gravações avulsas.
 
 ## Recibo e reconciliação
@@ -34,6 +34,7 @@ Para cada leitura SP anterior à confirmação, confira a mesma chave
 em CA, com produto, unidade, separador e quantidade preservados. A ausência
 de itens ativos por si só não comprova o cancelamento. Uma leitura ausente
 ou divergente exige revisão mesmo com auditoria.
+O aviso `separacao.carrinho.cancelar.listen` identifica o cancelamento do estágio.
 Em todas as sessões, [CartCancellationEvents](../../lib/data/services/cart_cancellation_events.dart)
 deduplica avisos de salvar e cancelar por ação, empresa e UUID.
 Avisos legados de seis campos continuam identificados por sessão, resposta,
@@ -41,7 +42,8 @@ empresa, documento, percurso, estágio e carrinho. A atualização das telas usa
 
 Em `[50092]`, erro ou perda de resposta, releia o estado e mantenha o aviso
 original mesmo se a consulta falhar. Se o estágio continuar aberto sem
-auditoria, exija nova confirmação. Em divergência, solicite revisão.
+auditoria, aguarde a [liberação para nova confirmação](pendencias-carrinho.md#quando-liberar-nova-confirmação).
+Em divergência, solicite revisão.
 A resolução do UUID da falta é independente dos dois cancelamentos.
 Nunca reinsira uma QE como compensação.
 

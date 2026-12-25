@@ -19,10 +19,9 @@ Para decidir quanto separar, consulte a [referência de negócio do servidor](ht
 
 ## O que o resultado confirma
 
-- **Aplicada** confirma a tentativa original. A leitura pode ter sido removida ou a falta alterada depois. Confira o saldo atual antes de prosseguir.
-- **Não aplicada** significa que o servidor bloqueou a execução futura daquele UUID. Após a releitura, decida se ainda é necessário lançar. Uma nova confirmação cria outra operação.
-- **Sem decisão** mantém o comando original. A partir da V51, o coletor usa o [resolvedor por UUID](../integracao/bipagem.md#recuperação-de-sp-e-f9). Os resolvedores e a consulta de cobertura continuam disponíveis mesmo com novos lançamentos F9 desativados no servidor. Depois de guardar uma decisão íntegra, o coletor repete apenas as consultas e a atualização das grades. O suporte a duplicatas no servidor não é uma instrução para reenviar.
-- **Recusa explícita do envio inicial de F9** com `50090`, `50092` ou `NOT_FOUND` permite **Recarregar contexto**. Leia a causa antes de confirmar. Um `50091` pode indicar conflito de UUID. Preserve a tentativa e verifique a operação. Uma falha do resolvedor não equivale a uma recusa inicial.
+Confira o resultado da tentativa e o saldo atual separadamente. Outra estação
+pode ter removido a leitura ou alterado a falta. Consulte a [decisão por UUID](../integracao/recuperacao-sp-f9.md#sequência-de-recuperação)
+ou, se o servidor recusou o lançamento, as [recusas iniciais do F9](../integracao/falta-estoque.md#recusas-do-envio-inicial).
 
 ## Pendência sem recuperação automática
 
@@ -40,7 +39,7 @@ Para decidir quanto separar, consulte a [referência de negócio do servidor](ht
 | 1 e 2 | [Troca de login e setor no F9](../../test/ui/screens/stock_shortage_screen_test.dart) e [reconexão, reserva e documento cancelado](../../test/data/services/cart_cancellation_events_test.dart) |
 | 3 | [Saldo após bipar](../../test/domain/usecases/add_item_separation_usecase_test.dart), [precisão](../../test/domain/models/stock_shortage_quantity_test.dart) e [cobertura por linha](../../test/domain/models/stock_shortage_coverage_test.dart) |
 | 4 e 5 | [Total, destino e motivo](../../test/domain/usecases/stock_shortage/stock_shortage_use_case_test.dart) e [tela de registro e correção](../../test/ui/screens/stock_shortage_screen_test.dart) |
-| 6 | [Recusa de QE na exclusão física](../../test/domain/usecases/delete_item_separation/delete_item_separation_usecase_test.dart) e [roteiro manual da lixeira](falta-estoque-teste-manual.md#uma-falta-em-produtos-separados) |
+| 6 | [Exclusão da marca versionada](../../test/domain/usecases/cancel_cart/cancel_cart_usecase_test.dart), [recusa de QE na exclusão física](../../test/domain/usecases/delete_item_separation/delete_item_separation_usecase_test.dart) e [roteiro manual da lixeira](falta-estoque-teste-manual.md#uma-falta-em-produtos-separados) |
 | 7 | [SP durante o F9](../../test/domain/usecases/add_item_separation_usecase_test.dart) e [F9 aguardando bipagens](../../test/domain/usecases/stock_shortage/stock_shortage_use_case_test.dart) |
 | 8 e 9 | [Recuperação SP e cobertura](../../test/data/datasources/pending_scans_test.dart), [comando original F9](../../test/data/repositories/stock_shortage_repository_test.dart) e [releitura após falha e reinício](../../test/domain/usecases/stock_shortage/stock_shortage_use_case_test.dart) |
 | 10 | [Recarga das telas e deduplicação](../../test/data/services/cart_cancellation_events_test.dart) e [persistência até ciência](../../test/data/datasources/recovery_inbox_test.dart) |

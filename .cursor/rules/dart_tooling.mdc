@@ -1,0 +1,13 @@
+---
+description: Validação e geração de código Dart
+globs: ["lib/**/*.dart", "test/**/*.dart", "integration_test/**/*.dart", "tool/**/*.dart"]
+alwaysApply: false
+---
+
+# Validação de código Dart
+
+- Respeite os lints do projeto (`flutter_lints`). Formate só os arquivos
+  tocados com `dart format`. Rode `flutter analyze` antes de concluir.
+- Use `dart fix --apply` quando a correção for segura e estiver no escopo.
+- Para código gerado, rode `build_runner` e preserve as saídas sem edição
+  manual. Confira a sincronização ao mudar adapters Hive ou outras anotações.

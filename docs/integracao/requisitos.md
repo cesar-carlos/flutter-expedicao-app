@@ -12,7 +12,7 @@ da V51 e a consulta de cobertura, inclusive após uma reconexão.
 | [Próxima Separação](../proxima_separacao/regras_negocio_e_implementacao.md) | Atribuição e revalidação assinadas, incluindo V000044. |
 | [Iniciar e abrir](abertura.md) | `separacao.iniciar`, consulta de contexto e abertura versionada. |
 | Editar | [Bloqueio ERP](cancelamento-erp.md), [versão de edição](reabertura.md) e [consulta de sobras F11](recuperacao-f11.md). |
-| Bipar e recuperar SP ou F9 | V000051, `separacao.item.bipar`, os três [resolvedores](bipagem.md#recuperação-de-sp-e-f9) e `separacao.falta.cobertura`. |
+| Bipar e recuperar SP ou F9 | V000051, `separacao.item.bipar`, os três [resolvedores](recuperacao-sp-f9.md) e `separacao.falta.cobertura`. |
 | Registrar e corrigir | Eventos de falta habilitados e contrato de correção V000015 ou equivalente. Na linhagem Estacao V9 limpa, V000016 habilita o contrato sem exigir V000014 e V000015. |
 | Registrar e corrigir compra (`CP`) | O servidor verifica também a V000018 e seu checksum na consulta e na gravação. Em caso de `50090` por migração ausente, inválida ou pendente, solicitar revisão do histórico da base. |
 | Cancelar o carrinho | [Cancelamento integral](cancelamento-carrinho.md) desde a V000019 e resolução por UUID da V000029, inclusive sem QE. |

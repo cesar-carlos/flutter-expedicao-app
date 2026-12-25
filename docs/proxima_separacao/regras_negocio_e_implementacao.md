@@ -122,7 +122,6 @@ Para editar, salvar ou cancelar, consulte as [permissões do carrinho](../separa
 
 ## Teste de regressão
 
-```text
-flutter test test/presentation/coordinators/next_separation_coordinator_test.dart
-flutter test test/domain/usecases/next_separation_user/next_separation_user_usecase_test.dart
-```
+Escolha a linha de **Próxima Separação** correspondente ao ajuste em
+[acesso e bloqueios](../separacao/README.md#acesso-e-bloqueios). A tela,
+a atribuição e a retomada têm testes independentes.

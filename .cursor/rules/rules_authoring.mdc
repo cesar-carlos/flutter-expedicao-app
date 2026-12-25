@@ -1,14 +1,14 @@
 ---
 description: Manutencao de rules e arquivos de entrada do agente
-globs: ["docs/**/*.md", "README.md", ".cursor/**/*.md", ".cursor/rules/**/*.mdc", ".agents/skills/**/*.md", "AGENTS.md"]
+globs: [".cursor/**/*.md", ".cursor/rules/**/*.mdc", ".agents/skills/**/*.md", "AGENTS.md"]
 ---
 
 # Manutencao de Rules
 
 ## Escopo
 
-Use este arquivo ao editar rules, skills do repositorio ou arquivos de
-entrada do agente.
+Para guias do coletor, consulte apenas a seção seguinte. As demais seções
+tratam de regras, skills do repositório e arquivos de entrada do agente.
 
 ## Documentação por implementação
 
@@ -20,6 +20,24 @@ entrada do agente.
   Confira os destinos e os caminhos de teste a partir da raiz.
 - Para um ajuste pontual, atualize o guia responsável. Altere os índices
   só quando mudar a rota para localizar a implementação.
+
+### Verificação local e CI
+
+Siga os [comandos de validação](../../README.md#validação-local-e-ci).
+O [verificador](../../tool/verify_docs.py) usa os caminhos com a grafia do
+Git. Para o formato atual dos guias, use links relativos Markdown na mesma
+linha, títulos com `#` e aliases HTML para preservar âncoras públicas.
+
+- Mantenha as linhas de implementação com quatro colunas (tarefa, guia,
+  código, teste). No índice geral, use duas colunas para encaminhar à área.
+  Ao mover uma rota crítica, ajuste o [teste de navegação do índice](../../tool/test_verify_docs.py).
+- Cada guia de integração ou fila precisa estar em [docs/socket.md](../../docs/socket.md).
+  Escreva o nome completo do canal entre crases uma vez no índice, na linha
+  do guia responsável. Referências no corpo de outros guias são permitidas.
+- A validação compara nomes literais de canais nos guias e em `lib/` nas
+  famílias definidas em `CHANNEL`. Documente os nomes expandidos de eventos
+  montados por interpolação. Ao adicionar outra família, atualize o padrão
+  e seu teste. Links externos e o comportamento do servidor ficam fora desta verificação.
 
 ## Principios de autoria
 

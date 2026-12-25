@@ -1,6 +1,5 @@
 ---
 description: Comentarios, documentacao e quando extrair codigo
-globs: ["lib/**/*.dart", "test/**/*.dart", "integration_test/**/*.dart"]
 alwaysApply: false
 ---
 

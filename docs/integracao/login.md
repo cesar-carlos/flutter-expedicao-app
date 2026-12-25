@@ -48,6 +48,12 @@ No servidor, consulte `docs/http/login-app.md`, `docs/http/qr-operador-erp.md` e
 - A consulta por chave retorna um objeto em `data` e pode omitir paginação.
   Só HTTP 404 resulta em `null`. Objeto ausente, identidade inválida ou
   código divergente geram `UserApiException` com `INVALID_RESPONSE`.
-- Para remover a foto, `copyWith(clearFotoUsuario: true)` envia
-  `FotoUsuario: null`. Omitir o campo mantém a foto. A sessão só muda
-  após a confirmação do servidor.
+## Edição de perfil
+
+`ProfileViewModel.saveProfile` envia a foto e, se solicitada, a nova senha.
+A troca de senha exige validar a senha atual no servidor. Falha de validação
+ou de rede interrompe a alteração. `copyWith(clearFotoUsuario: true)` envia
+`FotoUsuario: null` para remover a foto. Omitir o campo preserva a foto.
+
+A resposta só atualiza a sessão se ela ainda for a original e se os códigos
+de login e usuário coincidirem. O primeiro vínculo tem [fluxo próprio](#escolha-da-empresa-e-primeiro-vínculo).

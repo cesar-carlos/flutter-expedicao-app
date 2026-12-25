@@ -1,25 +1,11 @@
 ---
-description: Dart Style Guide - sintaxe, imports, tooling e recursos modernos
-globs: ["lib/**/*.dart", "test/**/*.dart", "integration_test/**/*.dart"]
+description: Dart Style Guide - sintaxe, imports, logging e compatibilidade de linguagem
 alwaysApply: false
 ---
 
 # Dart Style Guide
 
-## Escopo
-
-Este arquivo e a fonte de verdade para sintaxe, imports, tooling,
-logging e recursos modernos do Dart.
-
-Este arquivo e o dono do casing generico e da ordem de imports.
-
-Nao repita aqui:
-
-- nomes de tipos de dominio e sufixos (`Entity`, `IRepository`,
-  `Service`, `DTO`...): `coding_conventions.mdc`
-- politica de comentarios e documentacao: `general_rules.mdc`
-- widgets, build, layout e composicao: `flutter_widgets.mdc`
-- nullability: `null_safety.mdc`
+<a id="escopo"></a>
 
 ## Tipos e legibilidade
 
@@ -79,17 +65,7 @@ Nao repita aqui:
 
 ## Tooling
 
-- respeite o conjunto de lints definido no projeto; aqui o projeto usa
-  `flutter_lints`
-- rode `dart format` apenas nos arquivos tocados pela alteracao
-- rode `flutter analyze` antes de encerrar tarefas que alterem codigo
-  Dart
-- use `dart fix --apply` quando a correcao for segura e alinhada ao
-  escopo
-- quando a tarefa depender de codigo gerado, rode `build_runner` e nao
-  edite arquivos gerados manualmente
-- se a alteracao tocar adapters do Hive ou outras geracoes dirigidas por
-  anotacao, valide que a geracao esta sincronizada antes de encerrar
+Consulte [validação e geração de código Dart](dart_tooling.mdc).
 
 ## Dart moderno
 
@@ -121,27 +97,7 @@ Nao use enquanto o limite inferior do SDK nao subir:
 - parametro nomeado privado com nome publico no call site (3.12)
 - primary constructor (3.13), como `class Point(final int x, final int y)`
 
-```dart
-sealed class LoadState {
-  const LoadState();
-}
-
-final class LoadIdle extends LoadState {
-  const LoadIdle();
-}
-
-final class LoadReady extends LoadState {
-  const LoadReady(this.count);
-  final int count;
-}
-
-String label(LoadState state) => switch (state) {
-  LoadIdle() => 'Aguardando',
-  LoadReady(:final count) => '$count itens',
-};
-
-List<String> chips({String? badge}) => [?badge, 'separacao'];
-```
+[Exemplo de estado e coleção](../../docs/exemplos-dart.md#estado-fechado-e-coleções)
 
 ## Async, erros e logging
 

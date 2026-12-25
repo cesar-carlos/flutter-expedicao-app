@@ -1,22 +1,12 @@
 ---
 description: Design system mobile, estados de tela, acessibilidade e responsividade
-globs: ["lib/ui/screens/**/*.dart", "lib/ui/widgets/**/*.dart", "lib/core/theme/**/*.dart"]
+globs: ["lib/core/theme/**/*.dart"]
+alwaysApply: false
 ---
 
 # UI UX Design
 
-## Escopo
-
-Este arquivo e a fonte de verdade para:
-
-- design system e linguagem visual
-- navegacao e interacoes mobile
-- estados de loading, empty e error
-- acessibilidade, feedback e responsividade
-
-Nao duplique aqui detalhes de implementacao de widgets. Para
-composicao, layout, performance e estrutura de widgets, use
-`flutter_widgets.mdc`.
+<a id="escopo"></a>
 
 ## Design System
 
@@ -99,14 +89,10 @@ error.
 - em telas maiores, aproveite o espaco extra sem quebrar a hierarquia
   visual
 
+<a id="referencias-cruzadas"></a>
+
 ## Plataforma
 
 - respeite convencoes de Android e iOS quando isso melhorar a
   previsibilidade
 - mostre progresso em operacoes longas de IO, rede ou processamento
-
-## Referencias Cruzadas
-
-- implementacao de widgets, layout e performance: `flutter_widgets.mdc`
-- ciclo de vida de componentes compartilhados: `shared_components.mdc`
-- comportamento geral e duplicacao: `general_rules.mdc`

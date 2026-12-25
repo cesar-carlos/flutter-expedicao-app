@@ -13,6 +13,12 @@ páginas de SP e QE, sem CA. Cada registro contém `Item` da leitura ou
 marca, `CodProduto`, `Situacao` e `Quantidade` positiva em texto decimal
 com quatro casas. Os itens do estágio e das leituras têm cinco dígitos.
 
+O [caso de uso](../../lib/domain/usecases/save_separation_cart/save_separation_cart_usecase.dart)
+verifica se o físico mais a falta excede o solicitado. Uma pendência de
+falta bloqueia o fechamento. O estágio pode conter apenas QE. Na mesma
+transação, o servidor converte SP em FN, preserva QE e atualiza o cadastro
+e o estágio. Cabe ao servidor decidir a geração de conferência.
+
 No picking e na lista de carrinhos, o coletor carrega todas as páginas
 antes da confirmação. O diálogo mostra quantas leituras físicas e marcas
 de falta serão enviadas. Se outra sessão alterar os itens durante a
@@ -38,7 +44,6 @@ o encerramento do documento a partir da situação do estágio.
 | 50090 | Operador, vínculo, destino e situação do documento ou percurso |
 | 50091 | Demanda, físicos e faltas do documento |
 | 50092 | Histórico e itens alterados. Reabrir e confirmar novamente |
-| Sem resposta ou recibo divergente | [Recuperação sem reenvio](../separacao/auto-save-implementation.md#falha-ao-salvar) |
+| Sem resposta ou recibo divergente | [Revisão da pendência por UUID](pendencias-carrinho.md) |
 
-Em perda de resposta, consulte a [pendência por UUID](pendencias-carrinho.md).
 Para o último carrinho, confira o [fechamento do documento](finalizacao-separacao.md).

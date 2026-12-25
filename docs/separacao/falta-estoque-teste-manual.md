@@ -165,8 +165,10 @@ uma segunda sessão. A homologação do servidor não substitui este ensaio.
    Em divergência, manter a pendência. Forçar falha de releitura e
    conferir que o aviso original permanece tanto na lixeira quanto no
    carrinho. Nenhum erro deve iniciar a sequência antiga de gravações.
-5. Na releitura após cancelamento, conferir cada físico SP e FN pela chave
-   original em CA. Em teste com resposta simulada, omitir um físico ou
+5. Com uma leitura FN em estágio aberto, tentar preparar o cancelamento.
+   Esperar recusa `50092` antes do envio e conferir que nada foi gravado.
+   Em outro cenário, usar um estágio válido com leituras SP. Após cancelar,
+   conferir cada SP pela chave original em CA. Em teste com resposta simulada, omitir um físico ou
    alterar a quantidade de um CA. Mesmo com a auditoria CP correta, esperar
    aviso de divergência e nenhum novo envio.
 
@@ -281,7 +283,7 @@ Também testar:
 
 ### Casos adicionais de recuperação na V51
 
-Use as [regras de recuperação](../integracao/bipagem.md#recuperação-de-sp-e-f9) para
+Use as [regras de recuperação](../integracao/recuperacao-sp-f9.md) para
 conferir as mensagens e os pedidos enviados. Prepare os casos de divergência
 em dados sintéticos. Registre o UUID e o item solicitado separadamente do
 item da leitura ou da marca.

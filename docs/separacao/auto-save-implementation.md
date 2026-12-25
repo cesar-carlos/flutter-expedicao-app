@@ -31,20 +31,10 @@ pendentes em unidades de 0,0001. A reversão de uma leitura usa a mesma escala.
 o monitoramento do carrinho antes de chamar `saveCart`. A ação respeita
 as [permissões de salvamento](cart-validation-service.md).
 
-No picking e na lista de carrinhos, confira no diálogo o número de
-leituras físicas e de marcas de falta. São contagens de registros,
-independentemente da quantidade de unidades em cada um. O coletor já
-consultou todas as páginas e verificou o último uso do carrinho.
-Desistir encerra a operação sem enviar o salvamento. Confirmar envia
-exatamente os registros consultados, mesmo se outra sessão os alterou
-enquanto o diálogo estava aberto.
-
-O [SaveSeparationCartUseCase](../../lib/domain/usecases/save_separation_cart/save_separation_cart_usecase.dart)
-preserva as marcas de falta (`QE`) ao finalizar os físicos (`FN`).
-O salvamento do carrinho verifica se o físico mais
-a falta excede o solicitado. Uma operação de falta sem confirmação
-bloqueia o fechamento. Um carrinho apenas com QE pode ser salvo.
-O servidor decide a situação do documento e a geração de conferência.
+Confira no diálogo a quantidade de registros físicos e de marcas QE.
+Essas contagens representam linhas, independentemente das unidades de
+cada uma. Desistir encerra a ação. Para conferir a foto apresentada e
+o recibo, veja o [salvamento transacional](../integracao/salvamento.md).
 
 Após o sucesso, a tela retorna `save_cart`. O
 [CartItemCard](../../lib/ui/widgets/separate_items/cart_item_card.dart)
@@ -53,7 +43,8 @@ mostra a confirmação e volta à lista de separações.
 ## Falha ao salvar
 
 Se aparecer um aviso de mudança de situação, volte à lista e consulte
-novamente a separação e o carrinho antes de repetir a operação. O aviso
+novamente a separação e o carrinho. Aguarde a revisão de pendências
+antes de decidir por uma nova confirmação. O aviso
 sozinho não identifica quem alterou o estado nem confirma o fechamento.
 
 Se o servidor confirmou o salvamento e a releitura falhou ou divergiu,
@@ -68,38 +59,16 @@ documento original. O coletor não presume o estado do estágio nessa situação
 
 ### Confirmação pelo servidor
 
-O coletor envia os itens ativos em uma [única operação](../integracao/salvamento.md).
-O servidor finaliza os físicos, mantém as faltas e grava o cadastro do
-carrinho e o estágio na mesma transação. O recibo confirma esse estágio.
-O móvel relê o documento, o percurso SE e o recibo de finalização
-após salvar ou cancelar o carrinho. Se o servidor fechar a separação
-automaticamente, o coletor atualiza lista e detalhe sem enviar outro F12.
-Consulte o [contrato de finalização](../integracao/finalizacao-separacao.md)
-para conferir os estados aceitos na reconexão.
+| Dúvida | Onde verificar |
+| --- | --- |
+| O servidor salvou o estágio? | [Itens enviados e recibo do carrinho](../integracao/salvamento.md) |
+| A resposta se perdeu ou outro operador encerrou o carrinho? | [Resolução do UUID e autoria](../integracao/pendencias-carrinho.md#resolução-do-uuid-e-autoria) |
+| O carrinho foi reutilizado ou os itens divergiram? | [Precisão e conferência do estágio](../integracao/pendencias-carrinho.md#precisão-e-conferência-do-estágio) |
+| O documento também fechou? | [Recibo da finalização automática](../integracao/finalizacao-separacao.md#fechamento-após-salvar-ou-cancelar-o-último-carrinho) |
 
-Para investigar uma tentativa sem resposta, consulte a [revisão por UUID](../integracao/pendencias-carrinho.md).
-Antes do envio, o coletor persiste a pendência local por operador e servidor.
-Se a sessão mudar antes da emissão, o coletor interrompe a operação, remove
-a pendência sem envio e solicita nova confirmação. Se a emissão já começou,
-o coletor mantém a proteção até esclarecer o resultado.
-Após reiniciar ou reconectar, exige recibo V26 para o fechamento automático
-e relê as separações ativas mesmo sem aviso. Se a resposta se perder,
-o coletor resolve o UUID gravado antes do envio para impedir uma execução
-tardia. Depois consulta o histórico, o cadastro, o progresso e os itens sem
-reenviar a operação. Um fechamento feito em outra sessão do mesmo operador
-não comprova que o comando local foi aplicado. Para reconhecer o
-salvamento, verifica o estágio original, o autor e a finalização, compara
-os itens e verifica a cronologia de uma eventual reutilização. O coletor
-ignora percursos cancelados ao localizar o percurso da separação ativa.
-Mesmo após sucesso, uma diferença de 0,0001 na quantidade de uma leitura
-impede a baixa da pendência. O cadastro
-deve corresponder ao uso atual. A recuperação só admite um novo uso
-iniciado depois do encerramento original. Se o resultado
-continuar incerto, reabra o carrinho pela lista e confira os dados.
-Em compras com físico, a armazenagem libera os carrinhos separados do
-percurso, inclusive aqueles só com QE. O estágio original permanece em
-**Separado**.
-O picking bloqueia novas leituras e salvamentos nessa tela até a reabertura.
+Se o resultado continuar incerto, reabra o carrinho pela lista e confira
+os dados. O picking bloqueia novas leituras e salvamentos nessa tela até
+a reabertura.
 
 ## Sinais sonoros
 

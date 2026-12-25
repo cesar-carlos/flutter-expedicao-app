@@ -36,53 +36,39 @@ A decisão final sobre fechamento e conferência cabe ao servidor.
 
 O [caso de uso](../../lib/domain/usecases/stock_shortage/stock_shortage_use_case.dart)
 envia a revisão do contexto em `RevisaoEsperada`. Antes do envio, grava
-o comando no Hive por URL, operador, empresa, separação e item.
+o comando no Hive por URL, operador, empresa, separação e item. A soma
+de verificação inclui chave local, login, comando e decisão.
 O UUID de `Operacao` identifica a gravação mesmo após reconexão.
 
-- Após o recibo de sucesso ou a resolução do UUID, o coletor mantém o
-  bloqueio até reler o documento, a linha com saldos exatos, o estágio e
-  todas as leituras do carrinho original. Confere novamente o saldo e o
-  estágio para detectar alterações concorrentes. Se a consulta falhar ou
-  a sessão mudar, preserva o comando no dispositivo para nova verificação.
-  Antes da primeira releitura, o Hive guarda a decisão com operação,
-  ação e linha separadas da mutação original. A soma de verificação inclui
-  a chave local, login, comando e decisão. Divergências mantêm a pendência
-  bloqueada. Registros antigos sem versão e sem soma de verificação exigem
-  nova resolução por UUID, mesmo com decisão local. Após queda com decisão salva,
-  repetir somente as consultas. A consulta `separacao.falta.cobertura` usa
-  os cinco filtros de contexto e confere a marca vinculada à linha em
-  todos os carrinhos. A falta atual precisa coincidir com o saldo da linha
-  em quatro casas. Sem essa consulta no servidor a revisão fica pendente.
-  Atualize o servidor antes do coletor.
-  A recuperação automática mostra **F9 aplicado** ou **F9 não aplicado**
-  com a separação e o item. O resultado identifica a tentativa original.
-  O saldo atual pode refletir uma alteração posterior.
-- O coletor remove a pendência se o envio inicial do F9 receber recusa com código `50090`,
-  `50092` ou `NOT_FOUND`. Após recusa, use **Recarregar contexto**.
-  O código `50091` pode indicar conflito de UUID. Preservar o comando
-  e verificar pelo resolvedor. Se o conflito persistir, revisar a operação.
-- Avisos de recuperação SP e F9 ficam no Hive até **Entendi**. Somente o
-  login original na mesma base, empresa e usuário recebe o aviso novamente.
-  Avisos inválidos são preservados para diagnóstico e não interrompem a fila.
-  Trocar de setor invalida verificações em andamento e reavalia as pendências
-  compatíveis com o novo setor, mesmo sem trocar de login ou de socket.
-  Em caso de revisão desatualizada (`50092`), confira os valores atuais
-  antes de confirmar uma nova operação.
-- Resposta inconclusiva mantém conteúdo, UUID e `SessionId`. Na reconexão
-  ou reinício, o coletor verifica as pendências do servidor, empresa, login,
-  operador e setor originais mesmo sem a tela aberta. A recuperação automática
-  e **Verificar operação**, quando ainda não há decisão, usam `separacao.falta.registro.resolver` ou
-  `separacao.falta.correcao.resolver` com a foto original, sem repetir a
-  gravação. Uma decisão negativa sela o UUID e exige novo contexto. Se a
-  resposta divergir ou faltar, a pendência permanece.
-- Avisos de registro, correção e exclusão de QE invalidam os saldos das
-  telas da mesma empresa e separação mesmo sem pendência local. A lista
-  relê o documento. O carrinho e a grade recarregam os itens atuais.
-  Uma alteração remota de saldo invalida o formulário aberto do F9.
-  Recarregue o contexto antes de confirmar. Uma resposta recebida após
-  trocar de operador não confirma a operação na nova sessão.
-- A pendência bloqueia coleta da linha, fechamento e exclusões protegidas
-  do documento. Trocar operador ou URL mantém as pendências isoladas.
-  Resolva-as antes de trocar a base por trás da mesma URL.
+Na reconexão ou reinício, a [recuperação por UUID](recuperacao-sp-f9.md)
+verifica o setor **original** mesmo sem a tela aberta. **Verificar operação**
+segue o mesmo fluxo. A pendência impede a coleta da linha, o fechamento
+e as exclusões protegidas do documento.
+
+A decisão registra operação, ação e linha separadas do comando. Releia todas
+as leituras do carrinho original e repita a consulta de saldo e estágio
+para detectar concorrência. Os cinco filtros de `separacao.falta.cobertura`
+devem identificar a linha cuja falta coincide com as marcas em quatro casas.
+Sem essa consulta ou se a sessão mudar, preserve a pendência. O aviso
+**F9 aplicado** ou **F9 não aplicado** identifica a separação e o item.
+
+## Recusas do envio inicial
+
+- Com `50090`, `50092` ou `NOT_FOUND` no envio inicial, o coletor remove
+  a pendência da tentativa. Use **Recarregar contexto** antes de outra confirmação.
+- `50091` pode indicar conflito de UUID. Preserve o comando, consulte o
+  resolvedor e encaminhe para revisão se o conflito persistir.
+- Uma falha do resolvedor não equivale a uma recusa inicial.
+
+## Avisos de outras sessões
+
+`separacao.falta.registro.listen` e `separacao.falta.correcao.listen`
+trazem `Session`, `ResponseIn` e uma linha em `Mutation` com `CodEmpresa`,
+`CodSepararEstoque`, `Item` e `Operacao`. Trate também
+`separacao.item.delete.listen` em situação QE. Esses avisos invalidam
+saldos na mesma empresa e separação mesmo sem pendência local. Releia
+documento, carrinho e grade. Invalide o formulário aberto sem sobrescrever
+a edição e recarregue o contexto antes de confirmar. Descarte respostas
+da sessão anterior.
 
 Para excluir a marca, consulte [cancelamento de QE](cancelamento-carrinho.md).

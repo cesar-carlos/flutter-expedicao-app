@@ -7,28 +7,56 @@ migrações de cada base antes de distribuir o coletor.
 
 ## Índice por operação
 
-Escolha o guia da operação. Consulte [canais e envelopes](#canais-e-envelopes) ao alterar o transporte.
+Para localizar um canal, use o nome completo com `rg -F` neste arquivo.
+Os nomes incluem eventos recebidos de outros coletores e caminhos legados.
+O guia indica quais operações o móvel executa. Para o transporte consulte
+[canais e envelopes](#canais-e-envelopes).
 
-| Assunto | Canal ou rota de referência |
+| Assunto | Canais e rotas |
 | --- | --- |
-| <a id="login-e-usuários"></a>[QR, login manual, vínculo e perfil](integracao/login.md) | `/usuarios` |
-| [Sessão, reconexão e revogação](integracao/sessao.md) | `X-Fila-Refresh` |
-| [Atribuição e retomada](proxima_separacao/regras_negocio_e_implementacao.md) | `separar.usuario.setor.proxima` |
-| <a id="consultas-e-atualizações-parciais"></a>[Filtros, paginação e atualização da lista](integracao/consultas.md) | `separar.consulta.listen` |
-| <a id="cancelamento-da-separação-pelo-erp"></a>[Reserva de 10 s e cancelamento do documento](integracao/cancelamento-erp.md) | `separacao.cancelamento.consulta` |
-| <a id="f12-do-documento-de-separação"></a>[F12 do documento SE e fechamento automático](integracao/finalizacao-separacao.md) | `separacao.finalizar` |
-| [Pendências de salvar e cancelar por UUID](integracao/pendencias-carrinho.md) | `separacao.carrinho.salvar.resolver` |
-| <a id="f12-do-documento-de-conferência-em-outro-coletor"></a><a id="f10-e-cancelamento-de-conferência-em-outro-coletor"></a>[F12, F10 e cancelamento de conferência](integracao/conferencia.md) | `conferencia.finalizar.listen` |
+| <a id="login-e-usuários"></a>[QR, login manual, vínculo e perfil](integracao/login.md) | `/expedicao/login-app` `/expedicao/login-app/qr` `/expedicao/create-login-app` `/usuarios` `X-Fila` `X-Fila-Refresh` |
+| [Sessão, reconexão e revogação](integracao/sessao.md) | `/expedicao/login-app/fila/revogar` |
+| [Atribuição e retomada](proxima_separacao/regras_negocio_e_implementacao.md) | `separar.usuario.setor.consulta` `separar.usuario.setor.proxima` `separar.usuario.setor.proxima.revalidar` |
+| <a id="consultas-e-atualizações-parciais"></a>[Filtros, paginação e atualização da lista](integracao/consultas.md) | `conferencia.item.consulta` `conferir.item.consulta` `separar.consulta` `separar.consulta.listen` `separar.update.listen` |
+| <a id="cancelamento-da-separação-pelo-erp"></a>[Reserva de 10 s e cancelamento do documento](integracao/cancelamento-erp.md) | `separacao.cancelamento.consulta` `separacao.cancelamento.listen` |
+| <a id="f12-do-documento-de-separação"></a>[F12 do documento SE e fechamento automático](integracao/finalizacao-separacao.md) | `separacao.finalizar` `separacao.finalizar.listen` `separacao.finalizar.recibo` `separar.progresso.consulta` |
+| [Pendências de salvar e cancelar por UUID](integracao/pendencias-carrinho.md) | `conferencia.carrinho.agrupar.listen` `conferencia.carrinho.desagrupar.listen` `separacao.carrinho.cancelar.resolver` `separacao.carrinho.salvar.resolver` |
+| <a id="f12-do-documento-de-conferência-em-outro-coletor"></a><a id="f10-e-cancelamento-de-conferência-em-outro-coletor"></a>[F12, F10 e cancelamento de conferência](integracao/conferencia.md) | `conferencia.carrinho.cancelar.listen` `conferencia.carrinho.salvar.listen` `conferencia.finalizar` `conferencia.finalizar.listen` `conferir.consulta` |
+| [Conferência gerada sem emissão destes avisos](integracao/conferencia.md) | `conferir.consulta.listen` `conferir.insert.listen` `conferir.item.insert.listen` |
 | <a id="erros-e-emergência"></a>[Erros, avisos de emergência e desconexão](integracao/emergencia.md) | `servidor.emergencia.listen` |
-| <a id="abertura-transacional"></a>[Início e abertura de carrinho](integracao/abertura.md) | `separacao.carrinho.abrir` |
-| [F6 remoto, versão de edição e último uso](integracao/reabertura.md) | `separacao.carrinho.reabrir.listen` |
-| <a id="f7-e-f8-por-setor-em-outro-coletor"></a>[F7 e F8 remotos por setor](integracao/lotes-setor.md) | `separarTudo.listen / reconferirTudo.listen` |
-| <a id="bipagem-individual"></a><a id="recuperação-de-sp-e-f9"></a><a id="exclusão-física-e-saldo"></a>[Bipagem SP, resolução e exclusão física](integracao/bipagem.md) | `separacao.item.bipar` |
-| <a id="recuperação-pelo-f11-do-desktop"></a>[F11 remoto e sobras pendentes](integracao/recuperacao-f11.md) | `separacao.carrinho.recuperar.bloqueios` |
-| <a id="salvamento-transacional"></a>[Salvar o carrinho SE](integracao/salvamento.md) | `separacao.carrinho.salvar` |
+| <a id="abertura-transacional"></a>[Início e abertura de carrinho](integracao/abertura.md) | `separacao.carrinho.abrir` `separacao.carrinho.contexto` `separacao.iniciar` |
+| [F6 remoto, versão de edição e último uso](integracao/reabertura.md) | `separacao.carrinho.abrir.listen` `separacao.carrinho.edicao` `separacao.carrinho.reabrir.listen` |
+| <a id="f7-e-f8-por-setor-em-outro-coletor"></a>[F7 e F8 remotos por setor](integracao/lotes-setor.md) | `separacao.carrinho.reconferirTudo.listen` `separacao.carrinho.separarTudo.listen` |
+| <a id="recuperação-de-sp-e-f9"></a>[Recuperação SP e F9 por UUID](integracao/recuperacao-sp-f9.md) | `separacao.falta.cobertura` `separacao.falta.correcao.resolver` `separacao.falta.registro.resolver` `separacao.item.bipar.resolver` |
+| [Impressão de ticket](integracao/impressao.md) | `separar.estoque.item.impresso.consulta` |
+| <a id="exclusão-física-e-saldo"></a>Lixeira de [SP](integracao/bipagem.md#exclusão-física-e-saldo) ou [QE](integracao/cancelamento-carrinho.md) | `separacao.item.delete` |
+| <a id="bipagem-individual"></a>[Bipagem SP](integracao/bipagem.md) | `separacao.item.bipar` `separacao.item.insert.listen` `separar.item.consulta.update.listen` `separar.item.select` |
+| <a id="recuperação-pelo-f11-do-desktop"></a>[F11 remoto e sobras pendentes](integracao/recuperacao-f11.md) | `separacao.carrinho.recuperar.bloqueios` `separacao.carrinho.recuperar.itens.listen` `separacao.carrinho.recuperar.listen` |
+| <a id="salvamento-transacional"></a>[Salvar o carrinho SE](integracao/salvamento.md) | `separacao.carrinho.salvar` `separacao.carrinho.salvar.listen` |
 | <a id="pré-requisitos-por-operação"></a>[Compatibilidade e migrações por operação](integracao/requisitos.md) | Versões e recursos |
-| <a id="falta-de-estoque-no-exp"></a><a id="registro-e-correção"></a><a id="gravação-sem-resposta"></a>[F9, registro, correção e recuperação de QE](integracao/falta-estoque.md) | `separacao.falta.registro` |
-| <a id="cancelamento-de-qe-e-do-carrinho"></a><a id="cancelamento-no-servidor-1140"></a>[Excluir QE ou cancelar carrinho SE](integracao/cancelamento-carrinho.md) | `separacao.carrinho.cancelar` |
+| <a id="falta-de-estoque-no-exp"></a><a id="registro-e-correção"></a><a id="gravação-sem-resposta"></a>[F9, registro, correção e avisos de QE](integracao/falta-estoque.md) | `separacao.falta.contexto` `separacao.falta.correcao` `separacao.falta.correcao.contexto` `separacao.falta.correcao.listen` `separacao.falta.registro` `separacao.falta.registro.listen` `separacao.item.delete.listen` |
+| <a id="cancelamento-de-qe-e-do-carrinho"></a><a id="cancelamento-no-servidor-1140"></a>[Excluir QE ou cancelar carrinho SE](integracao/cancelamento-carrinho.md) | `separacao.carrinho.cancelar` `separacao.carrinho.cancelar.listen` |
+
+## Consultas e caminhos de repositório
+
+Consulte os [filtros e limites](integracao/consultas.md).
+Estes nomes também aparecem em verificações que impedem o envio de CRUD.
+
+| Objeto | Identificadores |
+| --- | --- |
+| Separação | `separar.select` `separar.insert` `separar.update` `separar.delete` |
+| Demanda e unidade | `separar.item.consulta` `separar.item.unidade.medida.consulta` |
+| Leituras | `separacao.item.consulta` `separacao.item.resumo.consulta` `separacao.item.select` |
+| Proteção dos caminhos antigos de bipagem | `separacao.item.insert` `separacao.item.update` |
+| Conferência | `conferir.select` `conferir.insert` `conferir.update` `conferir.delete` |
+| Itens de conferência | `conferir.item.select` `conferir.item.insert` `conferir.item.update` `conferir.item.delete` |
+| Carrinho | `carrinho.consulta` `carrinho.conferir.consulta` `carrinho.select` `carrinho.insert` `carrinho.update` `carrinho.delete` |
+| Percurso | `carrinho.percurso.select` `carrinho.percurso.insert` `carrinho.percurso.update` `carrinho.percurso.delete` |
+| Estágio | `carrinho.percurso.estagio.consulta` `carrinho.percurso.estagio.select` `carrinho.percurso.estagio.insert` `carrinho.percurso.estagio.update` `carrinho.percurso.estagio.delete` |
+| Estágio de expedição | `expedicao.percurso.estagio.select` `expedicao.percurso.estagio.insert` `expedicao.percurso.estagio.update` `expedicao.percurso.estagio.delete` |
+| Agrupamento | `carrinho.percurso.agrupamento.consulta` `carrinho.percurso.agrupamento.select` `carrinho.percurso.agrupamento.insert` `carrinho.percurso.agrupamento.update` `carrinho.percurso.agrupamento.delete` |
+| Auditoria | `expedicao.cancelamento.select` `expedicao.cancelamento.insert` `expedicao.cancelamento.update` `expedicao.cancelamento.delete` |
+| Produto e setor | `estoque.produto.consulta` `setor.estoque.select` `setor.estoque.insert` `setor.estoque.update` `setor.estoque.delete` |
 
 ## Canais e envelopes
 

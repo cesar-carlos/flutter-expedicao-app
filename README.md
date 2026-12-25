@@ -70,6 +70,8 @@ Para homologar falta de estoque, siga a [preparação do roteiro](docs/separacao
 Execute os comandos na raiz com os arquivos de ambiente preparados.
 
 ```text
+python tool/verify_docs.py
+python -m unittest discover -s tool -p "test_verify_docs.py"
 flutter --version
 flutter pub get --enforce-lockfile
 dart run tool/verify_no_utf8_mojibake.dart
@@ -77,8 +79,9 @@ flutter analyze --fatal-infos --fatal-warnings
 flutter test
 ```
 
-O job `analyze` verifica o lockfile, a codificação, a análise estática e os
-testes de `test/`. O job `android` executa os testes nativos. No PowerShell,
+Os dois primeiros comandos exigem Git e Python 3.9 ou superior, sem instalar
+pacotes. O job `analyze` valida primeiro a [documentação e seus índices](.cursor/rules/rules_authoring.mdc#documentação-por-implementação).
+Depois verifica o lockfile, a codificação, a análise estática e os testes de `test/`. O job `android` executa os testes nativos. No PowerShell,
 use o wrapper a partir da pasta Android.
 
 ```powershell

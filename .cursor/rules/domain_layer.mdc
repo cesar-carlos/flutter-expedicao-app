@@ -54,12 +54,4 @@ Como referencia de implementacao, consulte
   exaustivo
 - nao crie outra classe base paralela a `AppFailure`
 
-```dart
-sealed class SaveSeparationFailure extends AppFailure {
-  const SaveSeparationFailure({required super.message});
-}
-
-final class SaveSeparationEmpty extends SaveSeparationFailure {
-  const SaveSeparationEmpty() : super(message: 'Separacao sem itens');
-}
-```
+[Exemplo de falha](../../docs/exemplos-dart.md#falhas-de-domínio)

@@ -14,6 +14,7 @@ adjacentes apenas se o comportamento depender delas.
 | QR, Base64, JSON e câmera | [Dados do ERP](integracao/login.md) | [Leitura](../lib/ui/screens/qrcode_login_screen.dart) · [Parser](../lib/domain/models/user/system_qrcode_data.dart) | [QR](../test/domain/models/system_qrcode_data_test.dart) · [Tela](../test/ui/screens/qrcode_login_screen_test.dart) |
 | Login manual ou por QR | [Autenticação](integracao/login.md#escolha-da-empresa-e-primeiro-vínculo) | [Sessão](../lib/presentation/viewmodels/auth_viewmodel.dart) · [Cadastro QR](../lib/domain/usecases/user/register_via_qrcode_usecase.dart) | [Login](../test/domain/viewmodels/auth_viewmodel_test.dart) · [QR](../test/domain/usecases/user/register_via_qrcode_usecase_test.dart) |
 | Primeiro vínculo, empresa e CaixaOperador | [Perfil e setores](integracao/login.md#perfil-confirmado-e-paginação) | [Seleção](../lib/presentation/viewmodels/user_selection_viewmodel.dart) · [API](../lib/data/services/user_system_api_service.dart) | [Vínculo](../test/presentation/viewmodels/user_selection_integration_contract_test.dart) · [Perfil](../test/data/services/user_system_api_service_test.dart) |
+| Edição de perfil, foto e senha | [Atualização da conta](integracao/login.md#edição-de-perfil) | [Tela](../lib/ui/screens/profile_screen.dart) · [ProfileViewModel](../lib/presentation/viewmodels/profile_viewmodel.dart) | [Foto e sessão](../test/presentation/viewmodels/profile_viewmodel_test.dart) |
 | Troca de operador ou servidor, reconexão e revogação | [Sessão e fila](integracao/sessao.md) | [Sessão local](../lib/data/services/user_session_service.dart) · [Acesso](../lib/domain/services/operator_access.dart) | [Restauração](../test/data/services/user_session_integrity_test.dart) · [Revogação](../test/data/services/queue_revocations_test.dart) |
 
 <a id="operar-e-homologar"></a>
@@ -22,11 +23,10 @@ adjacentes apenas se o comportamento depender delas.
 
 | Ajuste | Rota de leitura |
 | --- | --- |
-| Próxima Separação, botão, retomada e vínculo | [Fila por setor](proxima_separacao/regras_negocio_e_implementacao.md) · [Coordenador](../lib/presentation/coordinators/next_separation_coordinator.dart) · [Teste](../test/presentation/coordinators/next_separation_coordinator_test.dart) |
-| Lista, abertura, permissões, cancelamento ERP e F11 | [Acesso ao documento e ao carrinho](separacao/README.md#acesso-e-bloqueios) |
-| Picking, scanner, diálogos, F7, F8, F9, QE e saldos | [Coleta e falta de estoque](separacao/README.md#coleta-e-falta-de-estoque) |
-| Salvar, cancelar, F6, F10, F12 e pendências do carrinho | [Fechamento e recuperação](separacao/README.md#fechamento-e-recuperação) |
-| Buscar pelo canal HTTP ou Socket.IO | [Índice de contratos](socket.md) · [Transporte](../lib/core/network/socket_request_helper.dart) · [Teste](../test/core/network/socket_request_helper_test.dart) |
+| Próxima Separação, lista, vínculo, abertura, permissões, ERP e F11 | [Acesso e bloqueios](separacao/README.md#acesso-e-bloqueios) |
+| Picking, scanner, teclado, prateleira, diálogos, F7, F8, F9, QE e saldos | [Coleta e falta de estoque](separacao/README.md#coleta-e-falta-de-estoque) |
+| Salvar, impressão, cancelar, F6, F10, F12 e pendências do carrinho | [Fechamento e recuperação](separacao/README.md#fechamento-e-recuperação) |
+| Buscar por canal HTTP ou Socket.IO | [Índice de contratos](socket.md) |
 
 ## Interface e infraestrutura
 
@@ -35,12 +35,14 @@ adjacentes apenas se o comportamento depender delas.
 | Tema, responsividade, componentes | [Design](../.cursor/rules/ui_ux_design.mdc) · [Reuso](../.cursor/rules/shared_components.mdc) | [Tema](../lib/core/theme/) · [Widgets comuns](../lib/ui/widgets/common/) | [Controles](../test/ui/widgets/common/shared_controls_test.dart) |
 | Avisos, sessão encerrada e rotas de diálogo | [Emergência](integracao/emergencia.md) | [Host](../lib/ui/widgets/common/servidor_emergencia_host.dart) · [Rotas](../lib/ui/widgets/common/dialog_routes.dart) | [Avisos](../test/ui/widgets/common/servidor_emergencia_host_test.dart) · [Navegação](../test/ui/widgets/separation_dialog_navigation_test.dart) |
 | Leitor físico e modo de entrada | [Broadcast Android](scanner-broadcast-android.md) | [Leitor](../lib/core/services/barcode_scanner_service.dart) · [Modo](../lib/core/services/scanner_mode_coordinator.dart) | [Leitura](../test/core/services/barcode_scanner_service_test.dart) · [Modo](../test/core/services/scanner_mode_coordinator_test.dart) |
+| Impressora padrão, configuração e rede TCP | [Preferências e conexão](integracao/impressao.md#configuração-da-impressora) | [Configuração](../lib/ui/widgets/config/printer_config_form.dart) · [Preferências](../lib/presentation/viewmodels/controllers/printer_preferences_controller.dart) · [TCP](../lib/infrastructure/services/thermal_printer_tcp_service.dart) | [Configuração](../test/domain/viewmodels/config_viewmodel_printer_test.dart) · [TCP](../test/infrastructure/services/thermal_printer_tcp_service_test.dart) |
+| Transporte Socket.IO | [Envelopes](socket.md#canais-e-envelopes) | [SocketRequestHelper](../lib/core/network/socket_request_helper.dart) | [Requisições](../test/core/network/socket_request_helper_test.dart) |
 | Atualização do aplicativo | [Ambiente e versão](app-update.md) | [Repositório](../lib/data/repositories/app_update_repository_impl.dart) | [Atualização](../test/domain/usecases/check_app_update_usecase_test.dart) |
 
 ## Preparar e validar
 
 - [Ambiente](../README.md#pré-requisitos) · [Validação local e CI](../README.md#validação-local-e-ci) · [Regras por mudança](../.cursor/rules/rules_index.mdc)
-- [Arquitetura](../.cursor/rules/architecture.mdc) · [Injeção de dependências](../lib/di/README.md) · [Testes de modelos](../test/domain/models/README.md)
+- [Exemplos de Dart sob demanda](exemplos-dart.md) · [Arquitetura](../.cursor/rules/architecture.mdc) · [Injeção de dependências](../lib/di/README.md) · [Testes de modelos](../test/domain/models/README.md)
 - Para homologação do F9, escolha um [cenário manual](separacao/falta-estoque-teste-manual.md#escolha-do-cenário). Para suporte, veja [pendências bloqueadas](separacao/bipagem-f9.md#pendência-sem-recuperação-automática).
 
 ## Distribuir

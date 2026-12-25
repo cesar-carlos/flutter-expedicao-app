@@ -1,22 +1,12 @@
 ---
 description: Flutter Widgets - composicao, estado local, layout e performance
-globs: ["lib/ui/screens/**/*.dart", "lib/ui/widgets/**/*.dart", "lib/ui/wrappers/**/*.dart"]
+globs: ["lib/ui/screens/**/*_screen.dart", "lib/ui/widgets/**/*_widget.dart", "lib/ui/wrappers/**/*_wrapper.dart"]
 alwaysApply: false
 ---
 
 # Flutter Widgets
 
-## Escopo
-
-Este arquivo e a fonte de verdade para codigo de widgets:
-
-- estrutura e composicao de widgets
-- estado local de UI
-- layout e responsividade no codigo
-- performance de build e renderizacao
-
-Nao repita aqui regras de design system e UX de tela. Para isso, use
-`ui_ux_design.mdc`.
+<a id="escopo"></a>
 
 ## Composicao e estrutura
 
@@ -25,7 +15,6 @@ Nao repita aqui regras de design system e UX de tela. Para isso, use
 - mantenha `build()` legivel e raso
 - nao retorne `Widget` de funcoes auxiliares quando uma classe privada
   ou construtor direto resolver melhor
-- prefira composicao a heranca
 
 ## God widget
 
@@ -54,10 +43,7 @@ A tela compoe regioes. Ela nao implementa cada regiao no mesmo
 - descarte `FocusNode`, controllers, timers, streams e subscriptions
 - separe logica de negocio do estado visual
 
-## Reutilizacao e especializacao
-
-Consulta, promocao, wrappers e evolucao de componentes seguem
-`shared_components.mdc`.
+<a id="reutilizacao-e-especializacao"></a>
 
 ## Padroes de composicao
 
@@ -102,16 +88,10 @@ Consulta, promocao, wrappers e evolucao de componentes seguem
 - formularios, semantica, alvos de toque e teclado seguem
   `ui_ux_design.mdc`
 
+<a id="referencias-cruzadas"></a>
+
 ## Estado global e navegacao
 
 - estado global deve seguir o padrao oficial do projeto
-- widgets nao devem concentrar logica de negocio
 - navegacao deve seguir o padrao definido em
   `dependencies_patterns.mdc`
-
-## Referencias Cruzadas
-
-- design system, acessibilidade e estados de tela: `ui_ux_design.mdc`
-- criacao e evolucao de componentes compartilhados:
-  `shared_components.mdc`
-- estilo Dart e tooling: `coding_style.mdc`

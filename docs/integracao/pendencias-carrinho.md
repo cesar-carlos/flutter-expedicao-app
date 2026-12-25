@@ -5,8 +5,7 @@ uma pendência por servidor, operador, empresa e documento. A confirmação
 vale apenas na sessão em que foi preparada. Se a conexão ou o operador
 mudar antes da emissão, o coletor exige nova confirmação e apaga somente
 a pendência que comprovadamente não chegou à emissão. A partir da tentativa
-de emissão, uma resposta incerta exige releitura. A bipagem também verifica
-o operador e a sessão original antes de gravar.
+de emissão, uma resposta incerta exige releitura.
 
 A restauração da sessão, o login e cada reconexão iniciam a recuperação mesmo sem telas
 de separação abertas. A troca de operador ou servidor invalida consultas e
@@ -27,8 +26,9 @@ nova confirmação, o estágio precisa ser o último uso. Na recuperação de
 um estágio encerrado, aceita reutilização SE ou CO somente se o uso posterior
 começar depois do encerramento original e o cadastro corresponder ao uso
 mais recente. Se o último estágio SE estiver separado, o coletor consulta
-o progresso do documento desse estágio. Exige cadastro LIBERADO em CP
-separada integral ou parcialmente e SEPARADO nos demais casos válidos.
+o progresso do documento desse estágio e aplica as
+[regras de cadastro e avanço do percurso](finalizacao-separacao.md#avisos-reconexão-e-avanço-do-percurso).
+
 Mesmo sem reutilização, o encerramento deve ter horário válido e não pode
 anteceder a abertura. Horários simultâneos entre usos, sobrepostos ou inválidos mantêm o
 bloqueio. Os itens e a auditoria continuam vinculados ao estágio original.
@@ -89,12 +89,9 @@ um desagrupamento. CONFERIDO exige ausência de vínculo ativo como origem.
 
 O servidor compara o saldo físico gravado com a soma exata de SP e FN
 de todos os estágios válidos do documento. Divergência mantém a pendência.
-Os avisos `separacao.falta.registro.listen` e `separacao.falta.correcao.listen`
-trazem Session, ResponseIn e uma Mutation com CodEmpresa, CodSepararEstoque,
-Item e Operacao. Revisar por documento também em `separacao.item.delete.listen`
-com situação QE. Avisos repetidos são deduplicados por geração de conexão.
-O aviso apenas inicia uma leitura. A decisão continua dependendo do UUID
-de fechamento e das provas atuais do servidor.
+Os [avisos de QE](falta-estoque.md#avisos-de-outras-sessões) iniciam a
+revisão por documento, com deduplicação por geração de conexão.
+A decisão continua dependendo do UUID de fechamento e das provas atuais.
 
 ## Quando liberar nova confirmação
 

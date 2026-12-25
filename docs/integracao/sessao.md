@@ -9,11 +9,9 @@ Cadastros duplicados na mesma empresa exigem revisão.
 ## Entrada e troca de operador
 
 Ao iniciar outro login, o coletor descarta imediatamente a credencial
-anterior, mesmo se a nova senha for rejeitada. A atualização de perfil
-envia apenas foto e eventual senha. O primeiro vínculo envia
-o usuário e a empresa selecionada. Alterações concorrentes do cadastro
-exigem releitura. A confirmação do perfil atual é obrigatória para liberar
-as operações, mesmo com dados em disco.
+anterior, mesmo se a nova senha for rejeitada. Alterações concorrentes do
+cadastro exigem releitura. Confirme o perfil mesmo com dados em disco.
+Veja as regras de [edição da conta](login.md#edição-de-perfil).
 
 Ao mudar endereço, porta ou protocolo, ou restaurar a configuração do servidor,
 o coletor encerra a sessão e invalida os dados de usuário em cache. Faça novo

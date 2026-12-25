@@ -5,26 +5,22 @@ alwaysApply: true
 
 # Índice de regras
 
-Após `global_guardrails.mdc`, leia só as seções dos assuntos afetados.
-Para localizar o guia, o código e o teste sem abrir os índices inteiros,
-substitua F9 pelo termo da tarefa e busque na raiz do projeto.
+Após `global_guardrails.mdc`, busque o termo ou arquivo em `snake_case`
+nos índices. Leia só as seções aplicáveis, mesmo sem associação automática.
 
 ```text
-rg -i "F9" docs/README.md docs/separacao/README.md docs/socket.md
+rg -i -F "F9" docs/README.md docs/separacao/README.md docs/socket.md
 ```
 
-Amplie a leitura ao cruzar uma camada, mudar outro comportamento ou
-encontrar dúvida de contrato. Evite seguir referências em cadeia.
+Combine as linhas pertinentes. Prioridade em caso de conflito — camada
+ou escopo, técnica transversal, geral e por último este índice.
 
 ## Seleção por mudança
 
-Os nomes abaixo são arquivos desta pasta. Combine as linhas aplicáveis.
-Precedência em caso de conflito — regra da camada ou escopo, técnica
-transversal, geral e por último este índice.
-
 | Se a tarefa envolve | Consulte |
 | --- | --- |
-| Dart em `lib/`, `test/` ou `integration_test/` | `coding_style.mdc` (Tooling e seções pertinentes), `general_rules.mdc` |
+| Alteração Dart | `dart_tooling.mdc` e as seções pertinentes de `coding_style.mdc` |
+| Comentários, extração e duplicação | `general_rules.mdc` |
 | Camadas, fluxo ou importações entre pastas | `architecture.mdc`, `clean_architecture.mdc` |
 | Responsabilidades e padrões de classe | `design_patterns.mdc`, `solid_principles.mdc` |
 | Nomes, arquivos, contratos, Result ou injeção | `coding_conventions.mdc` |
@@ -36,7 +32,8 @@ transversal, geral e por último este índice.
 | Bibliotecas, rotas, DI, persistência, rede ou `pubspec.yaml` | `dependencies_patterns.mdc` e, se mudar o SDK, `coding_style.mdc` |
 | Consulta ou evento Socket.IO em qualquer camada | Contrato Socket.IO em `dependencies_patterns.mdc` e operação em [docs/socket.md](../../docs/socket.md) |
 | Testes em `test/` ou `integration_test/` | `testing.mdc` |
-| Documentação, regras, `AGENTS.md` ou skills | `rules_authoring.mdc` |
+| Documentação e exemplos | `general_rules.mdc` e seção Documentação por implementação de `rules_authoring.mdc` |
+| Regras, `AGENTS.md` ou skills | `rules_authoring.mdc` |
 
 As skills locais ficam em `.agents/skills/`. Confira a compatibilidade com
 as regras acima. Para localização preserve `l10n.yaml` e `lib/l10n/`.
