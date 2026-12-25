@@ -1,10 +1,7 @@
 # Sessão, reconexão e credencial da fila
 
-O [contrato de login](login.md) mantém uma conta
-global com perfil de operação por empresa e usuário. A lista de separações
-filtra a empresa confirmada na consulta, na paginação e nos avisos. O
-login por senha com várias empresas exige o QR da empresa desejada.
-Cadastros duplicados na mesma empresa exigem revisão.
+Após a [escolha da empresa](login.md#escolha-da-empresa-e-primeiro-vínculo),
+a lista filtra a empresa confirmada na consulta, na paginação e nos avisos.
 
 ## Entrada e troca de operador
 
@@ -66,6 +63,5 @@ o operador inicial volta ao coletor depois de outra pessoa.
 
 ## Onde conferir
 
-- [Sessão local](../../lib/data/services/user_session_service.dart) e [integridade](../../test/data/services/user_session_integrity_test.dart)
-- [Acesso às operações](../../lib/domain/services/operator_access.dart) e [troca de sessão](../../lib/domain/services/session_generation.dart)
-- [Credencial](../../lib/data/services/queue_operator.dart), [revogação](../../lib/data/services/queue_revocations.dart) e [testes de entrega](../../test/data/services/queue_revocations_test.dart)
+- [Índice de acesso e sessão com regressões por tarefa](../README.md#acesso-e-sessão)
+- [Geração da sessão](../../lib/domain/services/session_generation.dart)

@@ -17,11 +17,9 @@ e o setor antes de emitir. Um pedido antigo não acompanha a troca de sessão.
 
 ## Identidade e reconexão
 
-O login HTTP solicita a credencial da fila com o cabeçalho `X-Fila: 1`.
-O coletor mantém a chave em memória e envia no envelope `Operador` com
-`Id` e `Mac`, vinculados ao socket, ao pedido e aos dados da atribuição.
-O cadastro por QR confirma o login antes de salvar a sessão. Um QR de
-outro operador, uma sessão inativa ou um vínculo divergente impede a operação.
+Com a [credencial do login](../integracao/login.md#escolha-da-empresa-e-primeiro-vínculo)
+em memória, o coletor envia `Operador` com `Id` e `Mac` vinculados ao
+socket, ao pedido e aos dados da atribuição.
 
 Após queda de rede, toque novamente em **Próxima Separação**. A nova
 assinatura usa a conexão atual. Após reinício do aplicativo ou servidor,
@@ -97,10 +95,18 @@ exige revisão. Para uma tarefa livre inválida, a fila procura outra elegível.
 
 ## Abertura manual e inclusão de carrinho
 
+Ao tocar na lista, a tela confirma o perfil e a empresa. Com setor positivo,
+consulta o vínculo antes de abrir o documento.
+Essa entrada não solicita atribuição pela fila.
+
+### Vínculo por setor
+
 Para operadores com setor, o coletor consulta `separar.usuario.setor.consulta`
 por empresa, documento e setor. Exige uma única linha e compara o responsável
 com o operador da sessão. A lista geral de usuários do documento pode incluir
 colegas de outros setores. A abertura manual sem setor segue o fluxo administrativo.
+
+### Conclusão do setor
 
 Em [Itens da separação](../../lib/ui/screens/separation_items_screen.dart),
 a inclusão exige uma nova consulta do documento e situação `AGUARDANDO`

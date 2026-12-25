@@ -23,7 +23,7 @@ Uma foto inválida em `pending_se_scans` fica bloqueada para revisão.
 Uma leitura removida depois da gravação nunca é recriada.
 
 Na revisão, some os físicos do estágio e confira a leitura por sua chave
-exata. A cobertura usa o setor **atual** do operador e o item solicitado.
+exata. Confira a [cobertura QE](recuperacao-sp-f9.md#cobertura-qe).
 Para o produto único da bipagem, o servidor compara o físico da demanda
 com a soma de SP e FN em todos os estágios válidos. O aviso distingue
 bipagem aplicada, não aplicada, encerrada ou removida posteriormente.

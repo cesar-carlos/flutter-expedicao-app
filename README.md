@@ -22,15 +22,8 @@ A restrição `environment.sdk: ^3.9.0` define o limite inferior da linguagem
 Dart. Para reproduzir a resolução das dependências, use o Flutter dos dois
 jobs do [CI](.github/workflows/ci.yml) e o [lockfile](pubspec.lock) versionado.
 
-**Antes de distribuir esta revisão**, verifique os [requisitos do servidor](docs/integracao/requisitos.md)
-em todas as instâncias. Mesmo sem faltas, o coletor usa a [bipagem da V51](docs/integracao/bipagem.md),
-o salvamento transacional e a recuperação por UUID. O instalador 1.1.40
-original cobre apenas parte desses recursos.
-
-O registro e a correção de faltas ficam desativados no APK de release padrão.
-Para homologar essas operações, use uma compilação de depuração ou siga o
-[roteiro de teste](docs/separacao/falta-estoque-teste-manual.md#preparação)
-com `--dart-define=FALTA_ESTOQUE_TESTE=true`.
+Antes de distribuir ou habilitar o F9 para homologação, confira os
+[requisitos do servidor e do APK](docs/integracao/requisitos.md).
 
 <a id="configuracao"></a>
 
@@ -67,7 +60,9 @@ Para homologar falta de estoque, siga a [preparação do roteiro](docs/separacao
 
 ## Validação local e CI
 
-Execute os comandos na raiz com os arquivos de ambiente preparados.
+Execute na raiz. Para alterações apenas em guias, regras ou índices,
+os dois primeiros comandos bastam. Exigem Git e Python 3.9 ou superior.
+Prepare os arquivos de ambiente antes de executar o Flutter.
 
 ```text
 python tool/verify_docs.py
@@ -79,8 +74,8 @@ flutter analyze --fatal-infos --fatal-warnings
 flutter test
 ```
 
-Os dois primeiros comandos exigem Git e Python 3.9 ou superior, sem instalar
-pacotes. O job `analyze` valida primeiro a [documentação e seus índices](.cursor/rules/rules_authoring.mdc#documentação-por-implementação).
+O job `analyze` verifica a [integridade da documentação](.cursor/rules/rules_authoring.mdc#verificação-local-e-ci)
+e executa as regressões dos índices antes de instalar o Flutter.
 Depois verifica o lockfile, a codificação, a análise estática e os testes de `test/`. O job `android` executa os testes nativos. No PowerShell,
 use o wrapper a partir da pasta Android.
 

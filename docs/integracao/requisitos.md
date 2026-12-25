@@ -1,10 +1,13 @@
 # Pré-requisitos por operação
 
-O acesso à tela e à rota de falta de estoque (F9) exige debug ou `--dart-define=FALTA_ESTOQUE_TESTE=true`.
-Conferir também a versão instalada do servidor e a linhagem da base.
-Os marcos abaixo indicam quando cada recurso entrou no contrato. Para o
-código atual, verificar em todas as instâncias os canais de recuperação
-da V51 e a consulta de cobertura, inclusive após uma reconexão.
+Antes de distribuir o coletor, homologue o servidor em todas as instâncias.
+Confira a versão e a linhagem da base. Os marcos abaixo indicam a introdução
+de cada recurso. O instalador 1.1.40 original cobre apenas parte deles.
+
+O registro e a correção de faltas exigem debug ou
+`--dart-define=FALTA_ESTOQUE_TESTE=true`. No APK padrão, a tela e a rota
+ficam desabilitadas. Mesmo com F9 desligado, teste bipagem, recuperação
+por UUID após reconexão, salvamento e cancelamento sem QE em duas sessões.
 
 | Operação | O que conferir no servidor |
 | --- | --- |

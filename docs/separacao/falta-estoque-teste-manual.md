@@ -29,8 +29,7 @@ Consulte a [preparação](#preparação) e o cenário do ajuste. Registre o resu
 - Registrar as versões do coletor e do servidor, a base, a origem do documento
   e as migrações verificadas. Conferir os [pré-requisitos por operação](../integracao/requisitos.md)
   antes do ensaio, inclusive para carrinhos sem faltas.
-- Usar debug ou build com `--dart-define=FALTA_ESTOQUE_TESTE=true`.
-  Release normal deve manter a ação indisponível.
+- Testar o lançamento com o F9 habilitado e conferir que o APK padrão oculta a ação.
 - Preparar usuário A com setor permitido e usuário B para testar autoria.
 - Abrir documento SEPARANDO, percurso EM SEPARACAO e estágio SEPARANDO.
 - Preparar uma linha de 10 unidades solicitadas e coletar 7 físicas.

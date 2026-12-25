@@ -14,8 +14,7 @@ A edição exige uma resposta atual para a empresa e a separação, com
 `Bloqueado=false` e `Situacao` igual a `AGUARDANDO` ou `SEPARANDO`.
 A regra vale também após expiração, aborto e reconexão e antes de cada envio.
 Uma releitura do documento em situação incompatível invalida consultas de
-liberação em andamento. A tela permite consultar novamente. A resolução de
-pendências por UUID continua disponível sem reenviar a gravação.
+liberação em andamento.
 
 O bloqueio suspende a abertura, a edição e o scanner daquele documento na
 empresa e no servidor atuais. Invalida também ações que aguardavam envio.
@@ -79,11 +78,8 @@ o cadastro, o percurso e o estágio. Mostra a abertura confirmada ou orienta
 a conferir o percurso quando o resultado for incerto. O operador deve voltar
 à separação para atualizar a lista. A tela interrompida não abre outro carrinho.
 
-O coletor guarda o código de login na pendência local de falta, fora do
-comando Socket.IO. A verificação manual exige o login, o operador, a empresa,
-o setor e a linha originais no mesmo servidor. Registros antigos sem login
-permanecem armazenados e exigem conferência no servidor. O coletor não atribui
-essas pendências ao usuário que estiver conectado.
+Para verificar uma falta interrompida, siga as
+[regras de identidade e recuperação](recuperacao-sp-f9.md#sequência-de-recuperação).
 
 ## Cancelamento definitivo e pendências
 

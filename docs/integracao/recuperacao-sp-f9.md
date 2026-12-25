@@ -24,14 +24,29 @@ e as [pendências de fechamento](pendencias-carrinho.md) têm fluxos próprios.
 3. `Aplicada=true` confirma a tentativa histórica. `false` impede sua execução
    tardia. Uma resposta ausente ou divergente mantém a pendência. Grave a
    decisão no Hive antes de reler. Com decisão íntegra, repita apenas leituras.
-4. Confira o estágio, o saldo e a cobertura das marcas QE de todos os carrinhos.
-   A consulta verifica autoria e vínculo com a linha. Antes de baixar a pendência,
+4. Confira a [cobertura QE](#cobertura-qe). Antes de baixar a pendência,
    aguarde a atualização do documento e das grades abertas de itens, picking
    e produtos separados. Recarga adiada, substituída ou com erro mantém o bloqueio.
 5. O aviso só pode ser apresentado e reconhecido após a baixa do mesmo UUID,
    inclusive se o aplicativo reiniciar entre as gravações. Permanece no Hive
    até **Entendi**, para o login, usuário e empresa originais na mesma base.
    Avisos inválidos ficam preservados para diagnóstico sem interromper a fila.
+
+## Cobertura QE
+
+[ScanReview](../../lib/data/repositories/scan_review.dart) confere as leituras
+do estágio e consulta `separacao.falta.cobertura` para todos os carrinhos.
+Envie em `Where` as cinco chaves `CodEmpresa`, `CodSepararEstoque`,
+`Item` da linha solicitada, `CodUsuario` e `CodSetorEstoqueUsuario`.
+Na SP use o setor **atual**. No F9 exija o setor **original**.
+
+Exija uma única linha com exatamente `CodEmpresa`, `CodSepararEstoque`,
+`Item`, `CodProduto`, `CodUnidadeMedida` e `Falta` textual com quatro casas.
+A identidade e a falta devem coincidir com a demanda relida. O servidor
+confere as marcas, autoria e vínculo. O coletor repete a leitura da linha
+e da situação do estágio para detectar alterações concorrentes. Se a sessão,
+as quantidades ou a situação mudarem, preserve a pendência.
+Veja os [testes das duas operações](../../test/data/datasources/pending_scans_test.dart).
 
 ## Concorrência
 

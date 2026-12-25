@@ -5,14 +5,7 @@ alwaysApply: true
 
 # Guardrails Globais
 
-## Escopo
-
-Este arquivo mantem apenas as restricoes que precisam ficar sempre em
-contexto.
-
-Use `rules_index.mdc` para localizar a regra dona de cada assunto.
-
-## Guardrails do repositorio
+<a id="escopo"></a><a id="guardrails-do-repositorio"></a>
 
 - nunca faca commit, push ou crie documentacao nova sem pedido explicito
   do usuario
@@ -31,8 +24,4 @@ Use `rules_index.mdc` para localizar a regra dona de cada assunto.
 - script documentado e Python; o release e `python create-release.py`
 - nao crie script PowerShell
 
-## Referencias
-
-- `rules_index.mdc`
-- `general_rules.mdc`
-- `testing.mdc`
+<a id="referencias"></a>

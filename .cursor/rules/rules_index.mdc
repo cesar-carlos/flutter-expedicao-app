@@ -5,8 +5,8 @@ alwaysApply: true
 
 # Índice de regras
 
-Após `global_guardrails.mdc`, busque o termo ou arquivo em `snake_case`
-nos índices. Leia só as seções aplicáveis, mesmo sem associação automática.
+Após `global_guardrails.mdc`, busque a tarefa ou o arquivo nos índices.
+Abra só a linha encontrada e as seções aplicáveis, inclusive sob demanda.
 
 ```text
 rg -i -F "F9" docs/README.md docs/separacao/README.md docs/socket.md
@@ -30,7 +30,7 @@ ou escopo, técnica transversal, geral e por último este índice.
 | Visual, tema, acessibilidade ou responsividade | `ui_ux_design.mdc` |
 | Criar, reutilizar ou alterar componente compartilhado | `shared_components.mdc` |
 | Bibliotecas, rotas, DI, persistência, rede ou `pubspec.yaml` | `dependencies_patterns.mdc` e, se mudar o SDK, `coding_style.mdc` |
-| Consulta ou evento Socket.IO em qualquer camada | Contrato Socket.IO em `dependencies_patterns.mdc` e operação em [docs/socket.md](../../docs/socket.md) |
+| HTTP ou Socket.IO | [Operação](../../docs/socket.md) e, para sockets, seção Contrato Socket.IO de `dependencies_patterns.mdc` |
 | Testes em `test/` ou `integration_test/` | `testing.mdc` |
 | Documentação e exemplos | `general_rules.mdc` e seção Documentação por implementação de `rules_authoring.mdc` |
 | Regras, `AGENTS.md` ou skills | `rules_authoring.mdc` |

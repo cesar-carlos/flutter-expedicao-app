@@ -9,6 +9,9 @@ from collections import Counter, defaultdict
 from pathlib import Path
 from urllib.parse import unquote
 
+from doc_contracts import CHANNEL, HTTP, dart_contracts, http_routes
+from doc_policy import check_context
+
 ROOT = Path(__file__).resolve().parents[1]
 RULES = ".cursor/rules/"
 RULE_INDEX = RULES + "rules_index.mdc"
@@ -20,11 +23,7 @@ GUIDES = ("docs/integracao/", "docs/proxima_separacao/")
 LINK = re.compile(r"\[[^\]]*\]\(([^)]*)\)")
 RULE = re.compile(r"`([\w-]+\.mdc)`")
 CODE = re.compile(r"`([^`\n]+)`")
-CHANNEL = (
-    r"(?:(?:separacao|separar|conferencia|conferir|servidor)(?:\.[a-zA-Z]\w*)+"
-    r"|(?:carrinho|expedicao|estoque|setor)(?:\.\w+)*\.(?:consulta|select|insert|update|delete|listen))"
-)
-LITERAL = re.compile(r"""['"](""" + CHANNEL + r""")['"]""")
+ALIAS = re.compile(r"""<a\s+(?:id|name)=["']([^"']+)["']""")
 
 
 def repository_files() -> dict[str, str]:
@@ -36,9 +35,7 @@ def repository_files() -> dict[str, str]:
     for name in paths:
         if not name or (ROOT / name).is_symlink() or not (ROOT / name).is_file():
             continue
-        document = name.endswith((".md", ".mdc")) and name.startswith(
-            ("docs/", RULES, "README.md", "AGENTS.md", "android/", "lib/", "test/")
-        )
+        document = name.endswith((".md", ".mdc"))
         source = name.startswith("lib/") and name.endswith(".dart")
         files[name] = (ROOT / name).read_text(encoding="utf8") if document or source else ""
     return files
@@ -57,10 +54,13 @@ def markdown_lines(text: str):
             yield number, line
 
 
-def anchors(text: str) -> set[str]:
+def anchors(text: str, path="", errors=None) -> set[str]:
     names = set()
     for _, line in markdown_lines(text):
-        names.update(re.findall(r"""<a\s+(?:id|name)=["']([^"']+)["']""", line))
+        for alias in ALIAS.findall(line):
+            if alias in names and errors is not None:
+                errors.append(f"{path}: âncora repetida {alias}")
+            names.add(alias)
         heading = re.match(r"^#{1,6}\s+(.+)", line)
         if heading:
             label = re.sub(r"\[([^\]]+)\]\([^)]+\)", r"\1", heading[1])
@@ -102,22 +102,39 @@ def check_row(path, line, test_paths):
 
 def validate(files: dict[str, str]) -> list[str]:
     errors = []
-    docs = {p: s for p, s in files.items() if p.endswith((".md", ".mdc")) and s}
-    headings = {p: anchors(s) for p, s in docs.items()}
+    docs = {p: s for p, s in files.items() if p.endswith((".md", ".mdc"))}
+    for path, content in docs.items():
+        if not content.strip():
+            errors.append(f"{path}: documento vazio")
+    headings = {p: anchors(s, p, errors) for p, s in docs.items()}
     folders = {d.as_posix() for path in files for d in Path(path).parents}
     tests = {p for p in files if p.startswith("test/") and p.endswith("_test.dart")}
     test_paths = tests | {d.as_posix() for p in tests for d in Path(p).parents}
     linked = defaultdict(set)
     channels = Counter()
-    required = set()
+    required, expected_http = dart_contracts(files, errors)
+    http = Counter()
+    tasks = {}
+    identifiers = {
+        p: {token for _, line in markdown_lines(t) for token in CODE.findall(line)}
+        for p, t in docs.items() if p.startswith(GUIDES)
+    }
+    guided = set()
     rows = Counter()
 
     for index in sorted(TABLES | {RULE_INDEX, SOCKET}):
-        if index not in docs:
+        if not docs.get(index, "").strip():
             errors.append(f"{index}: índice ausente ou vazio")
 
     for path, text in docs.items():
-        for n, line in markdown_lines(text):
+        catalog = False
+        lines = list(markdown_lines(text))
+        prose = "\n".join(CODE.sub("", line) for _, line in lines)
+        for match in LINK.finditer(prose):
+            if "\n" in match[0]:
+                n = lines[prose.count("\n", 0, match.start())][0]
+                errors.append(f"{path}:{n}: mantenha o link em uma linha")
+        for n, line in lines:
             where = f"{path}:{n}"
             if path.startswith(RULES):
                 for rule in RULE.findall(line):
@@ -139,18 +156,34 @@ def validate(files: dict[str, str]) -> list[str]:
                 elif target.startswith("test/") and target in folders and target not in test_paths:
                     errors.append(f"{where}: pasta sem testes {target}")
 
-            if path in TABLES and line.startswith("|"):
+            if path in TABLES and line.strip().startswith("|"):
+                line = line.strip()
+                task = line.split("|")[1].strip().casefold()
+                if task not in ("ajuste", "---"):
+                    if task in tasks:
+                        errors.append(f"{where}: tarefa repetida {task} em {tasks[task]}")
+                    tasks[task] = where
                 error = check_row(path, line, test_paths)
                 if error:
                     errors.append(f"{where}: {error}")
                 elif "| Ajuste |" not in line and "| ---" not in line and line.count("|") == 5:
                     rows[path] += 1
 
+            if path == SOCKET and line.startswith("## "):
+                catalog = line == "## Consultas e caminhos de repositório"
             if path == SOCKET and line.startswith("|"):
+                guides = [t for t in targets if t.startswith(GUIDES)]
+                guided.update(guides)
                 for token in CODE.findall(line):
-                    if re.fullmatch(CHANNEL, token):
+                    if HTTP.fullmatch(token):
+                        http[token] += 1
+                        if not any(token in http_routes(v) for g in guides for v in identifiers.get(g, ())):
+                            errors.append(f"{where}: HTTP fora do guia indicado {token}")
+                    elif re.fullmatch(CHANNEL, token):
                         channels[token] += 1
-                        if targets and not any(token in CODE.findall(docs.get(t, "")) for t in targets):
+                        if (not catalog or targets or token.endswith((".listen", ".resolver"))) and not any(
+                            token in identifiers.get(g, ()) for g in guides
+                        ):
                             errors.append(f"{where}: canal fora do guia indicado {token}")
             if path.startswith(GUIDES):
                 required.update(t for t in CODE.findall(line) if re.fullmatch(CHANNEL, t))
@@ -165,19 +198,37 @@ def validate(files: dict[str, str]) -> list[str]:
         if not rows[path]:
             errors.append(f"{path}: nenhuma implementação indexada")
     indexed_rules = set(RULE.findall(docs.get(RULE_INDEX, "")))
-    for path, text in files.items():
+    for path in files:
         if path.startswith(RULES) and path.endswith(".mdc") and path != RULE_INDEX:
             if path.removeprefix(RULES) not in indexed_rules:
                 errors.append(f"{RULE_INDEX}: regra sem índice {path}")
-        if path.startswith(GUIDES) and path.endswith(".md") and path not in linked[SOCKET]:
+        if path.startswith(GUIDES) and path.endswith(".md") and path not in guided:
             errors.append(f"{SOCKET}: guia sem índice {path}")
         if path.startswith("docs/separacao/") and path.endswith(".md") and path != PICKING:
             if path not in linked[PICKING]:
                 errors.append(f"{PICKING}: guia sem índice {path}")
-        if path.startswith("lib/") and path.endswith(".dart"):
-            required.update(LITERAL.findall(text))
+
+    # Um ciclo de guias sem ligação à entrada também é inacessível.
+    reachable = set()
+    pending = [HOME]
+    while pending:
+        entry = pending.pop()
+        if entry not in reachable:
+            reachable.add(entry)
+            pending.extend(linked[entry] - reachable)
+
+    for key in sorted(expected_http - http.keys()):
+        errors.append(f"{SOCKET}: HTTP sem índice {key}")
+    for key, count in http.items():
+        if count > 1:
+            errors.append(f"{SOCKET}: HTTP repetido {key}")
+        if key not in expected_http:
+            errors.append(f"{SOCKET}: HTTP sem referência {key}")
 
     for entry in docs:
+        if (entry.startswith("docs/") and entry not in reachable
+                and not re.fullmatch(r"docs/release/RELEASE_NOTES_v[^/]+\.md", entry)):
+            errors.append(f"{entry}: guia inacessível pelo índice geral")
         top_level = posixpath.dirname(entry) == "docs" and entry != HOME
         if (top_level or entry == PICKING) and entry not in linked[HOME]:
             errors.append(f"{HOME}: índice sem acesso {entry}")
@@ -192,7 +243,8 @@ def validate(files: dict[str, str]) -> list[str]:
 
 
 if __name__ == "__main__":
-    failures = validate(repository_files())
+    project = repository_files()
+    failures = validate(project) + check_context(project)
     if failures:
         raise SystemExit("\n".join(failures))
-    print("OK - links, âncoras, índices de implementação, testes, regras e canais.")
+    print("OK - guias, skills, links, índices, contexto das regras, HTTP e Socket.IO.")

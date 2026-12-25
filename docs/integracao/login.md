@@ -37,6 +37,7 @@ No servidor, consulte `docs/http/login-app.md`, `docs/http/qr-operador-erp.md` e
 ## Perfil confirmado e paginação
 
 - Setor de estoque nulo, ausente ou zero permite login. A fila automática exige setor positivo.
+- Cadastros duplicados na mesma empresa exigem revisão.
 - O perfil por chave exige identificação, vínculo compatível e permissões
   em `S` ou `N`, inclusive a obrigação de escanear a prateleira. Os setores
   aceitam inteiros positivos, zero ou nulo. A sessão não reutiliza
@@ -48,6 +49,7 @@ No servidor, consulte `docs/http/login-app.md`, `docs/http/qr-operador-erp.md` e
 - A consulta por chave retorna um objeto em `data` e pode omitir paginação.
   Só HTTP 404 resulta em `null`. Objeto ausente, identidade inválida ou
   código divergente geram `UserApiException` com `INVALID_RESPONSE`.
+
 ## Edição de perfil
 
 `ProfileViewModel.saveProfile` envia a foto e, se solicitada, a nova senha.

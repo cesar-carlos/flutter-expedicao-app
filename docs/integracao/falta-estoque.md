@@ -36,20 +36,16 @@ A decisão final sobre fechamento e conferência cabe ao servidor.
 
 O [caso de uso](../../lib/domain/usecases/stock_shortage/stock_shortage_use_case.dart)
 envia a revisão do contexto em `RevisaoEsperada`. Antes do envio, grava
-o comando no Hive por URL, operador, empresa, separação e item. A soma
-de verificação inclui chave local, login, comando e decisão.
+o comando no Hive por URL, operador, empresa, separação e item. O login
+fica no registro local, fora do comando. A soma de verificação inclui
+chave local, login, comando e decisão.
 O UUID de `Operacao` identifica a gravação mesmo após reconexão.
 
-Na reconexão ou reinício, a [recuperação por UUID](recuperacao-sp-f9.md)
-verifica o setor **original** mesmo sem a tela aberta. **Verificar operação**
-segue o mesmo fluxo. A pendência impede a coleta da linha, o fechamento
-e as exclusões protegidas do documento.
-
-A decisão registra operação, ação e linha separadas do comando. Releia todas
-as leituras do carrinho original e repita a consulta de saldo e estágio
-para detectar concorrência. Os cinco filtros de `separacao.falta.cobertura`
-devem identificar a linha cuja falta coincide com as marcas em quatro casas.
-Sem essa consulta ou se a sessão mudar, preserve a pendência. O aviso
+Na reconexão ou reinício, mesmo sem a tela aberta, e em **Verificar operação**,
+siga a [recuperação por UUID](recuperacao-sp-f9.md#sequência-de-recuperação)
+com [cobertura QE](recuperacao-sp-f9.md#cobertura-qe). A pendência impede a
+coleta da linha, o fechamento e as exclusões protegidas do documento.
+A decisão registra operação, ação e linha separadas do comando. O aviso
 **F9 aplicado** ou **F9 não aplicado** identifica a separação e o item.
 
 ## Recusas do envio inicial

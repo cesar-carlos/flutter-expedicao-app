@@ -18,6 +18,7 @@ O guia indica quais operações o móvel executa. Para o transporte consulte
 | [Sessão, reconexão e revogação](integracao/sessao.md) | `/expedicao/login-app/fila/revogar` |
 | [Atribuição e retomada](proxima_separacao/regras_negocio_e_implementacao.md) | `separar.usuario.setor.consulta` `separar.usuario.setor.proxima` `separar.usuario.setor.proxima.revalidar` |
 | <a id="consultas-e-atualizações-parciais"></a>[Filtros, paginação e atualização da lista](integracao/consultas.md) | `conferencia.item.consulta` `conferir.item.consulta` `separar.consulta` `separar.consulta.listen` `separar.update.listen` |
+| [Avisos CRUD da lista e dos estágios](integracao/consultas.md#avisos-dos-repositórios) | `separar.insert.listen` `separar.delete.listen` `carrinho.percurso.estagio.insert.listen` `carrinho.percurso.estagio.update.listen` `carrinho.percurso.estagio.delete.listen` |
 | <a id="cancelamento-da-separação-pelo-erp"></a>[Reserva de 10 s e cancelamento do documento](integracao/cancelamento-erp.md) | `separacao.cancelamento.consulta` `separacao.cancelamento.listen` |
 | <a id="f12-do-documento-de-separação"></a>[F12 do documento SE e fechamento automático](integracao/finalizacao-separacao.md) | `separacao.finalizar` `separacao.finalizar.listen` `separacao.finalizar.recibo` `separar.progresso.consulta` |
 | [Pendências de salvar e cancelar por UUID](integracao/pendencias-carrinho.md) | `conferencia.carrinho.agrupar.listen` `conferencia.carrinho.desagrupar.listen` `separacao.carrinho.cancelar.resolver` `separacao.carrinho.salvar.resolver` |

@@ -20,10 +20,11 @@ jobs:
     steps:
       - uses: actions/checkout@v5.0.1
 
-      - name: Validate documentation, rules and indexes
-        run: |
-          python3 tool/verify_docs.py
-          python3 -m unittest discover -s tool -p "test_verify_docs.py"
+      - name: Validate guides, skills, rule scopes and API indexes
+        run: python3 tool/verify_docs.py
+
+      - name: Test index navigation and documentation checks
+        run: python3 -m unittest discover -s tool -p "test_verify_docs.py" -v
 
       - uses: subosito/flutter-action@v2
         with:

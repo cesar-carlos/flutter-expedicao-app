@@ -63,8 +63,8 @@ For any target test file:
      import 'package:test/expect.dart'; // Temporarily allows legacy expect()
      ```
 2. **Translate Assertions**: Rewrite legacy `expect` and `expectLater` calls
-   to `check` syntax following the [Key Syntax Differences and
-   Pitfalls](#key-syntax-differences-and-pitfalls) and the
+   to `check` syntax following the
+   [Key Syntax Differences and Pitfalls](#key-syntax-differences-and-pitfalls) and the
    [Matcher-to-Checks Mapping Table](#matcher-to-checks-mapping-table).
 3. **Verify via Compiler**: If migrating fully, remove the `import
    'package:test/expect.dart';` line. Any remaining un-migrated `expect`

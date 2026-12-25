@@ -34,3 +34,9 @@ broadcast compativel.
 - Valide manualmente o scan no aparelho alvo apos qualquer troca de action,
   extraKey ou app de coleta.
 - Registre a configuracao homologada do modelo de coletor junto da release.
+
+## Câmera de códigos de barras
+
+A leitura por câmera devolve um único resultado. Se um aviso cobrir a
+tela, a câmera aguarda o retorno da própria rota para entregar a leitura
+ou o cancelamento. Para autenticação, consulte o [QR do ERP](integracao/login.md).

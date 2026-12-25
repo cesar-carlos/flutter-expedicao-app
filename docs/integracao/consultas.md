@@ -27,3 +27,14 @@ preserva `currentPage` e `hasMoreData` e evita nova consulta por evento.
 `separar.update.listen` admite esse mesmo formato ou `Mutation` com ou
 sem `Session`. Os listeners gerais de CRUD e da lista usam `allEvent: true`.
 O [cancelamento pelo ERP](cancelamento-erp.md) tem tratamento próprio.
+
+## Avisos dos repositórios
+
+O [repositório genérico](../../lib/data/repositories/event_repository/event_generic_repository_impl.dart)
+combina o [prefixo registrado](../../lib/di/modules/socket_module.dart) com a ação.
+
+- Lista de separações — `separar.insert.listen`, `separar.update.listen` e `separar.delete.listen`.
+- Estágios — `carrinho.percurso.estagio.insert.listen`, `carrinho.percurso.estagio.update.listen` e `carrinho.percurso.estagio.delete.listen`.
+
+São assinaturas do coletor. Para comandos transacionais, consulte os avisos
+específicos de cada operação no [índice de canais](../socket.md).

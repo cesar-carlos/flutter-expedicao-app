@@ -28,16 +28,20 @@ O [verificador](../../tool/verify_docs.py) usa os caminhos com a grafia do
 Git. Para o formato atual dos guias, use links relativos Markdown na mesma
 linha, títulos com `#` e aliases HTML para preservar âncoras públicas.
 
-- Mantenha as linhas de implementação com quatro colunas (tarefa, guia,
-  código, teste). No índice geral, use duas colunas para encaminhar à área.
-  Ao mover uma rota crítica, ajuste o [teste de navegação do índice](../../tool/test_verify_docs.py).
-- Cada guia de integração ou fila precisa estar em [docs/socket.md](../../docs/socket.md).
-  Escreva o nome completo do canal entre crases uma vez no índice, na linha
-  do guia responsável. Referências no corpo de outros guias são permitidas.
-- A validação compara nomes literais de canais nos guias e em `lib/` nas
-  famílias definidas em `CHANNEL`. Documente os nomes expandidos de eventos
-  montados por interpolação. Ao adicionar outra família, atualize o padrão
-  e seu teste. Links externos e o comportamento do servidor ficam fora desta verificação.
+- Use quatro colunas por implementação (tarefa única, guia, código, teste)
+  e registre o destino principal em `ROUTES` no teste de navegação.
+  Para encaminhar a outra área no índice geral, use duas. Mantenha novos
+  guias acessíveis a partir dele. Notas históricas de versão são a exceção.
+- No [índice de canais](../../docs/socket.md), indique cada identificador
+  HTTP ou Socket.IO uma vez, entre crases, na linha do guia que o explica.
+  Os nomes CRUD de repositório ficam na tabela própria.
+- O [extrator](../../tool/doc_contracts.py) lê os formatos Dart usados pelo
+  projeto, inclusive eventos compostos. Ao mudar a composição, ajuste os
+  testes. A verificação é local e não testa o servidor ou links externos.
+- Confira as [regressões](../../tool/test_verify_docs.py) antes de mover
+  rotas. Inclua novos aliases públicos em `PUBLISHED`. Ao mudar o escopo, confira
+  os [limites por tarefa](../../tool/doc_policy.py). Medem linhas e
+  caracteres das regras associadas, sem estimar tokens do agente.
 
 ## Principios de autoria
 
