@@ -1,14 +1,13 @@
 """Exercita o verificador em memória e as rotas críticas dos índices publicados."""
 
 import unittest
-from pathlib import PurePosixPath
 
 from doc_contracts import dart_contracts
 from doc_policy import check_context
 
 from verify_docs import (
     ALIAS, HOME, LINK, PICKING, RULE_INDEX, RULES, SOCKET, anchors,
-    markdown_lines, repository_files, resolve, validate,
+    markdown_lines, repository_files, route_errors, validate,
 )
 
 
@@ -16,8 +15,8 @@ class IndexTests(unittest.TestCase):
     def setUp(self):
         table = "| Ajuste | [Guia](#ação) | [Código](../lib/a.dart) | [Teste](../test/a_test.dart) |"
         self.files = {
-            RULE_INDEX: "`geral.mdc`",
-            ".cursor/rules/geral.mdc": "# Geral",
+            RULE_INDEX: "---\ndescription: Índice\n---\nConsulte `geral.mdc`.",
+            ".cursor/rules/geral.mdc": "---\ndescription: Geral\n---\n# Geral\nInstruções.",
             HOME: "# Ação\n[Área](separacao/README.md) [Canais](socket.md)\n" + table.replace("Ajuste", "Botão"),
             PICKING: "# Ação\n" + table.replace("Ajuste", "Fila").replace("../", "../../"),
             SOCKET: "| [Fila](integracao/fila.md) | `separacao.fila` |",
@@ -95,13 +94,31 @@ class IndexTests(unittest.TestCase):
         self.assertEqual(validate(self.files), [])
 
     def test_http_must_match_source_and_guide(self):
-        self.files["lib/data/api.dart"] = "final url = '$_baseUrl/expedicao/login-app'; post('$url/qr');"
+        self.files["lib/data/api.dart"] = "final url = '$_baseUrl/expedicao/login-app'; post(url); post('$url/qr');"
         self.files["docs/integracao/fila.md"] += "\n`POST /expedicao/login-app` `POST /expedicao/login-app/qr`"
-        self.files[SOCKET] += "\n| [Login](integracao/fila.md) | `/expedicao/login-app` `/expedicao/login-app/qr` |"
+        self.files[SOCKET] += "\n| [Login](integracao/fila.md) | `POST /expedicao/login-app` `POST /expedicao/login-app/qr` |"
         self.assertEqual(validate(self.files), [])
         self.files[SOCKET] = self.files[SOCKET].replace("/qr", "/errado")
-        self.expect_failure("HTTP sem índice /expedicao/login-app/qr")
-        self.expect_failure("HTTP fora do guia indicado /expedicao/login-app/errado")
+        self.expect_failure("HTTP sem índice POST /expedicao/login-app/qr")
+        self.expect_failure("HTTP fora do guia indicado POST /expedicao/login-app/errado")
+
+    def test_http_query_is_not_a_new_route(self):
+        self.files["lib/data/api.dart"] = "get('$_baseUrl/expedicao/novo?limit=10');"
+        self.expect_failure("HTTP sem índice GET /expedicao/novo")
+        self.files["docs/integracao/fila.md"] += "\n`GET /expedicao/novo?id=…`"
+        self.files[SOCKET] += "\n| [API](integracao/fila.md) | `GET /expedicao/novo` |"
+        self.assertEqual(validate(self.files), [])
+        self.files["docs/integracao/fila.md"] += "\n`POST /expedicao/outro`"
+        self.expect_failure("HTTP sem implementação POST /expedicao/outro")
+
+    def test_instructions_require_a_body(self):
+        for path in (".agents/skills/example/SKILL.md", RULES + "geral.mdc"):
+            self.files[path] = "---\nname: example\ndescription: Teste\n---\n# Apenas título\n<!-- sem instruções -->"
+            self.expect_failure(path + ": instrução sem conteúdo")
+
+    def test_inline_references_in_project_instructions(self):
+        self.files[RULE_INDEX] += "\n`lib/no_app_router.dart`"
+        self.expect_failure("caminho local inexistente lib/no_app_router.dart")
 
     def test_channel_without_owner(self):
         self.files[SOCKET] += "\n| Sem guia | `separacao.fila.listen` |"
@@ -147,9 +164,10 @@ class ProjectTests(unittest.TestCase):
 
     def test_real_composed_contracts(self):
         errors = []
-        channels, routes = dart_contracts(self.files, errors)
+        channels, routes, guards = dart_contracts(self.files, errors)
         self.assertEqual(errors, [])
-        self.assertTrue({"/usuarios", "/expedicao/login-app/qr", "/expedicao/login-app/fila/revogar",
+        self.assertEqual(guards, {"conferencia.item.consulta", "separacao.item.update", "separacao.item.insert"})
+        self.assertTrue({"GET /usuarios", "POST /expedicao/login-app/qr", "POST /expedicao/login-app/fila/revogar",
                          "X-Fila", "X-Fila-Refresh"} <= routes)
         self.assertTrue({"separacao.carrinho.recuperar.itens.listen", "separacao.carrinho.separarTudo.listen",
                          "separacao.carrinho.salvar.resolver", "separacao.carrinho.cancelar.resolver",
@@ -170,12 +188,49 @@ class ProjectTests(unittest.TestCase):
     def test_critical_routes(self):
         self.assertEqual(route_errors(self.files), [])
 
-    def test_every_implementation_has_a_navigation_test(self):
-        for path, contracts in ROUTES.items():
-            for _, line in markdown_lines(self.files[path]):
-                if line.startswith("|") and line.count("|") == 5 and LINK.search(line):
-                    task = line.split("|")[1]
-                    self.assertTrue(any(label in task for label, *_ in contracts), task)
+    def test_sections_secondary_targets_and_exact_paths(self):
+        for path, original, replacement in [
+            (HOME, "#coleta-e-falta-de-estoque", "#fechamento-e-recuperação"),
+            (PICKING, "#cobertura-qe", "#concorrência"),
+            (PICKING, "separation_event_coordinator.dart", "picking_item_loader.dart"),
+            (HOME, "qrcode_login_screen_test.dart", "camera_barcode_scanner_screen_test.dart"),
+            (PICKING, "lib/data/repositories/scan_review.dart", "lib/other/scan_review.dart"),
+        ]:
+            with self.subTest(original=original):
+                changed = self.files[path].replace(original, replacement, 1)
+                self.assertTrue(route_errors({**self.files, path: changed}))
+
+    def test_area_route_cannot_disappear(self):
+        changed = "\n".join(line for line in self.files[HOME].splitlines() if not line.startswith("| Picking,"))
+        self.assertTrue(route_errors({**self.files, HOME: changed}))
+
+    def test_entry_is_part_of_context(self):
+        entry = self.files["AGENTS.md"]
+        for text in (entry + "\nexcesso" * 500, entry.replace("global_guardrails.mdc", "rules_index.mdc"), ""):
+            self.assertTrue(check_context({**self.files, "AGENTS.md": text}))
+
+    def test_globs_cover_actual_paths(self):
+        path = RULES + "coding_style.mdc"
+        for pattern in ("lib/data/services/**/*.dart", "docs/integracao/**/*.md"):
+            body = self.files[path].replace("alwaysApply: false", f'globs: ["{pattern}"]')
+            self.assertIn("globs", "\n".join(check_context({**self.files, path: body})))
+
+    def test_guides_cannot_supply_missing_implementations(self):
+        for path, old, new, name in [
+            ("lib/data/services/cart_cancellation_events.dart", "('reabrir', ExpeditionSituation.separando),",
+             "", "separacao.carrinho.reabrir.listen"),
+            ("lib/domain/models/event_model/event_listener_model.dart", "insert, update, delete", "insert, update",
+             "enum Event"),
+            ("docs/integracao/login.md", "POST /expedicao/login-app/qr", "DELETE /expedicao/login-app/qr",
+             "HTTP sem implementação DELETE"),
+            ("lib/data/repositories/user_repository_impl.dart", "client.post(", "client.patch(",
+             "HTTP sem índice PATCH /expedicao/login-app/qr"),
+            (SOCKET, "Apenas proteção — caminhos", "Comandos — caminhos", "canal sem implementação"),
+            (SOCKET, "Apenas referência —", "Recebidos —", "canal sem implementação conferencia.finalizar"),
+        ]:
+            with self.subTest(name=name):
+                changed = self.files[path].replace(old, new, 1)
+                self.assertIn(name, "\n".join(validate({**self.files, path: changed})))
 
     def test_missing_or_wrong_route(self):
         for name in ("F9, registro", "F11 no desktop", "Gravar SP", "Salvar o carrinho", "Abertura manual"):
@@ -204,79 +259,4 @@ PUBLISHED = {
         bipagem-individual recuperação-pelo-f11-do-desktop salvamento-transacional
         pré-requisitos-por-operação falta-de-estoque-no-exp registro-e-correção gravação-sem-resposta
         cancelamento-de-qe-e-do-carrinho cancelamento-no-servidor-1140""",
-}
-
-
-# Uma assinatura por tarefa crítica. Confira o destino de cada coluna,
-# independentemente da legenda ou da ordem das linhas.
-def route_errors(files):
-    errors = []
-    for path, contracts in ROUTES.items():
-        rows = [line.strip("|").split("|") for _, line in markdown_lines(files[path])
-                if line.startswith("|") and line.count("|") == 5]
-        for label, guide, source, test in contracts:
-            matches = [row for row in rows if label in row[0]]
-            if len(matches) != 1:
-                errors.append(f"{path}: {label} aparece {len(matches)} vezes")
-                continue
-            for expected, cell in zip((guide, source, test), matches[0][1:]):
-                actual = {PurePosixPath(resolve(path, url)).name for url in LINK.findall(cell)}
-                if expected not in actual:
-                    errors.append(f"{path}: {label} precisa de {expected}")
-    return errors
-
-
-ROUTES = {
-    HOME: [
-        ("QR, Base64", "login.md", "system_qrcode_data.dart", "system_qrcode_data_test.dart"),
-        ("Login manual", "login.md", "login_user_usecase.dart", "login_user_usecase_test.dart"),
-        ("cadastro por QR", "login.md", "register_via_qrcode_usecase.dart", "register_via_qrcode_usecase_test.dart"),
-        ("CaixaOperador", "login.md", "user_selection_viewmodel.dart", "user_selection_integration_contract_test.dart"),
-        ("Edição de perfil", "login.md", "profile_viewmodel.dart", "profile_viewmodel_test.dart"),
-        ("Troca de operador", "sessao.md", "user_session_service.dart", "user_session_integrity_test.dart"),
-        ("Revalidação do perfil", "sessao.md", "auth_viewmodel.dart", "auth_viewmodel_test.dart"),
-        ("revogação", "sessao.md", "queue_revocations.dart", "queue_revocations_test.dart"),
-        ("Tema, responsividade", "shared_components.mdc", "common", "shared_controls_test.dart"),
-        ("Avisos, sessão", "emergencia.md", "servidor_emergencia_host.dart", "servidor_emergencia_host_test.dart"),
-        ("Leitor físico", "scanner-broadcast-android.md", "barcode_scanner_service.dart", "barcode_scanner_service_test.dart"),
-        ("Transporte Socket.IO", "socket.md", "socket_request_helper.dart", "socket_request_helper_test.dart"),
-        ("Atualização do aplicativo", "app-update.md", "app_update_repository_impl.dart", "check_app_update_usecase_test.dart"),
-        ("Configuração do scanner", "scanner-broadcast-android.md", "scanner_config_form.dart", "scanner_config_form_test.dart"),
-        ("Câmera de códigos", "scanner-broadcast-android.md", "camera_barcode_scanner_screen.dart", "camera_barcode_scanner_screen_test.dart"),
-        ("Impressora", "impressao.md", "printer_preferences_controller.dart", "config_viewmodel_printer_test.dart"),
-    ],
-    PICKING: [
-        ("Lista e filtros", "consultas.md", "separation_viewmodel.dart", "separation_viewmodel_test.dart"),
-        ("Carrinho de outro", "cart-validation-service.md", "cart_validation_service.dart", "cart_validation_service_test.dart"),
-        ("Ordem, setor", "product-ordering-logic.md", "picking_item_loader.dart", "picking_item_loader_test.dart"),
-        ("Bipagem, foco", "picking-implementation-analysis.md", "picking_card_scan.dart", "picking_scanner_policy_test.dart"),
-        ("Oferta de salvamento", "auto-save-implementation.md", "picking_flow_controller.dart", "separation_dialog_navigation_test.dart"),
-        ("botão", "regras_negocio_e_implementacao.md", "separation_screen.dart", "separation_screen_not_linked_test.dart"),
-        ("atribuição", "regras_negocio_e_implementacao.md", "next_separation_user_usecase.dart", "next_separation_user_usecase_test.dart"),
-        ("retomada e reconexão", "regras_negocio_e_implementacao.md", "next_separation_coordinator.dart", "next_separation_coordinator_test.dart"),
-        ("Abertura manual", "regras_negocio_e_implementacao.md", "separation_user_link_coordinator.dart", "resolve_separation_user_link_usecase_test.dart"),
-        ("Autorização por vínculo", "regras_negocio_e_implementacao.md", "check_separation_user_sector_link_usecase.dart", "check_separation_user_sector_link_usecase_test.dart"),
-        ("Conclusão do setor", "regras_negocio_e_implementacao.md", "check_separation_user_sector_completion_usecase.dart", "check_separation_user_sector_completion_usecase_test.dart"),
-        ("Iniciar documento", "abertura.md", "add_cart_usecase.dart", "add_cart"),
-        ("Cancelamento ERP", "cancelamento-erp.md", "separation_cancellation_lock.dart", "separation_cancellation_lock_test.dart"),
-        ("F11", "recuperacao-f11.md", "recovery_blocks_query.dart", "separation_access_test.dart"),
-        ("Prateleira", "picking-implementation-analysis.md", "shelf_scanning_service.dart", "shelf_scanning_service_test.dart"),
-        ("Teclado", "picking-implementation-analysis.md", "keyboard_toggle_controller.dart", "keyboard_toggle_controller_test.dart"),
-        ("Gravar SP", "bipagem.md", "add_item_separation_usecase.dart", "add_item_separation_usecase_test.dart"),
-        ("F7 e F8", "lotes-setor.md", "cart_cancellation_events.dart", "cart_cancellation_events_test.dart"),
-        ("F9, registro", "falta-estoque.md", "stock_shortage_use_case.dart", "stock_shortage_use_case_test.dart"),
-        ("F9, registro", "bipagem-f9.md", "stock_shortage_screen.dart", "stock_shortage_screen_test.dart"),
-        ("cálculo local", "picking-implementation-analysis.md", "stock_shortage_coverage.dart", "stock_shortage_coverage_test.dart"),
-        ("reconciliação da cobertura", "recuperacao-sp-f9.md", "scan_review.dart", "pending_scans_test.dart"),
-        ("Resposta perdida", "recuperacao-sp-f9.md", "stock_shortage_pending_store.dart", "stock_shortage_pending_store_test.dart"),
-        ("Lixeira de leitura", "bipagem.md", "delete_item_separation_usecase.dart", "delete_item_separation_usecase_test.dart"),
-        ("Lixeira de falta", "cancelamento-carrinho.md", "cancel_cart_usecase.dart", "cancel_cart_usecase_test.dart"),
-        ("Salvar o carrinho", "salvamento.md", "save_separation_cart_usecase.dart", "save_separation_cart_rollback_test.dart"),
-        ("Impressão", "impressao.md", "separation_print_coordinator.dart", "print_expedition_ticket_usecase_test.dart"),
-        ("Cancelar o carrinho", "cancelamento-carrinho.md", "cancel_cart_usecase.dart", "cancel_cart"),
-        ("F6 no desktop", "reabertura.md", "cart_edit_guard.dart", "cart_cancellation_events_test.dart"),
-        ("agrupamento CO", "pendencias-carrinho.md", "pending_cart_store.dart", "pending_cart_store_test.dart"),
-        ("F12 do documento SE", "finalizacao-separacao.md", "save_separation_usecase.dart", "save_separation_usecase_test.dart"),
-        ("F10", "conferencia.md", "document_finalization_events.dart", "document_finalization_guard_test.dart"),
-    ],
 }

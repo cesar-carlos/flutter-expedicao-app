@@ -1,7 +1,7 @@
 # Salvamento transacional
 
 **Implante o servidor com o evento de salvamento antes do coletor.**
-A implementação é posterior à 1.1.40. Confira `docs/socket/salvamento-carrinho.md`
+A implementação é posterior à 1.1.40. Confira `expedicao-server/docs/socket/salvamento-carrinho.md`
 no servidor e os [requisitos de fechamento e resolução por UUID](requisitos.md).
 O coletor não volta às gravações individuais em caso de erro.
 

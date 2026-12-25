@@ -1,6 +1,6 @@
 # F9 no coletor móvel
 
-Consulte `docs/socket/falta-estoque-cliente.md` no servidor.
+Consulte `expedicao-server/docs/socket/falta-estoque-cliente.md` no servidor.
 Para homologação, escolha um [cenário manual](../separacao/falta-estoque-teste-manual.md#escolha-do-cenário).
 O roteiro distingue os casos previstos das [evidências no emulador](../separacao/falta-estoque-teste-manual.md#validação-executada--reabertura-da-observação-2026-12-07).
 

@@ -5,15 +5,10 @@ alwaysApply: true
 
 # Índice de regras
 
-Após `global_guardrails.mdc`, busque a tarefa ou o arquivo nos índices.
-Abra só a linha encontrada e as seções aplicáveis, inclusive sob demanda.
-
-```text
-rg -i -F "F9" docs/README.md docs/separacao/README.md docs/socket.md
-```
-
-Combine as linhas pertinentes. Prioridade em caso de conflito — camada
-ou escopo, técnica transversal, geral e por último este índice.
+Após `global_guardrails.mdc`, leia só as seções pertinentes. Busque por
+termo ou arquivo no índice da área, por exemplo `rg -i -F "F9" docs/separacao/README.md`.
+Combine as linhas aplicáveis. Em conflito prevalece o escopo da camada,
+seguido de técnica transversal, regra geral e deste índice.
 
 ## Seleção por mudança
 
@@ -35,5 +30,4 @@ ou escopo, técnica transversal, geral e por último este índice.
 | Documentação e exemplos | `general_rules.mdc` e seção Documentação por implementação de `rules_authoring.mdc` |
 | Regras, `AGENTS.md` ou skills | `rules_authoring.mdc` |
 
-As skills locais ficam em `.agents/skills/`. Confira a compatibilidade com
-as regras acima. Para localização preserve `l10n.yaml` e `lib/l10n/`.
+Skills locais em `.agents/skills/`. Para localização preserve `l10n.yaml` e `lib/l10n/`.

@@ -1,6 +1,6 @@
 # Cancelamento de QE e do carrinho
 
-Confira `docs/socket/cancelamento-carrinho.md` no servidor e os [pré-requisitos atuais](requisitos.md).
+Confira `expedicao-server/docs/socket/cancelamento-carrinho.md` no servidor e os [pré-requisitos atuais](requisitos.md).
 A homologação em cópia da Copecal não comprova implantação em outras bases.
 O cancelamento integral exige o evento transacional mesmo sem faltas.
 

@@ -6,9 +6,9 @@ A única [validação registrada neste roteiro](#validação-executada--reabertu
 foi a reabertura da observação no emulador. A integração está em
 [Integração com o servidor](../integracao/falta-estoque.md).
 O contrato de negócio permanece nos documentos do servidor
-`docs/socket/bipagem.md`, `docs/socket/falta-estoque-cliente.md`,
-`docs/socket/falta-estoque-correcao-implementacao.md`,
-`docs/socket/cancelamento-carrinho.md` e `docs/socket/salvamento-carrinho.md`.
+`expedicao-server/docs/socket/bipagem.md`, `expedicao-server/docs/socket/falta-estoque-cliente.md`,
+`expedicao-server/docs/socket/falta-estoque-correcao-implementacao.md`,
+`expedicao-server/docs/socket/cancelamento-carrinho.md` e `expedicao-server/docs/socket/salvamento-carrinho.md`.
 
 ## Escolha do cenário
 

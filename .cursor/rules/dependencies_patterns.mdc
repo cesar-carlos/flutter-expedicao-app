@@ -45,8 +45,8 @@ Nao crie `Dio`, cliente HTTP ou container de DI novo numa tela.
 Ao alterar consultas ou eventos de socket, consulte o contrato do
 servidor em
 `D:\Developer\Node\expedicao-server\docs\socket\protecoes-cliente.md`.
-No repositorio Node, o indice e `docs/comunicacao.md`; veja tambem a
-regra 27 de `docs/expedicao/regras.md`.
+No repositorio Node, o indice e `expedicao-server/docs/comunicacao.md`.
+Veja a regra 27 de `expedicao-server/docs/expedicao/regras.md`.
 
 O estado da integracao local, as divergencias conhecidas e os cuidados
 com HTTP, pagina, listen e reenvio de mutacoes ficam em `docs/socket.md`
@@ -54,7 +54,7 @@ e no guia da operacao vinculado ali. Consulte o trecho pertinente antes
 de aplicar exemplos. O guia local nao substitui as regras de negocio
 nem o contrato do servidor.
 
-- nao reintroduza `LIKE` em `CodSetoresEstoque` ou `DataEmissao`
+- siga os [filtros das consultas](../../docs/integracao/consultas.md)
 - os dois clientes Flutter escutam `servidor.emergencia.listen`; neste
   app, a implementacao e
   `lib/data/services/servidor_emergencia_service.dart`

@@ -25,7 +25,7 @@ Após queda de rede, toque novamente em **Próxima Separação**. A nova
 assinatura usa a conexão atual. Após reinício do aplicativo ou servidor,
 ou após 24 horas, saia e entre novamente para obter outra credencial.
 A atribuição pendente permanece no servidor. Atualize servidor e coletor
-juntos, incluindo a migração V44.
+juntos, conforme os [requisitos da fila](../integracao/requisitos.md).
 
 Para perfil, troca de empresa ou retomada da sessão, consulte
 [sessão e credencial](../integracao/sessao.md). A reconexão não reenvia a atribuição.

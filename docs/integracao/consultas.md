@@ -6,8 +6,8 @@ Consulte `contratos/consulta-socket.md`, `contratos/where.md`,
 | Escopo | Critério |
 | --- | --- |
 | Filtros | `QueryBuilder.buildWhereParams()` gera `Where` como lista de pares `{key, value}`. |
-| Separações | `SeparationFiltersController` usa igualdade em `CodSetorEstoque`. Para `DataEmissao`, usa início do dia inclusivo e início do próximo dia exclusivo. Evite `LIKE` nesses filtros. |
-| Picking com setor | `PickingItemLoader` mescla `CodSetorEstoque IN (setor,0)` e `CodSetorEstoque IS NULL` para operador com setor positivo, sem `rawWhere` com `OR`. |
+| Separações | `SeparationFiltersController` usa igualdade em `CodSetorEstoque`. Para `DataEmissao`, usa início do dia inclusivo e início do próximo dia exclusivo. Evite `LIKE` nesses filtros. `CodSetoresEstoque` é uma lista da resposta, sem uso como filtro. |
+| Picking com setor | [Filtro e união das páginas por setor](../separacao/product-ordering-logic.md#filtro-por-setor) |
 | Itens de conferência | O helper exige igualdade com `CodCarrinho` numérico positivo em `conferir.item.consulta` e `conferencia.item.consulta`. |
 
 `allRows()` percorre páginas de 200 registros por padrão. O limite local é

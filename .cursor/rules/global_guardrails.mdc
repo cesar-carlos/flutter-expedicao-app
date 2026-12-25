@@ -7,21 +7,16 @@ alwaysApply: true
 
 <a id="escopo"></a><a id="guardrails-do-repositorio"></a>
 
-- nunca faca commit, push ou crie documentacao nova sem pedido explicito
-  do usuario
-- nunca crie branch git (local ou remota) sem pedido explicito do usuario
-- trate `.cursor/rules/*.mdc` como fonte de verdade para a politica do
-  projeto
-- para codigo novo, siga as regras integralmente; para codigo existente,
-  melhore a aderencia de forma incremental
-- prefira falhas claras e acionaveis a mensagens genericas
-- nunca esconda erros silenciosamente
-- antes de encerrar mudancas de codigo, rode a validacao mais relevante
-  ao escopo alterado quando isso for viavel
-- skills sao guias auxiliares: aplique apenas passos compativeis com
-  as regras locais, dependencias e limite inferior do SDK no
-  `pubspec.yaml`; exemplos genericos nao autorizam trocar o stack
-- script documentado e Python; o release e `python create-release.py`
-- nao crie script PowerShell
+- Só crie documentação ou branch (local ou remota), faça commit ou push
+  com pedido explícito do usuário para a ação.
+- Siga `.cursor/rules/*.mdc` em código novo. No existente, melhore a
+  aderência de forma incremental.
+- Informe falhas com clareza e indique como agir. Nunca oculte erros.
+- Ao mudar código, execute a validação pertinente antes de concluir,
+  sempre que viável.
+- Skills são auxiliares. Respeite regras, dependências e SDK mínimo do
+  `pubspec.yaml`. Exemplos não autorizam trocar a stack.
+- Use Python para scripts documentados e `python create-release.py` para
+  releases. Não crie scripts PowerShell.
 
 <a id="referencias"></a>

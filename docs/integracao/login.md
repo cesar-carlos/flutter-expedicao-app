@@ -1,7 +1,7 @@
 # Login e usuários
 
-No servidor, consulte `docs/http/login-app.md`, `docs/http/qr-operador-erp.md` e
-`docs/http/usuario-consulta.md`. Para filtros, veja `docs/contratos/consulta-http.md`.
+No servidor, consulte `expedicao-server/docs/http/login-app.md`, `expedicao-server/docs/http/qr-operador-erp.md` e
+`expedicao-server/docs/http/usuario-consulta.md`. Para filtros, veja `expedicao-server/docs/contratos/consulta-http.md`.
 
 - `Usuario` e `LoginApp` são globais. O vínculo é único por
   `CodLoginApp` e `CodUsuario`. O perfil operacional pertence ao
@@ -27,7 +27,7 @@ No servidor, consulte `docs/http/login-app.md`, `docs/http/qr-operador-erp.md` e
   use o QR da empresa correta. Com empresa única, o coletor exige a credencial
   e a confirmação assinada do par antes de liberar a sessão operacional.
 - Conta sem vínculo pode entrar na seleção sem credencial da fila.
-  O cadastro comum usa `/expedicao/create-login-app`. Antes do primeiro
+  O cadastro comum usa `POST /expedicao/create-login-app`. Antes do primeiro
   vínculo, o coletor confirma que o perfil está ativo e disponível.
   O `PUT /expedicao/login-app?CodLoginApp=…` envia `CodEmpresa` para validar
   a empresa selecionada e `CodUsuario` para o vínculo global. Uma nova

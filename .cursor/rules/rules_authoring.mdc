@@ -29,19 +29,23 @@ Git. Para o formato atual dos guias, use links relativos Markdown na mesma
 linha, títulos com `#` e aliases HTML para preservar âncoras públicas.
 
 - Use quatro colunas por implementação (tarefa única, guia, código, teste)
-  e registre o destino principal em `ROUTES` no teste de navegação.
-  Para encaminhar a outra área no índice geral, use duas. Mantenha novos
-  guias acessíveis a partir dele. Notas históricas de versão são a exceção.
-- No [índice de canais](../../docs/socket.md), indique cada identificador
-  HTTP ou Socket.IO uma vez, entre crases, na linha do guia que o explica.
-  Os nomes CRUD de repositório ficam na tabela própria.
-- O [extrator](../../tool/doc_contracts.py) lê os formatos Dart usados pelo
-  projeto, inclusive eventos compostos. Ao mudar a composição, ajuste os
-  testes. A verificação é local e não testa o servidor ou links externos.
-- Confira as [regressões](../../tool/test_verify_docs.py) antes de mover
-  rotas. Inclua novos aliases públicos em `PUBLISHED`. Ao mudar o escopo, confira
-  os [limites por tarefa](../../tool/doc_policy.py). Medem linhas e
-  caracteres das regras associadas, sem estimar tokens do agente.
+  ou duas para encaminhar à área. Cada novo guia precisa de um caminho
+  desde o índice geral, exceto notas históricas de versão.
+- Mantenha as rotas somente nas tabelas Markdown. Ao alterar uma tarefa,
+  seção ou destino, revise o diff e execute `python tool/verify_docs.py --update-routes`.
+  Confira junto o [registro gerado](../../tool/doc_routes.lock). Cada linha
+  identifica a tarefa e verifica todos os destinos por coluna, incluindo
+  fragmentos. O CI apenas compara. Para aliases públicos, veja `PUBLISHED`
+  nos [testes](../../tool/test_verify_docs.py).
+- No [índice de contratos](../../docs/socket.md), escreva cada identificador
+  entre crases uma vez, junto ao guia responsável. Para HTTP use método e
+  caminho. Para sockets, diferencie avisos, proteções e referências externas.
+  O [extrator](../../tool/doc_contracts.py) cobre os formatos Dart do projeto.
+  Ao mudar a composição, ajuste as regressões. A verificação é local.
+- O [controle de contexto](../../tool/doc_policy.py) confere a entrada e as
+  regras associadas em cada caminho do Git. Limites de linhas e caracteres
+  incluem cabeçalhos. Não medem tokens. Referências locais entre crases
+  usam caminhos da raiz. Para fontes externas, indique o repositório.
 
 ## Principios de autoria
 

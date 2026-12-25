@@ -31,5 +31,4 @@ não está disponível, o resolvedor pode recalculá-lo com
 `PickingUtils.findNextItemToPick`. A conclusão considera o
 [saldo após as faltas](picking-implementation-analysis.md#saldo-e-avanço).
 
-Consulte os [testes de carregamento](../../test/presentation/viewmodels/controllers/picking_item_loader_test.dart)
-e os [testes do picking](../../test/presentation/viewmodels/card_picking_viewmodel_test.dart).
+Veja os [testes por etapa](README.md#coleta-e-falta-de-estoque).

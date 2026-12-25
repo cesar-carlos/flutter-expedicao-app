@@ -22,7 +22,7 @@ lib/
 `- l10n/              arquivos ARB e localizacoes geradas
 ```
 
-Nao crie `lib/application`. Orquestracao de negocio fica no use case.
+Nao crie uma camada `application` em `lib/`. Orquestracao de negocio fica no use case.
 Orquestracao de tela fica no view model ou no coordinator. Widget
 compartilhado fica em `lib/ui/widgets/common`.
 

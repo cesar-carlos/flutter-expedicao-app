@@ -6,8 +6,37 @@ import 'package:data7_expedicao/domain/models/separate_item_consultation_model.d
 import 'package:data7_expedicao/domain/models/separate_item_unidade_medida_consultation_model.dart';
 import 'package:data7_expedicao/domain/models/situation/situation_model.dart';
 import 'package:data7_expedicao/domain/models/situation/tipo_fator_conversao_model.dart';
+import 'package:data7_expedicao/presentation/viewmodels/controllers/next_item_cache_manager.dart';
 
 void main() {
+  group('Picking order', () {
+    final items = [
+      _buildItem(item: '4', codSetorEstoque: 3, endereco: '10-A'),
+      _buildItem(item: '2', codSetorEstoque: 0, endereco: '10-B'),
+      _buildItem(item: '1', endereco: '2-A'),
+      _buildItem(item: '3', codSetorEstoque: 3, endereco: '2-B'),
+    ];
+
+    test('should prioritize unassigned items and compare numeric prefixes when sorting', () {
+      final ordered = PickingUtils.sortItemsByAddress(items, userSectorCode: 3);
+      expect(ordered.map((item) => item.item), ['1', '2', '3', '4']);
+    });
+
+    test('should skip completed items when refreshing the next item', () {
+      final ordered = PickingUtils.sortItemsByAddress(items, userSectorCode: 3);
+      final cache = NextItemCacheManager();
+      final completed = {'1', '2'};
+      cache.update(ordered, completed.contains);
+      expect(cache.current?.item, '3');
+      completed.add('3');
+      cache.update(ordered, completed.contains);
+      expect(cache.current?.item, '4');
+      completed.add('4');
+      cache.update(ordered, completed.contains);
+      expect(cache.current, isNull);
+    });
+  });
+
   group('PickingUtils.validateBarcode', () {
     test('aceita codigoBarras principal', () {
       final item = _buildItem(codigoBarras: '7891234567890');
@@ -22,9 +51,7 @@ void main() {
     test('aceita codigo de unidade de medida', () {
       final item = _buildItem(
         codigoBarras: '7891234567890',
-        unidadeMedidas: [
-          _buildUnidade(codigoBarras: 'CX12345678'),
-        ],
+        unidadeMedidas: [_buildUnidade(codigoBarras: 'CX12345678')],
       );
       expect(PickingUtils.validateBarcode('CX12345678', item), isTrue);
     });

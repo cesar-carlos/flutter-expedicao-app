@@ -5,32 +5,61 @@ import re
 from pathlib import PurePosixPath
 
 GLOBAL = {"global_guardrails", "rules_index"}
-# Arquivos representativos, inclusive casos de sobreposição. O limite inclui
-# o cabeçalho das regras, mas não inclui o código ou guias abertos sob demanda.
-PROFILES = {
-    "docs/README.md": ("", 75, 3300),
-    "README.md": ("", 75, 3300),
-    "tool/verify_docs.py": ("", 75, 3300),
-    "AGENTS.md": ("rules_authoring", 165, 7800),
-    ".agents/skills/exemplo/SKILL.md": ("rules_authoring", 165, 7800),
-    ".cursor/rules/exemplo.mdc": ("rules_authoring", 165, 7800),
-    "pubspec.yaml": ("dependencies_patterns", 145, 6200),
-    "tool/example.dart": ("dart_tooling", 90, 4000),
-    "lib/data/repositories/a.dart": ("dart_tooling", 90, 4000),
-    "lib/presentation/viewmodels/a.dart": ("dart_tooling", 90, 4000),
-    "lib/domain/models/a.dart": ("dart_tooling domain_layer", 150, 6000),
-    "lib/core/theme/a.dart": ("dart_tooling ui_ux_design", 190, 7200),
-    "lib/core/network/a.dart": ("dart_tooling dependencies_patterns", 155, 6700),
-    "lib/core/routing/a.dart": ("dart_tooling dependencies_patterns", 155, 6700),
-    "lib/di/modules/a.dart": ("dart_tooling dependencies_patterns", 155, 6700),
-    "lib/ui/screens/a_screen.dart": ("dart_tooling flutter_widgets", 190, 7600),
-    "lib/ui/wrappers/a_wrapper.dart": ("dart_tooling flutter_widgets", 190, 7600),
-    "lib/ui/widgets/card_picking/a.dart": ("dart_tooling", 90, 4000),
-    "lib/ui/widgets/common/a.dart": ("dart_tooling shared_components", 145, 5950),
-    "lib/ui/widgets/common/a_widget.dart": ("dart_tooling shared_components flutter_widgets", 240, 9600),
-    "test/a_test.dart": ("dart_tooling testing", 175, 6800),
-    "integration_test/a_test.dart": ("dart_tooling testing", 175, 6800),
+# Limites por arquivo associado. O orçamento de uma tarefa é a soma dos
+# limites da entrada, das duas regras globais e dos escopos pertinentes.
+BUDGET = {
+    "AGENTS.md": (12, 600),
+    "global_guardrails": (25, 1150),
+    "rules_index": (38, 2050),
+    "dart_tooling": (15, 650),
+    "dependencies_patterns": (65, 2800),
+    "domain_layer": (60, 2000),
+    "testing": (85, 2900),
+    "ui_ux_design": (100, 3300),
+    "flutter_widgets": (100, 3700),
+    "shared_components": (55, 2000),
+    "rules_authoring": (90, 4700),
 }
+
+
+def expected_rules(path):
+    """Política independente dos globs declarados, aplicada a cada arquivo."""
+    names = GLOBAL.copy()
+    if path == "AGENTS.md" or (path.startswith((".cursor/", ".agents/skills/")) and path.endswith(".md")) or (
+        path.startswith(".cursor/rules/") and path.endswith(".mdc")
+    ):
+        names.add("rules_authoring")
+    if path == "pubspec.yaml":
+        names.add("dependencies_patterns")
+    if not path.endswith(".dart") or not path.startswith(("lib/", "test/", "integration_test/", "tool/")):
+        return names
+    names.add("dart_tooling")
+    if path.startswith(("test/", "integration_test/")):
+        names.add("testing")
+    if path.startswith(("lib/core/network/", "lib/core/routing/", "lib/di/")):
+        names.add("dependencies_patterns")
+    if path.startswith("lib/domain/"):
+        names.add("domain_layer")
+    if path.startswith("lib/core/theme/"):
+        names.add("ui_ux_design")
+    if path.startswith("lib/ui/widgets/common/"):
+        names.add("shared_components")
+    if any(path.startswith("lib/ui/" + folder + "/") and path.endswith(suffix + ".dart")
+           for folder, suffix in (("screens", "_screen"), ("widgets", "_widget"), ("wrappers", "_wrapper"))):
+        names.add("flutter_widgets")
+    return names
+
+
+def check_entry(files, errors):
+    entry = files.get("AGENTS.md", "")
+    links = re.findall(r"\]\(([^)]+)\)", entry)
+    required = [".cursor/rules/global_guardrails.mdc", ".cursor/rules/rules_index.mdc",
+                "docs/README.md", ".cursor/rules/rules_authoring.mdc"]
+    if links != required:
+        errors.append("AGENTS.md: restaure os quatro links de entrada na ordem de leitura")
+    for path in files:
+        if path.endswith("/AGENTS.md"):
+            errors.append(f"{path}: instruções adicionais fora do orçamento de contexto")
 
 
 def glob_regex(pattern):
@@ -69,14 +98,22 @@ def check_context(files):
         except ValueError as exc:
             errors.append(f"{path}: {exc}")
 
-    for example, (specific, max_lines, max_chars) in PROFILES.items():
-        loaded = {name: text for name, (text, patterns) in rules.items()
-                  if name in GLOBAL or any(g.fullmatch(example) for g in patterns)}
-        expected = GLOBAL | set(specific.split())
-        if expected != loaded.keys():
-            errors.append(f"{example}: confira globs de {sorted(expected ^ loaded.keys())}")
-        lines = sum(len(text.splitlines()) for text in loaded.values())
-        chars = sum(map(len, loaded.values()))
-        if lines > max_lines or chars > max_chars:
-            errors.append(f"{example}: contexto excedido ({lines}/{max_lines} linhas, {chars}/{max_chars} caracteres)")
+    check_entry(files, errors)
+    for name, (max_lines, max_chars) in BUDGET.items():
+        text = files.get("AGENTS.md", "") if name == "AGENTS.md" else rules.get(name, ("", []))[0]
+        if not text:
+            errors.append(f"{name}: instrução obrigatória ausente")
+        elif len(text.splitlines()) > max_lines or len(text) > max_chars:
+            errors.append(f"{name}: contexto excedido (limite de {max_lines} linhas e {max_chars} caracteres)")
+
+    # Agrupe diagnósticos iguais para não listar centenas de arquivos.
+    mismatches = {}
+    for path in sorted(files):
+        loaded = {name for name, (_, patterns) in rules.items()
+                  if name in GLOBAL or any(g.fullmatch(path) for g in patterns)}
+        for name in expected_rules(path) ^ loaded:
+            reason = "inesperada" if name in loaded else "ausente"
+            mismatches.setdefault((name, reason), []).append(path)
+    for (name, reason), paths in mismatches.items():
+        errors.append(f"{name}: confira globs, regra {reason} em {len(paths)} arquivo(s), exemplo {paths[0]}")
     return errors

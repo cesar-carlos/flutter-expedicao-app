@@ -74,8 +74,9 @@ flutter analyze --fatal-infos --fatal-warnings
 flutter test
 ```
 
-O job `analyze` verifica a [integridade da documentação](.cursor/rules/rules_authoring.mdc#verificação-local-e-ci)
-e executa as regressões dos índices antes de instalar o Flutter.
+Antes de instalar o Flutter, o job `analyze` verifica os destinos dos índices,
+o contexto dos agentes e os contratos HTTP e Socket.IO. Para alterações
+intencionais de rota, siga a [manutenção dos índices](.cursor/rules/rules_authoring.mdc#verificação-local-e-ci).
 Depois verifica o lockfile, a codificação, a análise estática e os testes de `test/`. O job `android` executa os testes nativos. No PowerShell,
 use o wrapper a partir da pasta Android.
 

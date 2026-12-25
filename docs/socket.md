@@ -8,22 +8,23 @@ migrações de cada base antes de distribuir o coletor.
 ## Índice por operação
 
 Para localizar um canal, use o nome completo com `rg -F` neste arquivo.
-Os nomes incluem eventos recebidos de outros coletores e caminhos legados.
-O guia indica quais operações o móvel executa. Para o transporte consulte
+O sufixo `.listen` identifica avisos recebidos. As exceções aparecem
+como **Apenas referência** (sem uso no móvel) ou **Apenas proteção**
+(validação de nomes antigos). Os demais canais têm implementação local. Para o transporte consulte
 [canais e envelopes](#canais-e-envelopes).
 
 | Assunto | Canais e rotas |
 | --- | --- |
-| <a id="login-e-usuários"></a>[QR, login manual, vínculo e perfil](integracao/login.md) | `/expedicao/login-app` `/expedicao/login-app/qr` `/expedicao/create-login-app` `/usuarios` `X-Fila` `X-Fila-Refresh` |
-| [Sessão, reconexão e revogação](integracao/sessao.md) | `/expedicao/login-app/fila/revogar` |
+| <a id="login-e-usuários"></a>[QR, login manual, vínculo e perfil](integracao/login.md) | `GET /expedicao/login-app` `POST /expedicao/login-app` `PUT /expedicao/login-app` `POST /expedicao/login-app/qr` `POST /expedicao/create-login-app` `GET /usuarios` `X-Fila` `X-Fila-Refresh` |
+| [Sessão, reconexão e revogação](integracao/sessao.md) | `POST /expedicao/login-app/fila/revogar` |
 | [Atribuição e retomada](proxima_separacao/regras_negocio_e_implementacao.md) | `separar.usuario.setor.consulta` `separar.usuario.setor.proxima` `separar.usuario.setor.proxima.revalidar` |
-| <a id="consultas-e-atualizações-parciais"></a>[Filtros, paginação e atualização da lista](integracao/consultas.md) | `conferencia.item.consulta` `conferir.item.consulta` `separar.consulta` `separar.consulta.listen` `separar.update.listen` |
+| <a id="consultas-e-atualizações-parciais"></a>[Filtros, paginação e atualização da lista](integracao/consultas.md) | `conferir.item.consulta` `separar.consulta` `separar.consulta.listen` `separar.update.listen` |
 | [Avisos CRUD da lista e dos estágios](integracao/consultas.md#avisos-dos-repositórios) | `separar.insert.listen` `separar.delete.listen` `carrinho.percurso.estagio.insert.listen` `carrinho.percurso.estagio.update.listen` `carrinho.percurso.estagio.delete.listen` |
 | <a id="cancelamento-da-separação-pelo-erp"></a>[Reserva de 10 s e cancelamento do documento](integracao/cancelamento-erp.md) | `separacao.cancelamento.consulta` `separacao.cancelamento.listen` |
 | <a id="f12-do-documento-de-separação"></a>[F12 do documento SE e fechamento automático](integracao/finalizacao-separacao.md) | `separacao.finalizar` `separacao.finalizar.listen` `separacao.finalizar.recibo` `separar.progresso.consulta` |
 | [Pendências de salvar e cancelar por UUID](integracao/pendencias-carrinho.md) | `conferencia.carrinho.agrupar.listen` `conferencia.carrinho.desagrupar.listen` `separacao.carrinho.cancelar.resolver` `separacao.carrinho.salvar.resolver` |
-| <a id="f12-do-documento-de-conferência-em-outro-coletor"></a><a id="f10-e-cancelamento-de-conferência-em-outro-coletor"></a>[F12, F10 e cancelamento de conferência](integracao/conferencia.md) | `conferencia.carrinho.cancelar.listen` `conferencia.carrinho.salvar.listen` `conferencia.finalizar` `conferencia.finalizar.listen` `conferir.consulta` |
-| [Conferência gerada sem emissão destes avisos](integracao/conferencia.md) | `conferir.consulta.listen` `conferir.insert.listen` `conferir.item.insert.listen` |
+| <a id="f12-do-documento-de-conferência-em-outro-coletor"></a><a id="f10-e-cancelamento-de-conferência-em-outro-coletor"></a>[F12, F10 e cancelamento de conferência](integracao/conferencia.md) | `conferencia.carrinho.cancelar.listen` `conferencia.carrinho.salvar.listen` `conferencia.finalizar.listen` `conferir.consulta` |
+| Apenas referência — [comando do desktop e avisos não emitidos](integracao/conferencia.md) | `conferencia.finalizar` `conferir.consulta.listen` `conferir.insert.listen` `conferir.item.insert.listen` |
 | <a id="erros-e-emergência"></a>[Erros, avisos de emergência e desconexão](integracao/emergencia.md) | `servidor.emergencia.listen` |
 | <a id="abertura-transacional"></a>[Início e abertura de carrinho](integracao/abertura.md) | `separacao.carrinho.abrir` `separacao.carrinho.contexto` `separacao.iniciar` |
 | [F6 remoto, versão de edição e último uso](integracao/reabertura.md) | `separacao.carrinho.abrir.listen` `separacao.carrinho.edicao` `separacao.carrinho.reabrir.listen` |
@@ -48,7 +49,8 @@ Estes nomes também aparecem em verificações que impedem o envio de CRUD.
 | Separação | `separar.select` `separar.insert` `separar.update` `separar.delete` |
 | Demanda e unidade | `separar.item.consulta` `separar.item.unidade.medida.consulta` |
 | Leituras | `separacao.item.consulta` `separacao.item.resumo.consulta` `separacao.item.select` |
-| Proteção dos caminhos antigos de bipagem | `separacao.item.insert` `separacao.item.update` |
+| Apenas proteção — [filtro de conferência](integracao/consultas.md) | `conferencia.item.consulta` |
+| Apenas proteção — caminhos antigos de bipagem | `separacao.item.insert` `separacao.item.update` |
 | Conferência | `conferir.select` `conferir.insert` `conferir.update` `conferir.delete` |
 | Itens de conferência | `conferir.item.select` `conferir.item.insert` `conferir.item.update` `conferir.item.delete` |
 | Carrinho | `carrinho.consulta` `carrinho.conferir.consulta` `carrinho.select` `carrinho.insert` `carrinho.update` `carrinho.delete` |

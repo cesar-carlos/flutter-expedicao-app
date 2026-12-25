@@ -47,7 +47,7 @@ uma falha mostra a opção de recarregar a separação.
 A lixeira recusa confirmações da lista anterior. Antes de excluir uma SP,
 o coletor compara a leitura escolhida com a linha atual, incluindo estágio,
 produto, unidade, quantidade exata, separador, sessão, data e hora. O
-servidor repete a comparação na transação de exclusão. A V28 reserva
+servidor repete a comparação na transação de exclusão. A [migração de numeração](requisitos.md) reserva
 os números de SP e QE removidas. A geração de novos números também
 consulta as marcas de quebra registradas no histórico de faltas.
 

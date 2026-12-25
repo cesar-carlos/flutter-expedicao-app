@@ -15,7 +15,7 @@ Se uma das consultas falhar, descarta o resultado parcial.
 
 ## Edição e reconexão
 
-O móvel exige a V27 do servidor. O picking e a lista editável revalidam o
+Confira os [requisitos de edição](requisitos.md). O picking e a lista editável revalidam o
 estágio ao entrar, reconectar ou receber alteração. A consulta
 `separacao.carrinho.edicao` recebe no `Where` empresa, separação, carrinho,
 percurso e item do estágio. O servidor confere cadastro, documento, percurso

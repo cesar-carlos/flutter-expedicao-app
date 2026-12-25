@@ -82,6 +82,5 @@ a reabertura.
 Ao repetir o mesmo som no Android, o [AudioService](../../lib/core/services/audio_service.dart)
 interrompe a reprodução anterior antes de tocar o arquivo novamente.
 
-Verifique os [testes de conclusão](../../test/ui/widgets/card_picking/components/picking_flow_controller_test.dart),
-os [testes de salvamento e recuperação](../../test/domain/usecases/save_separation_cart_rollback_test.dart)
-e o [roteiro de fechamento e conferência](falta-estoque-teste-manual.md#6-fechamento-e-conferência).
+Confira os [testes por etapa](README.md#fechamento-e-recuperação) e o
+[roteiro de fechamento e conferência](falta-estoque-teste-manual.md#6-fechamento-e-conferência).
