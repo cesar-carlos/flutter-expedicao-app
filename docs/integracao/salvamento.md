@@ -34,10 +34,11 @@ identificar o estágio selecionado. Persistindo empate entre percursos no
 último horário, outro uso aberto, dados inválidos ou vínculo divergente,
 interrompa a operação e confira o histórico. A reabertura por F6 é do desktop.
 
-O recibo único deve repetir as cinco chaves do carrinho, `CodUsuario` e `Operacao` e indicar
-`Situacao=SEPARADO`. O evento `separacao.carrinho.salvar.listen` dispara
-a releitura do estágio, documento, percurso e recibo em todas as sessões. Não deduza
-o encerramento do documento a partir da situação do estágio.
+O recibo único deve repetir as cinco chaves do carrinho, `CodUsuario` e
+`Operacao` e indicar `Situacao=SEPARADO`. Mesmo com recibo, a confirmação
+depende da [revisão entre duas consultas de versão](pendencias-carrinho.md#versão-estável-agrupamento-e-mudanças-de-qe).
+O aviso `separacao.carrinho.salvar.listen` dispara a releitura em todas
+as sessões. O documento pode continuar aberto após o salvamento do estágio.
 
 | Retorno | Verificação |
 | --- | --- |

@@ -20,7 +20,7 @@ e a [configuração do leitor Android](../scanner-broadcast-android.md).
 2. A validação considera o [próximo item](product-ordering-logic.md),
    o setor, a prateleira, o código do produto, a conversão de unidade e o saldo.
    `ScanUiController` trata o resultado na tela.
-3. `addScannedItem` atualiza o físico localmente e inicia a persistência.
+3. `addScannedItem` atualiza a prévia na tela e inicia a persistência.
    O [ScanInputProcessor](../../lib/ui/widgets/card_picking/components/scan_input_processor.dart)
    redefine a quantidade temporária, invalida o cache da leitura e dispara
    a verificação de conclusão do setor.
@@ -40,6 +40,12 @@ e a [configuração do leitor Android](../scanner-broadcast-android.md).
    interrompa a coleta e solicite a conferência do documento no servidor.
 
 ## Saldo e avanço
+
+O [seletor](../../lib/ui/widgets/card_picking/widgets/quantity_selector_card.dart)
+aceita vírgula ou ponto. A [conversão da embalagem](../../lib/domain/models/separate_item_consultation_model.dart)
+usa o fator textual completo. O resultado precisa ficar entre `0,0001` e
+`99999999999999,9999` e caber em quatro casas sem arredondar. Por exemplo,
+10 × 1,00001 resulta em 10,0001. Dividir 1 por 3 impede a gravação.
 
 A quantidade física prevista é o total solicitado menos a falta ativa da
 linha. O saldo desconta também as leituras físicas, inclusive as que ainda

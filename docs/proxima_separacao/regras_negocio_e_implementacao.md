@@ -34,9 +34,10 @@ Para perfil, troca de empresa ou retomada da sessão, consulte
 
 O [repositório](../../lib/data/repositories/next_separation_repository_impl.dart)
 envia uma única mutação `separar.usuario.setor.proxima` por solicitação.
-O envelope leva `Session` da conexão, `ResponseIn` exclusivo e `Mutation`
-com um objeto contendo `CodEmpresa`, `CodUsuario`, `CodSetorEstoque` e
-`EstacaoSeparacao` de 1 a 30 caracteres.
+O [envelope](../socket.md#canais-e-envelopes) leva a prova `Operador` e
+`Mutation` em lista com um único objeto. Envie `CodEmpresa`, `CodUsuario`
+e `CodSetorEstoque` como inteiros de 1 a 2147483647 e `EstacaoSeparacao`
+com 1 a 30 caracteres, sem controles nem valor em branco.
 
 O servidor retoma pendências próprias antes de atribuir outro documento.
 Ele verifica a cobertura por linha, incluindo faltas válidas, e todos os
@@ -44,7 +45,8 @@ carrinhos usados pelo operador. A escolha e a gravação ocorrem na mesma
 transação, por valor de prioridade crescente (999 se ausente) e depois
 por código da separação crescente.
 
-O recibo repete os três códigos do solicitante. `NOVA` e `RETOMADA` exigem
+O recibo tem uma única linha com os três códigos do solicitante,
+`Resultado` e `CodSepararEstoque`. `NOVA` e `RETOMADA` exigem
 `CodSepararEstoque` positivo. `VAZIA` exige o campo nulo. Antes de navegar,
 o coletor relê o documento único em `AGUARDANDO` ou `SEPARANDO`, confirma o
 vínculo e confere a sessão. Se a resposta se perder, o operador deve tocar
@@ -66,9 +68,10 @@ separação e o setor a revisar.
 ## Revalidação antes de navegar
 
 Antes de abrir a separação, o coletor exige uma leitura assinada em
-`separar.usuario.setor.proxima.revalidar`. Somente a retomada do mesmo
-documento pelo operador e setor atuais autoriza a abertura. Essa consulta
-não reserva trabalho. A V43 rejeita início ou encerramento futuro segundo
+`separar.usuario.setor.proxima.revalidar`. Essa verificação usa o mesmo
+formato de `Mutation`, acrescenta `CodSepararEstoque` e exige
+`Resultado=RETOMADA` para esse documento, empresa, operador e setor.
+A verificação não reserva trabalho. A V43 rejeita início ou encerramento futuro segundo
 o relógio do servidor. Após mudança de conexão, repetem-se apenas leituras.
 
 Se a conexão mudar durante a releitura do documento e do setor, o coletor

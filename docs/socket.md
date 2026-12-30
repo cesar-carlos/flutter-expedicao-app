@@ -1,9 +1,13 @@
 # Integração HTTP e Socket.IO do coletor
 
-O contrato de referência fica em `D:\Developer\Node\expedicao-server\docs`.
-Consulte `comunicacao.md`, `socket/protecoes-cliente.md` e `expedicao/regras.md`
-para as regras gerais. Confira separadamente a versão implantada e as
-migrações de cada base antes de distribuir o coletor.
+Para investigar uma queda, comece pela [operação interrompida](#como-recuperar-uma-operação).
+Para integrar um canal, confira os [envelopes](#canais-e-envelopes) e os
+guias de [comunicação](https://github.com/cesar-carlos/data7-expedicao-node/blob/main/docs/comunicacao.md),
+[proteções do cliente](https://github.com/cesar-carlos/data7-expedicao-node/blob/main/docs/socket/protecoes-cliente.md)
+e [regras de negócio](https://github.com/cesar-carlos/data7-expedicao-node/blob/main/docs/expedicao/regras.md)
+do servidor.
+Antes de distribuir, valide os [requisitos por operação](integracao/requisitos.md)
+em cada instância e base.
 
 ## Índice por operação
 
@@ -93,7 +97,27 @@ precisa continuar ativa até o fim da leitura. Se o prazo vencer após o envio,
 preserve a pendência para resolução, mesmo que uma resposta descartada
 tenha indicado `[50092]`. Essa conferência não se aplica a avisos `*.listen`.
 
-`ResponseIn` identifica o pedido de transporte. Quando houver `Operacao`,
-esse UUID identifica a ação de negócio mesmo após uma troca de conexão.
-Em caso de perda da resposta, use o procedimento de recuperação da ação.
-Não reenvie gravações automaticamente.
+## Como recuperar uma operação
+
+Reconecte ao mesmo servidor com a empresa, o login e o operador originais.
+Após reiniciar o aplicativo, [entre novamente](integracao/sessao.md#reconexão-e-restauração).
+Preserve os dados locais. Uma queda antes de receber o resultado de uma
+gravação pode deixar a tentativa pendente.
+**Não repita a gravação para descobrir se ela foi aplicada.**
+
+| Operação interrompida | Próxima verificação |
+| --- | --- |
+| [Próxima Separação](proxima_separacao/regras_negocio_e_implementacao.md#escolha-do-documento) | Após perder a resposta da atribuição, toque novamente para retomar a fila. |
+| [Início ou abertura de carrinho](integracao/abertura.md) | Recarregue documento, percurso e estágio. Confira o que já está aberto antes de uma nova ação. |
+| [Bipagem ou lançamento de falta pelo F9](integracao/recuperacao-sp-f9.md#sequência-de-recuperação) | Aguarde a decisão da tentativa e a releitura dos saldos. Para o F9, mantenha o setor original. |
+| [Exclusão de leitura física (SP)](integracao/bipagem.md#exclusão-física-e-saldo) | Confira a leitura e o saldo atuais. |
+| [Exclusão de marca de falta (QE)](integracao/cancelamento-carrinho.md#prova-da-exclusão-individual) | No setor original, aguarde a confirmação da ocorrência cancelada, da marca removida e da falta zerada. |
+| [Salvar ou cancelar o carrinho](integracao/pendencias-carrinho.md#resolução-do-uuid-e-autoria) | Confira a decisão da tentativa e o estado do carrinho, inclusive se outra sessão o encerrou. |
+| [Fechamento do documento](integracao/finalizacao-separacao.md#fechamento-após-salvar-ou-cancelar-o-último-carrinho) | Confira o recibo do documento e o percurso. O recibo do carrinho confirma apenas o estágio. |
+| [Cancelamento definitivo pelo ERP](integracao/cancelamento-erp.md#cancelamento-definitivo-e-pendências) | Mantenha a edição bloqueada. A revisão depende da auditoria do documento e do estágio original. |
+
+Em cada consulta, use a `Session` atual e um novo `ResponseIn`. Quando
+houver `Operacao`, preserve o UUID da ação original. Consultar um recibo
+é uma leitura. Chamar `.resolver` pode impedir definitivamente a execução
+tardia daquele UUID. Use o resolvedor somente para uma tentativa pendente
+sem decisão confirmada. Com a decisão já gravada, retome as verificações.

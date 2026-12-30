@@ -66,9 +66,17 @@ pendência, um novo aviso permite outra revisão sem repetir a gravação.
 
 Se um aviso de bloqueio chegar após uma liberação confirmada, o coletor
 suspende a edição e consulta imediatamente a reserva. Só agenda outra espera
-se o servidor confirmar o bloqueio, usando o prazo restante informado. Ao
-reabrir uma tela fechada durante a queda de conexão, consulta o documento
-pendente de validação e a reserva em paralelo. A edição exige as duas confirmações.
+se o servidor confirmar o bloqueio, usando o prazo restante informado.
+
+### Retorno do aplicativo e reconexão
+
+Ao voltar do segundo plano, mesmo no mesmo socket e fora do carrinho, o
+coletor suspende a edição até consultar novamente o bloqueio do ERP.
+Ao reconectar, relê o documento em edição, mesmo sem percurso ativo.
+Ao reabrir uma tela fechada durante a queda, consulta o documento e a
+reserva em paralelo. A edição exige as duas confirmações na mesma sessão.
+Se a consulta falhar, use **Consultar novamente**. A troca de servidor ou
+operador descarta o bloqueio da sessão anterior e exige nova validação.
 
 ## Abertura e falta em andamento
 
@@ -101,13 +109,13 @@ conexão. A exclusão de uma leitura revalida login, empresa, usuário e geraç�
 da sessão após obter a trava. A troca de empresa invalida a edição mesmo
 quando o código de usuário se repete.
 
-O aviso do ERP dispara a revisão da pendência do documento. Para tentativas
-por UUID sem confirmação, o coletor obtém a [decisão persistida](pendencias-carrinho.md#resolução-do-uuid-e-autoria)
-ou consulta `.resolver` antes de reler. Um cancelamento recebido durante
-a última consulta de versão também interrompe a revisão normal.
+O aviso do ERP dispara a revisão da pendência do documento. Confira a
+decisão da tentativa de [salvar ou cancelar](pendencias-carrinho.md#resolução-do-uuid-e-autoria)
+ou de [bipagem e F9](recuperacao-sp-f9.md#sequência-de-recuperação).
+Um cancelamento recebido durante a última consulta de versão também
+interrompe a revisão normal.
 
-Para arquivar a tentativa, a sessão atual precisa comprovar o cancelamento
-integral e o resultado do UUID.
+### Provas comuns do cancelamento integral
 
 1. Confira a empresa, a separação e a situação `CANCELADA` no cabeçalho
    de `separar.select`. Exija o percurso SE original em `carrinho.percurso.select`
@@ -120,15 +128,19 @@ integral e o resultado do UUID.
    código do documento. Exija um único registro sem item, com código,
    motivo e autor positivos. Motivo, autor, data e hora precisam coincidir
    com o cabeçalho. Rejeite códigos fracionários e datas inexistentes.
-3. Com `Aplicada=false`, o servidor impediu a execução tardia. O ERP pode
-   preservar SP ou FN para o histórico. Com `Aplicada=true` ou recibo
-   confirmado, confira também a ação original.
-   - Para salvamento, exija `Reaberto=true` para o estágio, autor e
-     `VersaoAnterior` do ciclo salvo antes do F6.
-   - Para cancelamento, confira o autor do encerramento e a única auditoria
-     `CP` do estágio, com motivo 1, autor, data e hora correspondentes. Releia
-     todas as páginas duas vezes e confira cada físico da foto em CA com
-     quantidade exata, sem QE restante. A auditoria CP não substitui a SE.
+
+### Arquivamento de salvamento ou cancelamento de carrinho
+
+Confira também o autor da abertura na foto original. Com `Aplicada=false`,
+o servidor impediu a execução tardia. O ERP pode preservar SP ou FN para
+o histórico. Com `Aplicada=true` ou recibo confirmado, confira a ação original.
+
+- Para salvamento, exija `Reaberto=true` para o estágio, autor e
+  `VersaoAnterior` do ciclo salvo antes do F6.
+- Para cancelamento, confira o autor do encerramento e a única auditoria
+  `CP` do estágio, com motivo 1, autor, data e hora correspondentes. Releia
+  todas as páginas duas vezes e confira cada físico da foto em CA com
+  quantidade exata, sem QE restante. A auditoria CP não substitui a SE.
 
 Se faltar uma prova, o coletor preserva a pendência e o bloqueio terminal.
 Com todas as provas, grava a foto e a decisão em `archived_se_carts` no
@@ -137,15 +149,16 @@ tenha chegado antes do cancelamento, o coletor informa o cancelamento do ERP
 e mantém a edição bloqueada sem reenviar o comando. Tentativas legadas sem
 UUID continuam sujeitas à revisão original.
 
-Na recuperação de bipagem ou F9, confirme o UUID e as provas dos passos 1
-e 2. Após o cancelamento integral, as leituras históricas deixam de compor
-o saldo ativo. Grave o comando e a decisão em `archived_se_items` e salve
-o aviso do resultado antes de baixar a pendência. O aviso distingue uma
-tentativa aplicada de uma impedida pelo servidor. A exclusão individual
-de QE continua exigindo sua própria prova.
+### Arquivamento de bipagem e F9
 
-Ao voltar do segundo plano, mesmo no mesmo socket e fora do carrinho, o coletor
-suspende a edição até consultar novamente o bloqueio do ERP. Ao reconectar, relê o documento em edição antes de liberar ações,
-mesmo sem percurso ativo. Em caso de falha, use **Consultar novamente**.
-A consulta exige a chave exata. O bloqueio por cancelamento prevalece sobre
-leituras atrasadas e é descartado na troca de servidor ou operador.
+Confirme a decisão do UUID e as [provas comuns](#provas-comuns-do-cancelamento-integral).
+As leituras históricas deixam de compor o saldo ativo. O
+[ErpItemArchive](../../lib/data/datasources/erp_item_archive.dart) grava
+o comando, o login, a decisão e a linha solicitada em `archived_se_items`.
+Para uma bipagem antiga sem essa linha, exige uma única demanda do produto
+com a mesma unidade. Um registro divergente para o mesmo UUID ou uma
+troca de sessão impede a baixa.
+
+Antes de retirar a pendência, o coletor salva o aviso de operação aplicada
+ou impedida pelo servidor. A [exclusão individual de QE](cancelamento-carrinho.md#prova-da-exclusão-individual)
+continua exigindo sua própria comprovação.

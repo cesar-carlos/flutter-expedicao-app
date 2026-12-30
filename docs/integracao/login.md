@@ -6,12 +6,23 @@ No servidor, consulte `expedicao-server/docs/http/login-app.md`, `expedicao-serv
 - `Usuario` e `LoginApp` são globais. O vínculo é único por
   `CodLoginApp` e `CodUsuario`. O perfil operacional pertence ao
   `CaixaOperador` identificado por `CodEmpresa` e `CodUsuario`.
-- O ERP valida a senha antes de gerar o QR. Envie JSON direto ou Base64
-  do JSON em UTF-8 com `CodEmpresa` e `CodUsuario` inteiros positivos,
-  `NomeUsuario` (1 a 30 caracteres) e `SenhaUsuario` (4 a 20 caracteres).
-  Preserve maiúsculas e minúsculas. Os campos adicionais do QR antigo continuam
-  aceitos. O coletor ignora suas permissões e setores na autenticação.
-  O QR contém credenciais reutilizáveis. Evite registrá-lo em logs e capturas.
+- O ERP valida a senha antes de gerar o QR. O QR contém credenciais
+  reutilizáveis. Evite registrá-lo em logs e capturas.
+
+## Leitura do QR do ERP
+
+O [leitor](../../lib/domain/models/user/system_qrcode_data.dart) aceita um
+objeto JSON direto ou em Base64 de UTF-8. Informe `CodEmpresa` e `CodUsuario`
+como inteiros de 1 a 2147483647, `NomeUsuario` com 1 a 30 caracteres e
+`SenhaUsuario` com 4 a 20 caracteres. Preserve maiúsculas e minúsculas.
+Se o QR antigo informar `Ativo`, o valor deve ser `S`. Permissões e setores
+da imagem não autorizam operações. O QR dispensa `CodLoginApp`.
+
+No primeiro acesso sem vínculo, o servidor verifica a disponibilidade do
+nome e do operador antes de criar a conta vinculada. Se já houver vínculo,
+exige a senha válida da conta ativa. Se a resposta se perder, uma nova
+leitura explícita do QR consulta o vínculo de novo. O coletor não tenta
+cadastrar a conta por outra rota.
 
 ## Escolha da empresa e primeiro vínculo
 
@@ -21,6 +32,11 @@ No servidor, consulte `expedicao-server/docs/http/login-app.md`, `expedicao-serv
   do perfil vem de `GET /usuarios` com o par exato e
   prova `X-Fila-Refresh` confirmada pelo servidor com `ok`.
   A consulta global `GET /expedicao/login-app` não concede permissões.
+- Ao concluir o QR, o [AuthViewModel](../../lib/presentation/viewmodels/auth_viewmodel.dart)
+  confere a conta, o perfil salvo e a credencial. Se a conexão mudou
+  durante o login, confirma o perfil de novo antes de abrir a sessão.
+  Sair da tela, trocar de operador ou perder essa confirmação invalida
+  o retorno da leitura anterior.
 - No login manual vinculado, a conta global pode autenticar sem receber
   credencial quando há várias empresas. A consulta `GET /usuarios` apenas
   por `CodUsuario` identifica a empresa única ou retorna 409. Nesse caso,

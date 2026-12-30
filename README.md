@@ -1,10 +1,12 @@
 # Data7 Expedição
 
-Coletor Flutter para separar pedidos por setor, conferir produtos com scanner
-ou teclado e acompanhar o andamento dos carrinhos. A versão do aplicativo
-fica em [pubspec.yaml](pubspec.yaml).
+Coletor Flutter para separar pedidos por setor, registrar leituras com scanner
+ou teclado e acompanhar os carrinhos. O móvel recebe as atualizações da
+[conferência feita no desktop](docs/integracao/conferencia.md). A versão
+do aplicativo fica em [pubspec.yaml](pubspec.yaml).
 
 - [Índice por implementação, com código e testes](docs/README.md)
+- [Como verificar uma operação após perda de resposta ou reinício](docs/socket.md#como-recuperar-uma-operação)
 - [O que conferir se o carrinho não salvar](docs/separacao/auto-save-implementation.md#falha-ao-salvar)
 - [Próxima Separação](docs/proxima_separacao/regras_negocio_e_implementacao.md) e [picking](docs/separacao/README.md)
 - [Roteiro de teste de falta de estoque](docs/separacao/falta-estoque-teste-manual.md)

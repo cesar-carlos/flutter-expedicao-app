@@ -18,7 +18,9 @@ são comuns às duas operações. O [F9](falta-estoque.md#gravação-sem-respost
 tem regras próprias de setor e revisão.
 
 Na SP, `separacao.item.bipar.resolver` recebe os dez campos originais.
-Com `Aplicada=true`, exige o item gerado. Com `false`, o item deve ser nulo.
+A [resposta](../../lib/data/repositories/scan_command.dart) repete os dez
+campos e acrescenta `Aplicada` e `Item`. Com `Aplicada=true`, o item gerado
+tem cinco dígitos e difere de `00000`. Com `false`, o item deve ser nulo.
 Uma foto inválida em `pending_se_scans` fica bloqueada para revisão.
 Uma leitura removida depois da gravação nunca é recriada.
 

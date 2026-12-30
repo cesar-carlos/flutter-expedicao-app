@@ -11,9 +11,9 @@ adjacentes apenas se o comportamento depender delas.
 
 | Ajuste | Guia | Implementação | Teste focado |
 | --- | --- | --- | --- |
-| QR, Base64, JSON e câmera | [Dados do ERP](integracao/login.md) | [Leitura](../lib/ui/screens/qrcode_login_screen.dart) · [Parser](../lib/domain/models/user/system_qrcode_data.dart) | [QR](../test/domain/models/system_qrcode_data_test.dart) · [Tela](../test/ui/screens/qrcode_login_screen_test.dart) |
+| QR, Base64, JSON e câmera | [Dados do ERP](integracao/login.md#leitura-do-qr-do-erp) | [Leitura](../lib/ui/screens/qrcode_login_screen.dart) · [Parser](../lib/domain/models/user/system_qrcode_data.dart) | [QR](../test/domain/models/system_qrcode_data_test.dart) · [Tela](../test/ui/screens/qrcode_login_screen_test.dart) |
 | Login manual e validação da senha | [Conta e empresa](integracao/login.md#escolha-da-empresa-e-primeiro-vínculo) | [Entrada](../lib/ui/screens/login_screen.dart) · [LoginUserUseCase](../lib/domain/usecases/user/login_user_usecase.dart) · [API](../lib/data/repositories/user_repository_impl.dart) | [Credenciais](../test/domain/usecases/user/login_user_usecase_test.dart) · [Sessão](../test/domain/viewmodels/auth_viewmodel_test.dart) |
-| Autenticação e cadastro por QR | [Primeiro acesso](integracao/login.md#escolha-da-empresa-e-primeiro-vínculo) | [Sessão](../lib/presentation/viewmodels/auth_viewmodel.dart) · [Cadastro QR](../lib/domain/usecases/user/register_via_qrcode_usecase.dart) | [Cadastro](../test/domain/usecases/user/register_via_qrcode_usecase_test.dart) |
+| Autenticação e cadastro por QR | [Primeiro acesso](integracao/login.md#escolha-da-empresa-e-primeiro-vínculo) | [Sessão](../lib/presentation/viewmodels/auth_viewmodel.dart) · [Cadastro QR](../lib/domain/usecases/user/register_via_qrcode_usecase.dart) | [Cadastro](../test/domain/usecases/user/register_via_qrcode_usecase_test.dart) · [Reconexão durante o login](../test/domain/viewmodels/auth_viewmodel_test.dart) |
 | Primeiro vínculo, empresa e CaixaOperador | [Perfil e setores](integracao/login.md#perfil-confirmado-e-paginação) | [Seleção](../lib/presentation/viewmodels/user_selection_viewmodel.dart) · [API](../lib/data/services/user_system_api_service.dart) | [Vínculo](../test/presentation/viewmodels/user_selection_integration_contract_test.dart) · [Perfil](../test/data/services/user_system_api_service_test.dart) |
 | Edição de perfil, foto e senha | [Atualização da conta](integracao/login.md#edição-de-perfil) | [Tela](../lib/ui/screens/profile_screen.dart) · [ProfileViewModel](../lib/presentation/viewmodels/profile_viewmodel.dart) | [Foto e sessão](../test/presentation/viewmodels/profile_viewmodel_test.dart) |
 | Troca de operador ou servidor | [Invalidação](integracao/sessao.md#entrada-e-troca-de-operador) | [Sessão local](../lib/data/services/user_session_service.dart) · [Acesso](../lib/domain/services/operator_access.dart) | [Integridade](../test/data/services/user_session_integrity_test.dart) |
@@ -29,6 +29,7 @@ adjacentes apenas se o comportamento depender delas.
 | Próxima Separação, lista, vínculo, abertura, permissões, ERP e F11 | [Acesso e bloqueios](separacao/README.md#acesso-e-bloqueios) |
 | Picking, scanner, teclado, prateleira, diálogos, F7, F8, F9, QE e saldos | [Coleta e falta de estoque](separacao/README.md#coleta-e-falta-de-estoque) |
 | Salvar, impressão, cancelar, F6, F10, F12 e pendências do carrinho | [Fechamento e recuperação](separacao/README.md#fechamento-e-recuperação) |
+| Perda de resposta, reinício ou dúvida sobre qual pendência verificar | [Recuperação por operação](socket.md#como-recuperar-uma-operação) |
 | Buscar por canal HTTP ou Socket.IO | [Índice de contratos](socket.md) |
 
 ## Interface e infraestrutura

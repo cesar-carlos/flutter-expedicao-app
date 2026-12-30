@@ -18,9 +18,11 @@ Consulte a [preparação](#preparação) e o cenário do ajuste. Registre o resu
 - [Correção do total](#2-correção-do-total)
 - [Validação de entrada](#3-validação-de-entrada)
 - [Cancelamento individual e do carrinho](#4-cancelamento-individual-e-do-carrinho)
+- [Exclusão de QE sem resposta](#exclusão-de-qe-sem-resposta)
 - [Autoria, setor e estado do documento](#5-autoria-setor-e-estado-do-documento)
 - [Fechamento e conferência](#6-fechamento-e-conferência)
 - [Resposta perdida, reinício e concorrência](#7-resposta-perdida-reinício-e-concorrência)
+- [Respostas trocadas, bloqueios e cancelamento pelo ERP](#respostas-trocadas-bloqueios-e-cancelamento-pelo-erp)
 - [Foco, teclado e scanner](#8-foco-teclado-e-scanner)
 
 ## Preparação
@@ -128,6 +130,18 @@ Usar uma linha com 10 solicitadas, 7 físicas e falta 3 no estágio aberto.
 4. Registrar falta 3 novamente com contexto atualizado. Deve existir uma
    única ocorrência ativa para a linha.
 
+### Exclusão de QE sem resposta
+
+1. Interrompa a resposta da exclusão após o envio. Reinicie o aplicativo
+   sem limpar os dados. Entre com o mesmo login, empresa, operador e setor.
+2. Confira a [consulta da ocorrência e da marca originais](../integracao/cancelamento-carrinho.md#prova-da-exclusão-individual).
+   Simule uma resposta vazia, outra marca ou uma falha de recarga. A
+   exclusão deve continuar pendente mesmo que a marca já tenha sumido
+   da tela. Não deve sair outro `delete` nem uma resolução por UUID do F9.
+3. Restabeleça a consulta. Confira a prova antes e depois da revisão dos
+   saldos e das grades. Com a falta zerada e o físico preservado, o aviso
+   deve confirmar a remoção sem atribuí-la à sessão que perdeu a resposta.
+
 ### Conflito na lixeira
 
 1. Com os mesmos saldos iniciais, abrir a confirmação de cancelamento da falta 3.
@@ -218,9 +232,12 @@ comprova devolução comercial nem entrega de aviso ao lançador.
    sessão com o diálogo aberto. Confirme na primeira e verifique que o pedido
    manteve os valores originais. Espere `50092` e releitura sem gravações
    parciais. Repita concorrendo com cancelamento.
-3. Interrompa a resposta após o commit. Confira a recuperação pelo histórico,
-   autor, FN e QE, sem segundo envio. Repita com uso posterior do carrinho
-   em um percurso de número menor. O coletor deve pedir revisão.
+3. Interrompa a resposta após o commit. Confira a decisão do UUID, o
+   histórico, o autor, as FN e as QE, sem segundo envio. Repita com uso
+   posterior em percurso de número menor. A recuperação deve aceitar o
+   reuso se a [cronologia](../integracao/pendencias-carrinho.md#cronologia-do-carrinho)
+   e o cadastro atual forem coerentes. Simule sobreposição ou fim ausente
+   no uso anterior e confira que a pendência permanece.
 4. Confira um fechamento só com QE e outro com físicos e QE. Verifique no
    servidor que apenas SP passou a FN e que a falta não entrou na conferência.
 5. Antes de salvar ou cancelar, simule outro uso mais recente em percurso
@@ -228,6 +245,10 @@ comprova devolução comercial nem entrega de aviso ao lançador.
    ainda aberto. Confira a segunda consulta do histórico e o bloqueio sem
    mutação se a divergência persistir. No mesmo percurso e horário, confira
    o desempate pelo maior item com os estágios anteriores encerrados.
+6. Repita com recibo direto e com resposta perdida. Nos dois casos, altere
+   a versão entre as [duas consultas de recuperação](../integracao/pendencias-carrinho.md#versão-estável-agrupamento-e-mudanças-de-qe).
+   A tentativa permanece pendente até uma revisão estável. Com decisão
+   já gravada, a próxima revisão deve fazer somente leituras.
 
 ## 7. Resposta perdida, reinício e concorrência
 
@@ -236,8 +257,9 @@ confirmação, com apoio dos logs/proxy de teste. Desligar a rede antes do envio
 testa indisponibilidade, mas não comprova recuperação de uma gravação incerta.
 
 1. Enviar registro ou correção e interromper a resposta.
-2. Aguardar o fim da espera: deve surgir erro/pendência, sem loading infinito.
-3. Reiniciar o app sem limpar seus dados; reconectar ao mesmo servidor/usuário.
+2. Aguardar o fim da espera. O aplicativo deve informar a pendência ou o erro.
+3. Reiniciar o app sem limpar seus dados e entrar no mesmo servidor com
+   o login, a empresa, o operador e o setor originais.
 4. Conferir a resolução automática sem abrir a linha. Interromper também
    a resposta do resolver e usar **Verificar operação** se continuar pendente.
 5. Conferir saldos, ocorrência e logs do pedido. Apenas o canal terminado
@@ -275,8 +297,8 @@ Também testar:
   gerar recusa `50092`. Tocar em **Recarregar contexto**, conferir o novo
   saldo e o motivo e decidir se ainda cabe uma alteração. Verificar que o
   coletor não reenviou o valor anterior.
-- Resposta perdida no cancelamento: conferir a ausência/presença da marca pela
-  chave persistida antes de nova decisão; não reinserir QE como compensação.
+- Para uma [exclusão de QE sem resposta](#exclusão-de-qe-sem-resposta),
+  preservar a pendência até a comprovação e nunca reinserir a marca como compensação.
 - Falha ao atualizar após sucesso: informar a falha da consulta, sem apresentar
   a gravação confirmada como desfeita nem incentivar registro duplicado.
 
@@ -295,6 +317,19 @@ item da leitura ou da marca.
 | Reiniciar entre a gravação do aviso de recuperação e a baixa da pendência | O aviso do mesmo UUID só fica disponível após concluir a revisão. Confirmar em **Entendi** e verificar que não reaparece. |
 | Receber inclusão e total da mesma bipagem remota e interromper a recarga | A tela agrupa os avisos. Se a segunda leitura falhar, reconectar na mesma identidade e conferir o saldo sem reenviar a bipagem. |
 | Simular uma pendência SP com soma de verificação divergente | A revisão permanece bloqueada. Preservar os dados para análise, sem enviar o comando alterado. |
+
+### Respostas trocadas, bloqueios e cancelamento pelo ERP
+
+Use um servidor de teste com respostas controladas e documentos distintos
+por cenário. Registre as consultas e a quantidade de gravações emitidas.
+
+| Simulação | Resultado esperado |
+| --- | --- |
+| No canal correto, omitir ou trocar `Session` ou `ResponseIn` no corpo de um recibo, de um erro `50092` ou da resposta do resolvedor | Descartar a resposta. Uma resposta válida ainda pode chegar no prazo original. Sem ela, preservar a tentativa emitida e seu UUID. |
+| Na [consulta de sobras do F11](../integracao/recuperacao-f11.md), devolver `true` com lista vazia, códigos repetidos, fora de ordem ou acima de 2147483647 | Manter a edição bloqueada até consulta válida. Repetir com `false` e um carrinho com sobra em outro documento. Só esse carrinho fica bloqueado pelo F11. |
+| Trocar uma leitura SP por outra de mesmo valor durante a consulta da cobertura | Mesmo com saldo idêntico, manter a pendência até duas leituras coerentes. |
+| Após a emissão de SP ou F9, cancelar a separação no ERP e reconectar sem ter recebido o aviso | Conferir a decisão, o estágio original e a [auditoria SE](../integracao/cancelamento-erp.md#cancelamento-definitivo-e-pendências). O aviso deve distinguir operação aplicada ou impedida. O documento permanece bloqueado. |
+| Cancelar pelo ERP durante a última consulta de versão do carrinho | Interromper a confirmação normal. Com auditoria incompleta, manter a pendência. Com as provas integrais, arquivar a tentativa sem anunciar sucesso local. |
 
 ### Troca definitiva de setor e encaminhamento
 

@@ -3,6 +3,9 @@
 Antes de distribuir o coletor, homologue o servidor em todas as instâncias.
 Confira a versão e a linhagem da base. Os marcos abaixo indicam a introdução
 de cada recurso. O instalador 1.1.40 original cobre apenas parte deles.
+Confira também o [formato das respostas diretas](../socket.md#canais-e-envelopes)
+em consultas, gravações e erros. Uma instância que omita `Session` ou
+`ResponseIn` pode provocar espera até o limite mesmo com a rede ativa.
 
 O registro e a correção de faltas exigem debug ou
 `--dart-define=FALTA_ESTOQUE_TESTE=true`. No APK padrão, a tela e a rota
@@ -22,3 +25,5 @@ por UUID após reconexão, salvamento e cancelamento sem QE em duas sessões.
 | Excluir uma QE | Atualizar o servidor antes do coletor para [consultar a prova da exclusão](cancelamento-carrinho.md#prova-da-exclusão-individual), sem migração adicional. |
 | Cancelar o carrinho | [Cancelamento integral](cancelamento-carrinho.md) desde a V000019 e resolução por UUID da V000029, inclusive sem QE. |
 | Salvar o carrinho | [Salvamento transacional](salvamento.md), fechamento automático da V000026 e resolução por UUID da V000029. |
+| Recuperar um fechamento de carrinho | [Prova do estágio antes e depois da releitura](pendencias-carrinho.md#versão-estável-agrupamento-e-mudanças-de-qe), vínculos de QE e CO e [auditoria de cancelamento pelo ERP](cancelamento-erp.md#cancelamento-definitivo-e-pendências). |
+| Imprimir o ticket | [Quantidade exata](impressao.md#quantidade-no-ticket) na consulta, inclusive para valores com 14 dígitos inteiros e quatro casas. |

@@ -33,9 +33,10 @@ automático, compensação ou fechamento por CRUD.
 
 ## Fechamento após salvar ou cancelar o último carrinho
 
-Depois de tentar salvar ou cancelar um carrinho SE, mesmo com erro de
-resposta, o móvel relê o documento, o percurso exato e o recibo. Também
-processa os avisos da própria sessão e das demais. A partir da V26,
+Na [revisão do carrinho](pendencias-carrinho.md#versão-estável-agrupamento-e-mudanças-de-qe),
+o móvel relê o documento, o percurso exato e o recibo entre as consultas
+de versão, inclusive após recuperar uma resposta perdida. Também processa
+os avisos da própria sessão e das demais. A partir da V26,
 quando o último carrinho encerra a separação, o servidor registra o autor
 e gera o UUID do fechamento automático. O móvel não gera um segundo F12
 nem atribui o fechamento ao operador local. Ao salvar ou cancelar, exige
@@ -59,8 +60,9 @@ Ao receber `separacao.finalizar.listen`, o coletor compara o recibo atual com o 
 confere empresa, documento, percurso, origem SE e situação e atualiza
 lista e detalhe com a releitura. Em CP ou em `PENDENCIA ESTOQUE`,
 o percurso deve manter a situação do recibo, mesmo com data e hora
-preenchidas pelo servidor. O salvamento exige cadastro `SEPARADO`.
-Em CP com documento `SEPARADO` ou `SEPARADO PARCIAL`, a armazenagem
+preenchidas pelo servidor. Para o mesmo uso do carrinho, o salvamento
+normalmente exige cadastro `SEPARADO`. Em CP com documento `SEPARADO`
+ou `SEPARADO PARCIAL`, a armazenagem
 exige cadastro `LIBERADO` para todos os estágios SE separados do percurso,
 inclusive aquele só com QE. O cancelamento exige cadastro `LIBERADO`,
 estágio `CANCELADA`, físicos CA, ausência das marcas e uma auditoria CP.
@@ -72,8 +74,9 @@ relê os documentos da lista e do detalhe pelo percurso SE único, mesmo
 quando nenhum aviso chegou. O coletor lê todas as páginas de percursos,
 descarta apenas os de situação `CANCELADA` e exige um único percurso
 restante. Situação desconhecida não equivale a cancelamento.
-O limite de 16 contextos em memória vale
-apenas para avisos recentes.
+Se houve [uso posterior do carrinho](pendencias-carrinho.md#cronologia-do-carrinho),
+o cadastro deve refletir o uso mais recente. O limite de 16 contextos em
+memória vale apenas para avisos recentes.
 
 Para confirmar a autoria de um salvamento ou cancelamento, consulte
 [pendências de carrinho](pendencias-carrinho.md).

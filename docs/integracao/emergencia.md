@@ -16,10 +16,11 @@ Em falha de leitura, encerre o carregamento, registre a causa e a pilha e
 mostre uma ação de recuperação. Preserve a diferença entre falha de
 transporte, erro de interpretação e consulta válida sem registros.
 
-Após uma gravação sem resposta, consulte o estado persistido antes de
-decidir o próximo passo. O UUID de resposta e a deduplicação de consultas
-iguais no servidor não garantem uma única gravação. A operação transacional
-do carrinho tem evento específico. Não acrescente `transacao: true` ao CRUD.
+Antes de tratar um erro como recusa, confira a
+[identificação da resposta](../socket.md#canais-e-envelopes). Se a resposta
+se perdeu, siga a [recuperação da operação](../socket.md#como-recuperar-uma-operação).
+A operação transacional do carrinho tem evento específico. Não acrescente
+`transacao: true` ao CRUD.
 
 ## Aviso e encerramento da sessão
 

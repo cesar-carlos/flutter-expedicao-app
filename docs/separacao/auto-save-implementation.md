@@ -19,11 +19,9 @@ Operador sem setor (`null` ou zero) não recebe essa oferta.
 
 ## Precisão das quantidades
 
-O coletor aceita vírgula ou ponto e até quatro casas decimais na entrada.
-Cada leitura convertida deve ficar entre 0,0001 e 99999999999999,9999. A conversão
-usa o fator textual completo e bloqueia resultados que exigiriam arredondamento.
-O saldo considera a quantidade física, as quebras de estoque e as leituras
-pendentes em unidades de 0,0001. A reversão de uma leitura usa a mesma escala.
+Confira a [conversão e o saldo no picking](picking-implementation-analysis.md#saldo-e-avanço)
+e a [precisão da foto enviada](../integracao/pendencias-carrinho.md#precisão-e-conferência-do-estágio).
+A reversão de uma leitura na prévia usa a mesma escala de 0,0001.
 
 ## Confirmação e fechamento
 

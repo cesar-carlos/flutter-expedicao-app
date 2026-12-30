@@ -7,9 +7,10 @@ mudar antes da emissão, o coletor exige nova confirmação e apaga somente
 a pendência que comprovadamente não chegou à emissão. A partir da tentativa
 de emissão, uma resposta incerta exige releitura.
 
-A restauração da sessão, o login e cada reconexão iniciam a recuperação mesmo sem telas
-de separação abertas. A troca de operador ou servidor invalida consultas e
-avisos anteriores. Se a conexão mudar durante um envio ou uma releitura,
+Após a [confirmação do perfil](sessao.md#reconexão-e-restauração), o coletor
+revisa as pendências mesmo sem telas de separação abertas. A troca de
+operador ou servidor invalida consultas e avisos anteriores.
+Se a conexão mudar durante um envio ou uma releitura,
 o coletor aguarda o término e consulta a pendência na sessão mais recente.
 
 Antes de emitir `separacao.carrinho.salvar` ou `separacao.carrinho.cancelar`,
@@ -22,17 +23,21 @@ tentativa incerta. Revise o carrinho antes de confirmar novamente.
 
 Para salvar e cancelar, a quantidade recebida como texto decimal mantém
 até 14 dígitos inteiros e quatro casas decimais. A soma e a comparação
-usam inteiros escalados por 10.000. O F12 e a foto local usam texto com
-quatro casas. O servidor precisa preservar esse texto desde o SQL, pois
+usam inteiros escalados por 10.000. A foto local e a lista `Itens` do
+salvamento usam texto com quatro casas. O cancelamento envia as versões
+das marcas em `Quebras`. O [F12 do documento](finalizacao-separacao.md)
+tem recibo próprio e não envia itens. Preserve o texto desde o SQL, pois
 o coletor não consegue recuperar casas já arredondadas na origem.
 
-A recuperação verifica o histórico, cadastro, leituras de todas as páginas,
-progresso, documento, percurso, recibo e auditoria aplicável. Antes de uma
-nova confirmação, o estágio precisa ser o último uso. Na recuperação de
-um estágio encerrado, aceita reutilização SE ou CO somente se o uso posterior
-respeitar a ordem de encerramento e o cadastro corresponder ao uso
-mais recente. Se o último estágio SE estiver separado, o coletor consulta
-o progresso do documento desse estágio e aplica as
+### Cronologia do carrinho
+
+Antes de uma nova confirmação, o estágio precisa ser o
+[último uso](salvamento.md). Ao recuperar um estágio encerrado, o
+[histórico](../../lib/domain/services/cart_stage_history.dart) pode comprovar
+um uso SE ou CO posterior, inclusive com número de percurso menor.
+O cadastro deve corresponder ao uso mais recente. Se o último estágio SE
+estiver separado, o coletor consulta o progresso do documento desse estágio
+e aplica as
 [regras de cadastro e avanço do percurso](finalizacao-separacao.md#avisos-reconexão-e-avanço-do-percurso).
 
 Mesmo sem reutilização, o encerramento deve ter horário válido e não pode
@@ -42,7 +47,8 @@ o item maior no mesmo percurso. Se os dois começaram no mesmo segundo,
 o item menor precisa ter terminado naquele instante. Empate entre percursos,
 encerramento ausente, sobreposição ou horário inválido mantêm o bloqueio.
 Os itens e a auditoria continuam vinculados ao estágio original.
-Mesmo após resposta de sucesso, o coletor compara item, produto, unidade,
+
+Para confirmar a ação local, o coletor compara item, produto, unidade,
 quantidade exata, separador, situação esperada e a sessão da leitura
 quando presente na foto. Fotos antigas sem `SessionId` continuam válidas.
 No cancelamento, cada físico deve estar em CA e cada QE deve ter sido
@@ -82,12 +88,27 @@ inclusive para o próprio operador.
 
 ## Versão estável, agrupamento e mudanças de QE
 
-Para salvar e cancelar com UUID, consultar `separacao.carrinho.edicao` com as
-cinco chaves e `Recuperacao=S` antes e depois da revisão. Exigir o eco exato
-e a mesma `VersaoEdicao`. O servidor verifica as marcas QE, as ocorrências
-e a demanda inclusive com outro carrinho aberto. Mesmo com UUID aplicado,
-reler itens, auditoria, cadastro e histórico do estágio encerrado. Servidor
-sem a consulta atualizada mantém a pendência bloqueada.
+O [mesmo fluxo](../../lib/data/datasources/pending_cart_store.dart) verifica
+o recibo direto e a decisão recuperada. Um recibo válido dispensa o
+resolvedor. Depois de persistir a confirmação ou a decisão, o coletor faz
+a [revisão do carrinho](../../lib/data/services/pending_cart_review.dart).
+
+1. Consulte `separacao.carrinho.edicao` com as cinco chaves do estágio
+   e `Recuperacao=S`. Exija uma linha que repita os seis campos e acrescente
+   `VersaoEdicao` com 64 dígitos hexadecimais maiúsculos.
+2. Releia histórico, cadastro, todas as páginas das leituras, auditoria,
+   progresso, documento, percurso original e [recibo de fechamento](finalizacao-separacao.md#fechamento-após-salvar-ou-cancelar-o-último-carrinho).
+   Descarte os dados anteriores à primeira consulta de versão.
+3. Repita a consulta do passo 1. As duas versões devem coincidir entre si.
+   Elas podem diferir da versão enviada antes da alteração. Mantenha a
+   pendência se a consulta falhar, a sessão mudar ou as versões divergirem.
+   Se o ERP cancelar
+   durante a revisão, inclusive na última consulta, siga a
+   [verificação do cancelamento integral](cancelamento-erp.md#cancelamento-definitivo-e-pendências).
+
+O servidor verifica as marcas QE, as ocorrências e a demanda inclusive
+com outro carrinho aberto. A [prova de F6](reabertura.md#como-comprovar-a-reabertura)
+usa `VersaoAnterior` e `CodUsuario` em consulta separada.
 
 Com `Aplicada=false`, a revisão admite inclusão, correção ou retirada remota
 de QE. Em estágio aberto, uma foto alterada exige versão nova e estável.
@@ -120,13 +141,19 @@ A decisão continua dependendo do UUID de fechamento e das provas atuais.
 
 ## Quando liberar nova confirmação
 
-A recuperação nunca reenvia o fechamento. Uma resposta perdida com estágio ainda aberto só libera uma nova
-confirmação manual se o estado permanecer coerente. Uma rejeição definitiva
-como `50090` ou `50092` descarta a pendência e dispara releitura. Se a
-pendência continuar incerta, `CART_PENDING` impede novo fechamento,
+A recuperação nunca reenvia o fechamento. Se o estágio continuar aberto,
+aguarde a revisão e recarregue o carrinho antes de confirmar de novo.
+
+| Resultado do envio inicial de salvar ou cancelar | Tratamento |
+| --- | --- |
+| Interrompido antes da emissão | Remover apenas a tentativa que não saiu do coletor. |
+| Recusa identificada com `50090`, `50091`, `50092`, `INVALID_PAYLOAD` ou `NOT_FOUND` | Retirar a tentativa recusada e conferir os dados atuais antes de outra confirmação. |
+| Perda de resposta ou recibo incompatível | Preservar a tentativa e resolver o UUID. Um erro sem [identificação do pedido](../socket.md#canais-e-envelopes) também deixa o resultado incerto. |
+| Recibo válido, mas releitura incompleta | Manter a confirmação e retomar somente as consultas. |
+
+A lista de recusas vale para a gravação inicial do carrinho. Um erro
+do resolvedor ou da releitura mantém a pendência. `CART_PENDING` impede novo fechamento,
 bipagem, exclusão física e registro, correção ou exclusão de QE no mesmo
 documento. Uma edição em curso também impede o fechamento concorrente.
 Os dados ficam no dispositivo e não sobrevivem à limpeza do armazenamento
 local.
-
-Se o ERP cancelou o documento, confira o [arquivamento da pendência](cancelamento-erp.md#cancelamento-definitivo-e-pendências).

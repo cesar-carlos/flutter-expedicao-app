@@ -36,6 +36,11 @@ unidade e versão. Após o recibo ou uma resposta incerta, use apenas
 operador deve autenticar-se na empresa e no setor originais. A revisão
 continua disponível mesmo com novos lançamentos F9 desligados.
 
+- A lixeira identifica a `Ocorrencia` e o `ItemMarca`. Não há UUID de
+  comando nem resolvedor para a exclusão. Antes da emissão, uma falha
+  descarta somente a nova tentativa. Depois de emitir, o coletor só trata
+  `50090` ou `50092` como recusa imediata se vierem na
+  [resposta do pedido](../socket.md#canais-e-envelopes).
 - Envie `Session`, `ResponseIn` e `Where` em lista de pares `key` e `value`.
   As dez chaves são `CodEmpresa`, `CodSepararEstoque`, `Item` solicitado,
   `CodUsuario` autor, `CodSetorEstoqueUsuario` (zero se nulo), `Ocorrencia`,
@@ -46,14 +51,17 @@ continua disponível mesmo com novos lançamentos F9 desligados.
   da marca, o espelho zerado, o estágio e a cobertura dos saldos atuais.
 - Atualize as grades e confirme a prova novamente antes de retirar a pendência.
   Uma consulta vazia, divergente ou indisponível mantém o bloqueio para revisão.
+  Se a recuperação comprovar a remoção, o aviso é **Marca de falta removida e saldo conferido**.
   Sem recibo, informe somente a remoção comprovada. A consulta não identifica
   qual tentativa removeu a marca. Nunca repita o `delete` na recuperação.
 
 ## Recibo e reconciliação
 
 Exija recibo único do carrinho com as cinco chaves, `CodUsuario`, `Operacao` e situação `CANCELADA`.
-Releia estágio, carrinho, itens, documento e auditoria CP do percurso
-e estágio originais. O carrinho físico pode já estar em outro uso.
+Mesmo com recibo, faça a [revisão entre duas consultas de versão](pendencias-carrinho.md#versão-estável-agrupamento-e-mudanças-de-qe).
+Exija uma única auditoria `CP` para o percurso e estágio originais,
+com motivo 1, autor, data e hora do encerramento. O carrinho físico
+pode já estar em outro uso.
 Para cada leitura SP anterior à confirmação, confira a mesma chave
 em CA, com produto, unidade, separador e quantidade preservados. A ausência
 de itens ativos por si só não comprova o cancelamento. Uma leitura ausente
@@ -76,5 +84,4 @@ Confira os [testes do caso de uso](../../test/domain/usecases/cancel_cart/cancel
 [atualização da tela](../../test/domain/viewmodels/separation_items_viewmodel_test.dart)
 e [evento remoto](../../test/data/services/cart_cancellation_events_test.dart).
 
-Em perda de resposta, consulte a [pendência por UUID](pendencias-carrinho.md).
 Para o último carrinho, confira o [fechamento do documento](finalizacao-separacao.md).
