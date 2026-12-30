@@ -53,11 +53,12 @@ class ExpeditionCartRouteModel {
 
   factory ExpeditionCartRouteModel.fromJson(Map<String, dynamic> json) {
     return ExpeditionCartRouteModel(
-      codEmpresa: JsonParse.parseIntOr(json['CodEmpresa'], 0),
-      codCarrinhoPercurso: JsonParse.parseIntOr(json['CodCarrinhoPercurso'], 0),
+      codEmpresa: JsonParse.parseExactInt(json['CodEmpresa']) ?? 0,
+      codCarrinhoPercurso: JsonParse.parseExactInt(json['CodCarrinhoPercurso']) ?? 0,
       origem: ExpeditionOrigem.fromCodeWithFallback(JsonParse.parseStringOr(json['Origem'], '')),
-      codOrigem: JsonParse.parseIntOr(json['CodOrigem'], 0),
-      situacao: ExpeditionCartSituation.fromCode(JsonParse.parseStringOr(json['Situacao'], '')) ??
+      codOrigem: JsonParse.parseExactInt(json['CodOrigem']) ?? 0,
+      situacao:
+          ExpeditionCartSituation.fromCode(JsonParse.parseStringOr(json['Situacao'], '')) ??
           ExpeditionCartSituation.vazio,
       dataInicio: AppHelper.tryStringToDate(json['DataInicio']),
       horaInicio: JsonParse.parseStringOr(json['HoraInicio'], '00:00:00'),

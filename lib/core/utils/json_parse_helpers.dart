@@ -16,6 +16,29 @@ import 'package:data7_expedicao/core/utils/date_helper.dart';
 class JsonParse {
   JsonParse._();
 
+  // A auditoria não pode atribuir um cancelamento a outro código por truncamento.
+  static int? parseExactInt(Object? value) => switch (value) {
+    int code => code,
+    String code when RegExp(r'^\d+$').hasMatch(code) => int.tryParse(code),
+    _ => null,
+  };
+
+  static DateTime? parseCalendarDate(Object? value) {
+    final date = parseDateTime(value);
+    if (date == null || value is DateTime) return date;
+    if (value is! String) return null;
+    // DateTime.parse normaliza datas impossíveis, por exemplo 31 de fevereiro.
+    final day = value.split(RegExp('[T ]')).first;
+    final parts = day.contains('/') ? day.split('/').reversed.toList() : day.split('-');
+    if (parts.length != 3 ||
+        int.tryParse(parts[0]) != date.year ||
+        int.tryParse(parts[1]) != date.month ||
+        int.tryParse(parts[2]) != date.day) {
+      return null;
+    }
+    return date;
+  }
+
   /// Parse defensivo de int. Aceita int direto, num (converte com toInt),
   /// ou String parsavel via int.tryParse. Retorna null se nada disso.
   static int? parseInt(dynamic value) {

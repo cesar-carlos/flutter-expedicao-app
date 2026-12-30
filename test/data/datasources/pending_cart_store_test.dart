@@ -117,7 +117,7 @@ void main() {
         decisions++;
         return true;
       },
-      cancelledByErp: (company, id, route) async => true,
+      cancelledByErp: (row, {required confirmed}) async => confirmed,
     );
     await box.put(key, jsonEncode(snapshot));
     await store.recover();
@@ -147,10 +147,22 @@ void main() {
         return false;
       },
     );
-    await store.run({...row, 'CodCarrinho': 5, 'Operacao': '1b37ae03-588c-4e79-be98-7de14217b8a5'}, (_, emit) async {
-      emit();
-      sends++;
-    }, (_) {});
+    await store.run(
+      {
+        ...row,
+        'CodCarrinho': 5,
+        'CodCarrinhoPercurso': 1,
+        'ItemCarrinhoPercurso': '00001',
+        'cancel': false,
+        'VersaoEdicao': 'A' * 64,
+        'Operacao': '1b37ae03-588c-4e79-be98-7de14217b8a5',
+      },
+      (_, emit) async {
+        emit();
+        sends++;
+      },
+      (_) {},
+    );
     scope = (server: initial.server, user: 7, generation: 2, session: 'new');
     final recovery = store.recover();
     await reading.future;
@@ -187,6 +199,48 @@ void main() {
   });
 
   for (final cancel in [false, true]) {
+    test('cancelamento ERP após recibo não anuncia sucesso no coletor cancel=$cancel', () async {
+      final store = PendingCartStore(
+        () async => scope,
+        (record, {required confirmed}) async {
+          expect(confirmed, isTrue);
+          return false;
+        },
+        generation: () => scope.generation,
+        cancelledByErp: (row, {required confirmed}) async => confirmed && row['cancel'] == cancel,
+      );
+      await expectLater(
+        store.run(
+          {
+            ...row,
+            'cancel': cancel,
+            'CodCarrinho': 9,
+            'CodCarrinhoPercurso': 5,
+            'ItemCarrinhoPercurso': '00001',
+            'Operacao': '1b37ae03-588c-4e79-be98-7de14217b8a5',
+            'VersaoEdicao': 'A' * 64,
+            'items': [],
+          },
+          (session, emit) async {
+            emit();
+            sends++;
+          },
+          checks.add,
+        ),
+        throwsA(
+          isA<DataFailure>()
+              .having((e) => e.code, 'code', 'CART_PENDING')
+              .having((e) => e.message, 'message', contains('cancelada pelo ERP')),
+        ),
+      );
+      expect(checks, [false]);
+      expect(sends, 1);
+      expect(Hive.box<String>('pending_se_carts').isEmpty, isTrue);
+      final archived = jsonDecode(Hive.box<String>('archived_se_carts').values.single);
+      expect(archived['Aplicada'], isTrue);
+      expect(archived['SituacaoDocumento'], 'CANCELADA');
+    });
+
     for (final applied in [true, false]) {
       test('resposta perdida só confirma UUID aplicado e validado cancel=$cancel applied=$applied', () async {
         final socket = _ResolverSocket(scope.session)..result = {'Aplicada': applied};
@@ -251,7 +305,11 @@ void main() {
           generation: () => scope.generation,
           acceptsCompany: (value) => company == value,
           resolve: (row, session) => resolveCartOperation(row, session, socket: socket),
-          cancelledByErp: (company, id, route) async => terminal && (company, id, route) == (1, 17, 5),
+          cancelledByErp: (row, {required confirmed}) async =>
+              terminal &&
+              confirmed == applied &&
+              row['cancel'] == cancel &&
+              (row['CodEmpresa'], row['CodSepararEstoque'], row['CodCarrinhoPercurso']) == (1, 17, 5),
         );
         final snapshot = {
           ...row,
@@ -282,9 +340,38 @@ void main() {
         await restored.recover();
         final pending = Hive.box<String>('pending_se_carts');
         expect(pending.length, 1);
+        final raw = pending.values.single;
+        final stored = jsonDecode(raw) as Map<String, dynamic>;
+        final decision = stored['resolution'] as Map<String, dynamic>;
+        expect(decision['Aplicada'], applied);
+        expect(decision['Operacao'], snapshot['Operacao']);
+        expect(socket.events, hasLength(2));
         terminal = true;
-        await restored.recover();
-        expect(pending.isEmpty, isTrue);
+        final key = pending.keys.single;
+        for (final change in [
+          {'Operacao': '7b37ae03-588c-4e79-be98-7de14217b8a5'},
+          {'cancel': !cancel},
+          {'VersaoEdicao': 'B' * 64},
+          {'Aplicada': 1},
+          {'CodCarrinho': 10},
+        ]) {
+          await pending.put(
+            key,
+            jsonEncode({
+              ...stored,
+              'resolution': {...decision, ...change},
+            }),
+          );
+          await restored.recover();
+          expect(pending.length, 1, reason: 'decisão inconsistente $change');
+        }
+        await pending.put(key, raw);
+        await Hive.close();
+        Hive.init(folder.path);
+        scope = (server: initial.server, user: 7, generation: 2, session: 'second');
+        await create().recover();
+        expect(socket.events, hasLength(2), reason: 'não consultar novamente uma decisão durável');
+        expect(Hive.box<String>('pending_se_carts').isEmpty, isTrue);
         final saved = jsonDecode(Hive.box<String>('archived_se_carts').values.single);
         expect(saved['Operacao'], snapshot['Operacao']);
         expect(saved['Aplicada'], applied);

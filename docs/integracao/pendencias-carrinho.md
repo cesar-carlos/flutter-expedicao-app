@@ -60,6 +60,11 @@ na sessão atual. Envia `Session=socket.id`, `ResponseIn` e uma única linha em
 repete essa identidade e acrescenta apenas `Aplicada` booleana. A comparação
 do UUID ignora maiúsculas. Não há aviso de resolução.
 
+Antes de reler o carrinho, o coletor grava a decisão na pendência do Hive
+com a identidade, a ação e a versão original. Após outra queda, confere
+esses campos e retoma as leituras na sessão atual sem repetir a resolução
+já gravada. Uma decisão incompleta ou de outra tentativa mantém o bloqueio.
+
 Sob a trava do comando, o servidor confirma a execução ou bloqueia
 definitivamente a execução tardia daquele UUID. Com `Aplicada=true`, a
 releitura precisa confirmar a ação, o autor e a foto original ou provar
@@ -72,12 +77,8 @@ seguem diretamente para a conferência dos dados.
 
 Se a resolução imediata comprovar o UUID aplicado e a releitura for válida,
 o coletor confirma a operação mesmo após perder a resposta original.
-Somente após o bloqueio definitivo do UUID, a revisão aceita inclusão,
-correção ou retirada remota de QE com leituras estáveis e sem duplicidade
-por produto e unidade. Em estágio aberto, uma foto alterada exige versão
-nova e estável. No cancelamento, data e hora da auditoria CP devem coincidir
-com o estágio, inclusive para o próprio operador. Um uso posterior CO
-agrupado exige cadastro LIBERADO e agrupador positivo distinto do carrinho.
+No cancelamento, data e hora da auditoria CP devem coincidir com o estágio,
+inclusive para o próprio operador.
 
 ## Versão estável, agrupamento e mudanças de QE
 
@@ -88,14 +89,26 @@ e a demanda inclusive com outro carrinho aberto. Mesmo com UUID aplicado,
 reler itens, auditoria, cadastro e histórico do estágio encerrado. Servidor
 sem a consulta atualizada mantém a pendência bloqueada.
 
+Com `Aplicada=false`, a revisão admite inclusão, correção ou retirada remota
+de QE. Em estágio aberto, uma foto alterada exige versão nova e estável.
+Duas marcas do mesmo produto e unidade são válidas se cada uma tiver
+`Item` próprio e apontar para uma linha de demanda distinta em
+`ItemSolicitadoQE`. As duas leituras precisam confirmar os mesmos vínculos.
+Marca repetida, demanda repetida ou vínculo ausente entre as marcas desse
+produto mantêm a pendência. Essa regra de revisão não autoriza gravar
+uma falta com demanda ambígua nem altera o contrato da lixeira.
+
 Os avisos `conferencia.carrinho.agrupar.listen` e
 `conferencia.carrinho.desagrupar.listen` acionam a revisão das pendências
 das origens e do destino na empresa e sessão do operador, inclusive entre
 telas. Antes de aguardar a sessão, marcar as revisões em curso dos carrinhos
 afetados para nova leitura, inclusive na reconexão. Para CO em AGRUPADO ou
-CONFERIDO exigir `VinculoCOValido=S` e comparar também `CarrinhoAgrupador`
-nas duas leituras. Um destino pode continuar recebendo outras origens após
-um desagrupamento. CONFERIDO exige ausência de vínculo ativo como origem.
+CONFERIDO, o cadastro e o estágio devem estar ativos, com `VinculoCOValido=S`
+e vínculos estáveis nas duas leituras. AGRUPADO exige cadastro LIBERADO,
+`CarrinhoAgrupador=N` e destino inteiro positivo distinto do próprio carrinho.
+CONFERIDO exige cadastro CONFERIDO e ausência de destino como origem.
+Um destino pode continuar recebendo outras origens após um desagrupamento.
+Um código de destino malformado invalida a prova.
 
 O servidor compara o saldo físico gravado com a soma exata de SP e FN
 de todos os estágios válidos do documento. Divergência mantém a pendência.

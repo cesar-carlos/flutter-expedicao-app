@@ -21,7 +21,11 @@ Quando a leitura física só identifica o estágio e há carrinhos bloqueados,
 confere empresa, documento, origem SE, percurso e estágio antes de decidir.
 A lista pode incluir um carrinho com sobra de outro documento. Apenas o
 indicador de fechamento impede o F12 do documento por esse motivo.
-Consultas, textos, resolução de UUID e demais carrinhos continuam disponíveis.
+A decisão de adiar a revisão quando `PodeRevisar=false` cabe ao desktop.
+O coletor usa apenas a consulta de bloqueios. Com uma consulta válida, os
+demais carrinhos continuam disponíveis. Se a consulta falhar, preserva
+F5 (textos), consultas e resolução de UUID, mas exige nova leitura válida
+antes de editar carrinhos ou concluir o documento.
 
 A ciência ocorre no desktop e não emite aviso. Após a revisão, toque em
 **Consultar novamente**. A liberação exige também as validações do operador e

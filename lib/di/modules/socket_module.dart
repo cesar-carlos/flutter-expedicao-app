@@ -1,3 +1,5 @@
+import 'package:data7_expedicao/domain/models/expedition_cart_route_internship_model.dart';
+import 'package:data7_expedicao/domain/models/separate_model.dart';
 import 'package:data7_expedicao/domain/services/operator_access.dart';
 import 'package:data7_expedicao/data/datasources/recovery_inbox.dart';
 import 'package:data7_expedicao/domain/services/recovery_inbox.dart';
@@ -170,6 +172,20 @@ void registerSocketModule(GetIt locator) {
     ),
   );
   locator.registerLazySingleton(
+    () => PendingCartReview(
+      locator<DocumentFinalizationEvents>(),
+      locator<BasicConsultationRepository<ExpeditionCartRouteInternshipConsultationModel>>(),
+      locator<BasicRepository<ExpeditionCartModel>>(),
+      locator<BasicRepository<SeparationItemModel>>(),
+      locator<BasicConsultationRepository<SeparateProgressConsultationModel>>(),
+      locator<BasicRepository<ExpeditionCancellationModel>>(),
+      recoveryVersion: locator<CartEditionRepository>().recoveryVersion,
+      reopened: locator<CartEditionRepository>().reopened,
+      version: locator<CartEditionRepository>().version,
+      originalStages: locator<BasicRepository<ExpeditionCartRouteInternshipModel>>(),
+    ),
+  );
+  locator.registerLazySingleton(
     () => PendingCartStore(
       () async {
         final user = (await locator<IUserSessionService>().loadUserSession())?.userSystemModel?.codUsuario;
@@ -180,24 +196,14 @@ void registerSocketModule(GetIt locator) {
         final generation = locator<DocumentFinalizationEvents>().generation;
         return (server: SocketConfig.socketUrl, user: user, session: session, generation: generation);
       },
-      PendingCartReview(
-        locator<DocumentFinalizationEvents>(),
-        locator<BasicConsultationRepository<ExpeditionCartRouteInternshipConsultationModel>>(),
-        locator<BasicRepository<ExpeditionCartModel>>(),
-        locator<BasicRepository<SeparationItemModel>>(),
-        locator<BasicConsultationRepository<SeparateProgressConsultationModel>>(),
-        locator<BasicRepository<ExpeditionCancellationModel>>(),
-        recoveryVersion: locator<CartEditionRepository>().recoveryVersion,
-        reopened: locator<CartEditionRepository>().reopened,
-        version: locator<CartEditionRepository>().version,
-      ).check,
+      locator<PendingCartReview>().check,
       beginEdit: active.beginEdit,
       resolve: resolveCartOperation,
       acceptsCompany: (company) {
         final monitor = locator<DocumentFinalizationEvents>();
         return monitor.acceptsEvents && monitor.acceptsCompany(company) && access.permits(company);
       },
-      cancelledByErp: locator<DocumentFinalizationEvents>().cancelledByErp,
+      cancelledByErp: locator<PendingCartReview>().cancelledByErp,
       generation: () => locator<DocumentFinalizationEvents>().generation,
     ),
   );
@@ -248,6 +254,7 @@ void registerSocketModule(GetIt locator) {
       locator<ISeparationFinalizationRepository>(),
       active: locator<ActiveSeparations>(),
       cancellationAudit: locator<BasicRepository<ExpeditionCancellationModel>>(),
+      cancellationHeaders: locator<BasicRepository<SeparateModel>>(),
       readCancellation: queryCancellation,
       server: () => SocketConfig.isInitialized ? SocketConfig.socketUrl : null,
       recoverCancelled: (company, id) => locator<PendingCartStore>().recoverDocument(company, id),

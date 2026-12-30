@@ -1,4 +1,3 @@
-import 'package:data7_expedicao/core/utils/app_helper.dart';
 import 'package:data7_expedicao/core/utils/json_parse_helpers.dart';
 import 'package:data7_expedicao/domain/models/situation/expedition_situation_model.dart';
 import 'package:data7_expedicao/domain/models/expedition_origem_model.dart';
@@ -98,23 +97,23 @@ class ExpeditionCartRouteInternshipModel implements ICartStage {
     // fallback para epoch 0 (data claramente invalida que outras
     // camadas podem detectar).
     return ExpeditionCartRouteInternshipModel(
-      codEmpresa: JsonParse.parseIntOr(json['CodEmpresa'], 0),
-      codCarrinhoPercurso: JsonParse.parseIntOr(json['CodCarrinhoPercurso'], 0),
+      codEmpresa: JsonParse.parseExactInt(json['CodEmpresa']) ?? 0,
+      codCarrinhoPercurso: JsonParse.parseExactInt(json['CodCarrinhoPercurso']) ?? 0,
       item: JsonParse.parseStringOr(json['Item'], ''),
       origem: ExpeditionOrigem.fromCodeWithFallback(JsonParse.parseStringOr(json['Origem'], '')),
-      codOrigem: JsonParse.parseIntOr(json['CodOrigem'], 0),
+      codOrigem: JsonParse.parseExactInt(json['CodOrigem']) ?? 0,
       codPercursoEstagio: JsonParse.parseIntOr(json['CodPercursoEstagio'], 0),
-      codCarrinho: JsonParse.parseIntOr(json['CodCarrinho'], 0),
+      codCarrinho: JsonParse.parseExactInt(json['CodCarrinho']) ?? 0,
       situacao:
           ExpeditionSituation.fromCode(JsonParse.parseStringOr(json['Situacao'], '')) ??
           ExpeditionSituation.naoLocalizada,
       dataInicio: JsonParse.parseDateTimeOr(json['DataInicio'], DateTime.fromMillisecondsSinceEpoch(0)),
       horaInicio: JsonParse.parseStringOr(json['HoraInicio'], ''),
-      codUsuarioInicio: JsonParse.parseIntOr(json['CodUsuarioInicio'], 0),
+      codUsuarioInicio: JsonParse.parseExactInt(json['CodUsuarioInicio']) ?? 0,
       nomeUsuarioInicio: JsonParse.parseStringOr(json['NomeUsuarioInicio'], ''),
-      dataFinalizacao: AppHelper.tryStringToDateOrNull(json['DataFinalizacao']),
+      dataFinalizacao: JsonParse.parseCalendarDate(json['DataFinalizacao']),
       horaFinalizacao: JsonParse.parseStringOrNull(json['HoraFinalizacao']),
-      codUsuarioFinalizacao: JsonParse.parseInt(json['CodUsuarioFinalizacao']),
+      codUsuarioFinalizacao: JsonParse.parseExactInt(json['CodUsuarioFinalizacao']),
       nomeUsuarioFinalizacao: JsonParse.parseStringOrNull(json['NomeUsuarioFinalizacao']),
     );
   }

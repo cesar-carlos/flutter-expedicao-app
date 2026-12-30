@@ -102,17 +102,37 @@ da sessão após obter a trava. A troca de empresa invalida a edição mesmo
 quando o código de usuário se repete.
 
 O aviso do ERP dispara a revisão da pendência do documento. Para tentativas
-por UUID sem confirmação, o coletor consulta `.resolver` antes da releitura.
-Se a revisão normal não puder concluir, exige a decisão do UUID ou o recibo
-já confirmado e relê o documento e o percurso SE original. Ambos devem estar
-`CANCELADA` na mesma empresa e sessão, com vínculo exato. Antes de arquivar,
-consulte `expedicao.cancelamento.select` pela empresa, origem `SE` e código
-do documento. Exija um único registro sem item de origem, com códigos positivos
-de cancelamento, motivo e usuário, data e hora válidas. A falta desse registro
-preserva a pendência e mantém o bloqueio terminal do documento. Com a prova, grava
-a foto e a decisão em `archived_se_carts` no Hive antes de retirar a tentativa
-de `pending_se_carts`. Esse arquivamento não informa sucesso local nem reenvia
-o comando. Se faltar uma prova, a pendência permanece. Tentativas legadas sem
+por UUID sem confirmação, o coletor obtém a [decisão persistida](pendencias-carrinho.md#resolução-do-uuid-e-autoria)
+ou consulta `.resolver` antes de reler. Um cancelamento recebido durante
+a última consulta de versão também interrompe a revisão normal.
+
+Para arquivar a tentativa, a sessão atual precisa comprovar o cancelamento
+integral e o resultado do UUID.
+
+1. Confira a empresa, a separação e a situação `CANCELADA` no cabeçalho
+   de `separar.select`. Exija o percurso SE original em `carrinho.percurso.select`
+   e o estágio original em `carrinho.percurso.estagio.select`, ambos cancelados.
+   Confira origem, documento, carrinho, item do percurso e autor da abertura.
+   O cadastro atual pode pertencer a um uso posterior.
+2. Consulte `expedicao.cancelamento.select` pela empresa, origem `SE` e
+   código do documento. Exija um único registro sem item, com código,
+   motivo e autor positivos. Motivo, autor, data e hora precisam coincidir
+   com o cabeçalho. Rejeite códigos fracionários e datas inexistentes.
+3. Com `Aplicada=false`, o servidor impediu a execução tardia. O ERP pode
+   preservar SP ou FN para o histórico. Com `Aplicada=true` ou recibo
+   confirmado, confira também a ação original.
+   - Para salvamento, exija `Reaberto=true` para o estágio, autor e
+     `VersaoAnterior` do ciclo salvo antes do F6.
+   - Para cancelamento, confira o autor do encerramento e a única auditoria
+     `CP` do estágio, com motivo 1, autor, data e hora correspondentes. Releia
+     todas as páginas duas vezes e confira cada físico da foto em CA com
+     quantidade exata, sem QE restante. A auditoria CP não substitui a SE.
+
+Se faltar uma prova, o coletor preserva a pendência e o bloqueio terminal.
+Com todas as provas, grava a foto e a decisão em `archived_se_carts` no
+Hive antes de retirar a tentativa de `pending_se_carts`. Mesmo que o recibo
+tenha chegado antes do cancelamento, o coletor informa o cancelamento do ERP
+e mantém a edição bloqueada sem reenviar o comando. Tentativas legadas sem
 UUID continuam sujeitas à revisão original.
 
 Ao voltar do segundo plano, mesmo no mesmo socket e fora do carrinho, o coletor

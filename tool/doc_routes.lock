@@ -51,6 +51,7 @@
   "docs/separacao/README.md | Fechamento e recuperação | F6, edição e versão do estágio": "81c93e5ffa397aa5d2998b23981262b6e5266c5b4653e62cc1a651612a16c2a6",
   "docs/separacao/README.md | Fechamento e recuperação | Impressão de ticket e falha após salvar": "7f126fb832bf88915e0d22fa4ab6c5bdf86f2fce88411d62c05305c83b4214d6",
   "docs/separacao/README.md | Fechamento e recuperação | Oferta de salvamento por setor": "78626210f65a05ec88f3c5f3606df53a72e02e8d51740b66ac10dad9da417e90",
+  "docs/separacao/README.md | Fechamento e recuperação | Rever QE, agrupamento CO e cancelamento ERP": "4e6bad401b763dbd3ecff7826fc35e881d9f0f7717f9a6db5fe4bb58931872b3",
   "docs/separacao/README.md | Fechamento e recuperação | Salvar o carrinho": "f58002f5ee83aaebf2859395c029afcf92fa356af89f7474d15204443e0aa55a",
-  "docs/separacao/README.md | Fechamento e recuperação | Salvar ou cancelar carrinho sem resposta, UUID e agrupamento CO": "bcd9ad2e3591c3c1da3a1ae3b9dc8cae2e1d41921607f253833a49ffdd6d9de1"
+  "docs/separacao/README.md | Fechamento e recuperação | Salvar ou cancelar sem resposta e retomar após queda": "56c2acf73ec7fc00f2dd5a608354d9ae563f6bf862589e7176702f55d74dc527"
 }

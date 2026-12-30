@@ -103,8 +103,8 @@ class SeparateModel {
     // diferentes (string em vez de int, null em vez de string), e
     // try/catch+rethrow inutil ao redor.
     return SeparateModel(
-      codEmpresa: JsonParse.parseIntOr(json['CodEmpresa'], 0),
-      codSepararEstoque: JsonParse.parseIntOr(json['CodSepararEstoque'], 0),
+      codEmpresa: JsonParse.parseExactInt(json['CodEmpresa']) ?? 0,
+      codSepararEstoque: JsonParse.parseExactInt(json['CodSepararEstoque']) ?? 0,
       origem: ExpeditionOrigem.fromCodeWithFallback(JsonParse.parseStringOr(json['Origem'], '')),
       codOrigem: JsonParse.parseIntOr(json['CodOrigem'], 0),
       codTipoOperacaoExpedicao: JsonParse.parseIntOr(json['CodTipoOperacaoExpedicao'], 0),
@@ -118,10 +118,10 @@ class SeparateModel {
       codPrioridade: JsonParse.parseIntOr(json['CodPrioridade'], 0),
       historico: JsonParse.parseStringOrNull(json['Historico']),
       observacao: JsonParse.parseStringOrNull(json['Observacao']),
-      codMotivoCancelamento: JsonParse.parseInt(json['CodMotivoCancelamento']),
-      dataCancelamento: DateHelper.tryStringToDateOrNull(json['DataCancelamento']),
+      codMotivoCancelamento: JsonParse.parseExactInt(json['CodMotivoCancelamento']),
+      dataCancelamento: JsonParse.parseCalendarDate(json['DataCancelamento']),
       horaCancelamento: JsonParse.parseStringOrNull(json['HoraCancelamento']),
-      codUsuarioCancelamento: JsonParse.parseInt(json['CodUsuarioCancelamento']),
+      codUsuarioCancelamento: JsonParse.parseExactInt(json['CodUsuarioCancelamento']),
       nomeUsuarioCancelamento: JsonParse.parseStringOrNull(json['NomeUsuarioCancelamento']),
       observacaoCancelamento: JsonParse.parseStringOrNull(json['ObservacaoCancelamento']),
     );

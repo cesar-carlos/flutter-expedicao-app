@@ -84,6 +84,7 @@ void main() {
         },
         {'CarrinhosBloqueados': null},
         {'Operacao': 'indevida'},
+        {'PodeRevisar': false},
       ])
         [
           {...blocked, ...change},
@@ -103,6 +104,7 @@ void main() {
       'separacao.carrinho.abrir',
       'separacao.carrinho.salvar',
       'separacao.carrinho.cancelar',
+      'separacao.item.bipar',
       'separacao.falta.registro',
       'separacao.falta.correcao',
     ]) {
@@ -123,6 +125,23 @@ void main() {
     state = const RecoveryBlocks(false, {});
     expect(await active.verifyMutation('separacao.carrinho.salvar', {...keys, 'CodCarrinho': 7}), isTrue);
     expect(active.recovery!.message((1, 32), 7), isNull);
+  });
+
+  test('F11 mantém F5 e resolução disponíveis na falha e exige consulta para liberar cada carrinho', () async {
+    RecoveryBlocks? state;
+    final active = monitor((_, _) async => CancellationStatus.parse(open))
+      ..enableRecovery((_, _) async => state ?? (throw StateError('sem consulta')), (_, _, _, _) async => 7);
+    Future<bool> scan(int id) => active.verifyMutation('separacao.item.bipar', {...keys, 'CodCarrinho': id});
+    await expectLater(scan(7), throwsA(anything));
+    expect(active.recovery!.message((1, 32), 7), RecoveryGuard.unavailable);
+    expect(await active.verifyMutation('separar.update', keys), isTrue);
+    expect(active.prepareMutation('separacao.carrinho.cancelar.resolver', keys), isNull);
+    state = const RecoveryBlocks(true, {7});
+    expect(await scan(8), isTrue);
+    await expectLater(scan(7), throwsA(anything));
+    expect(active.recovery!.message((1, 32), 7), RecoveryGuard.pending);
+    state = const RecoveryBlocks(false, {});
+    expect(await scan(7), isTrue);
   });
 
   test('F11 interrompe antes de marcar o envio mesmo se a reserva ERP está livre', () async {

@@ -12,6 +12,8 @@ import 'package:data7_expedicao/core/results/index.dart';
 typedef CartScope = ({String server, int user, String session, int generation});
 typedef PendingCheck = Future<bool> Function(Map<String, dynamic> record, {required bool confirmed});
 
+enum _Review { valid, pending, cancelledByErp }
+
 /// Uma pendência por documento e operador. Nunca guarda uma função de reenvio.
 class PendingCartStore {
   PendingCartStore(
@@ -27,7 +29,7 @@ class PendingCartStore {
   final EditPermission? beginEdit;
   final int Function() generation;
   final bool Function(int)? acceptsCompany;
-  final Future<bool> Function(int, int, int)? cancelledByErp;
+  final PendingCheck? cancelledByErp;
   bool _allowed(int company) => acceptsCompany?.call(company) ?? true;
   final Future<CartScope> Function() scope;
   final PendingCheck check;
@@ -142,25 +144,63 @@ class PendingCartStore {
     }
   }
 
-  Future<bool> _review(Map<String, dynamic> row, CartScope s, bool confirmed, {void Function(bool)? onDecision}) async {
-    if (await scope() != s || !_allowed(row['CodEmpresa'] as int)) return false;
-    if (!confirmed && row.containsKey('Operacao')) {
-      final decide = resolve;
-      if (decide == null) throw _blocked();
-      final applied = await decide(row, s.session);
-      if (await scope() != s) return false;
+  // Uma nova queda entre o resolver e a revisão não deve perder a decisão.
+  // Vincule-a à ação, à versão e à identidade completa da tentativa.
+  Future<bool> _resolveOnce(Box<String> box, String key, CartScope s, Map<String, dynamic> row) async {
+    final identity = {...cartOperationIdentity(row), 'cancel': row['cancel'], 'VersaoEdicao': row['VersaoEdicao']};
+    final raw = box.get(key);
+    if (raw == null) throw _blocked();
+    final stored = jsonDecode(raw) as Map<String, dynamic>;
+    if (!matchesCartReceipt({for (final field in identity.keys) field: stored[field]}, identity) ||
+        stored.containsKey('confirmed')) {
+      throw _blocked();
+    }
+    if (stored.containsKey('resolution')) {
+      final decision = stored['resolution'];
+      if (decision is! Map<String, dynamic>) throw _blocked();
+      final applied = decision['Aplicada'];
+      if (applied is! bool || !matchesCartReceipt(decision, {...identity, 'Aplicada': applied})) throw _blocked();
+      return applied;
+    }
+    final decide = resolve;
+    if (decide == null) throw _blocked();
+    final applied = await decide(row, s.session);
+    if (await scope() != s || !_allowed(row['CodEmpresa'] as int) || box.get(key) != raw) throw _blocked();
+    stored['resolution'] = {...identity, 'Aplicada': applied};
+    await box.put(key, jsonEncode(stored));
+    await box.flush();
+    return applied;
+  }
+
+  Future<_Review> _review(
+    Box<String> box,
+    String key,
+    Map<String, dynamic> row,
+    CartScope s,
+    bool confirmed, {
+    void Function(bool)? onDecision,
+  }) async {
+    final company = row['CodEmpresa'] as int;
+    if (await scope() != s || !_allowed(company)) return _Review.pending;
+    if (!row.containsKey('Operacao')) {
+      if (row.containsKey('resolution')) throw _blocked();
+      return await check(row, confirmed: confirmed) ? _Review.valid : _Review.pending;
+    }
+    if (confirmed) {
+      cartOperationIdentity(row);
+      if (row.containsKey('resolution')) throw _blocked();
+    } else {
+      final applied = await _resolveOnce(box, key, s, row);
+      if (await scope() != s || !_allowed(company)) return _Review.pending;
       onDecision?.call(applied);
       row = {...row, 'Aplicada': applied};
       confirmed = applied;
     }
     final terminal = cancelledByErp;
-    if (terminal == null || !row.containsKey('Operacao')) return check(row, confirmed: confirmed);
-    // Uma confirmação persistida não passa pelo resolver. Valide a mesma
-    // identidade antes de considerar o arquivamento de uma tentativa.
-    cartOperationIdentity(row);
+    if (terminal == null) return await check(row, confirmed: confirmed) ? _Review.valid : _Review.pending;
     // Se a edição já desapareceu, a revisão normal pode falhar até na leitura da versão.
     try {
-      if (await check(row, confirmed: confirmed)) return true;
+      if (await check(row, confirmed: confirmed)) return _Review.valid;
     } catch (error, stack) {
       AppLogger.warning(
         'Revisão incompleta. Verificando cancelamento do documento',
@@ -169,23 +209,20 @@ class PendingCartStore {
         stackTrace: stack,
       );
     }
-    if (await scope() != s) return false;
-    final company = row['CodEmpresa'] as int;
-    final id = row['CodSepararEstoque'] as int;
-    final route = row['CodCarrinhoPercurso'] as int;
-    final key = '${_prefix(s)}$company/$id';
-    if (!await terminal(company, id, route) || await scope() != s || _queued.containsKey(key)) return false;
+    final raw = box.get(key);
+    bool current() => _allowed(company) && !_queued.containsKey(key) && raw != null && box.get(key) == raw;
+    if (await scope() != s || !current()) return _Review.pending;
+    if (!await terminal(row, confirmed: confirmed) || await scope() != s || !current()) return _Review.pending;
     // Preserva a foto e a decisão sem converter o cancelamento em sucesso do comando.
     final history = await Hive.openBox<String>('archived_se_carts');
-    if (await scope() != s || _queued.containsKey(key)) return false;
+    if (await scope() != s || !current()) return _Review.pending;
     await history.put(
       '$key/${row['Operacao']}',
       jsonEncode({...row, 'Aplicada': confirmed, 'SituacaoDocumento': 'CANCELADA'}),
     );
     await history.flush();
-    final box = await _box();
-    if (await scope() == s && !_queued.containsKey(key)) await box.delete(key);
-    return false;
+    if (await scope() == s && current()) await box.delete(key);
+    return _Review.cancelledByErp;
   }
 
   Future<void> _recover(Box<String> box, String key, CartScope s) async {
@@ -205,7 +242,10 @@ class PendingCartStore {
           await scope() != s) {
         throw _blocked();
       }
-      if (await _review(row, s, row['confirmed'] == true) && await scope() == s && !_queued.containsKey(key)) {
+      if (await _review(box, key, row, s, row['confirmed'] == true) == _Review.valid &&
+          await scope() == s &&
+          _allowed(row['CodEmpresa'] as int) &&
+          !_queued.containsKey(key)) {
         await box.delete(key);
       }
     } finally {
@@ -258,6 +298,7 @@ class PendingCartStore {
       var confirmed = false;
       var rejected = false;
       var applied = false;
+      var archived = false;
       Object? sendError;
       StackTrace? sendStack;
       try {
@@ -270,6 +311,7 @@ class PendingCartStore {
         });
         confirmed = true;
         await box.put(key, jsonEncode({...row, 'confirmed': true}));
+        await box.flush();
       } catch (error, stack) {
         if (!emitting) {
           // Nenhuma tentativa chegou ao emit. A chave segue sob nossa trava.
@@ -301,11 +343,13 @@ class PendingCartStore {
         try {
           // A leitura a seguir já cobre avisos recebidos antes da resposta.
           if (_queued[key] == s) _queued.remove(key);
-          Future<bool> verify() async =>
-              emitting &&
-              (!rejected || !row.containsKey('Operacao')) &&
-              await _review(row, s, confirmed, onDecision: (result) => applied = result) &&
-              await scope() == s;
+          Future<bool> verify() async {
+            if (!emitting || archived || (rejected && row.containsKey('Operacao'))) return false;
+            final result = await _review(box, key, row, s, confirmed, onDecision: (decision) => applied = decision);
+            archived = result == _Review.cancelledByErp;
+            return result == _Review.valid && await scope() == s && _allowed(row['CodEmpresa'] as int);
+          }
+
           valid = await verify();
           // O eco do próprio commit pode chegar durante a validação da resposta.
           if (_queued[key] == s) {
@@ -326,6 +370,9 @@ class PendingCartStore {
         finish(valid);
         // A confirmação do UUID e a releitura integral substituem a resposta perdida.
         if (valid && applied) sendError = null;
+      }
+      if (archived) {
+        throw DataFailure(code: 'CART_PENDING', message: 'Separação cancelada pelo ERP. Não repita a operação.');
       }
       if (sendError != null) Error.throwWithStackTrace(sendError, sendStack!);
     } finally {

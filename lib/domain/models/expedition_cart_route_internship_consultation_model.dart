@@ -134,7 +134,10 @@ class ExpeditionCartRouteInternshipConsultationModel implements ICartStage {
           ExpeditionSituation.fromCode(JsonParse.parseStringOr(json['Situacao'], '')) ??
           ExpeditionSituation.naoLocalizada,
       carrinhoAgrupador: Situation.fromCodeWithFallback(JsonParse.parseStringOr(json['CarrinhoAgrupador'], '')),
-      vinculoCOValido: json['VinculoCOValido'] == 'S' && const {'S', 'N'}.contains(json['CarrinhoAgrupador']),
+      vinculoCOValido:
+          json['VinculoCOValido'] == 'S' &&
+          const {'S', 'N'}.contains(json['CarrinhoAgrupador']) &&
+          (json['CodCarrinhoAgrupador'] == null || json['CodCarrinhoAgrupador'] is int),
       codCarrinhoAgrupador: JsonParse.parseInt(json['CodCarrinhoAgrupador']),
       codCarrinho: JsonParse.parseIntOr(json['CodCarrinho'], 0),
       nomeCarrinho: JsonParse.parseStringOr(json['NomeCarrinho'], ''),

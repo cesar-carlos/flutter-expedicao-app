@@ -58,19 +58,16 @@ class ExpeditionCancellationModel {
   }
 
   factory ExpeditionCancellationModel.fromJson(Map<String, dynamic> json) {
-    // Bug critico anterior: `DateTime.parse(json['DataCancelamento'])`
-    // sem try/catch crashava com FormatException se viesse mal
-    // formatado. Agora `parseDateTimeOr` com fallback epoch 0.
     return ExpeditionCancellationModel(
-      codEmpresa: JsonParse.parseIntOr(json['CodEmpresa'], 0),
-      codCancelamento: JsonParse.parseIntOr(json['CodCancelamento'], 0),
+      codEmpresa: JsonParse.parseExactInt(json['CodEmpresa']) ?? 0,
+      codCancelamento: JsonParse.parseExactInt(json['CodCancelamento']) ?? 0,
       origem: ExpeditionOrigem.fromCodeWithFallback(JsonParse.parseStringOr(json['Origem'], '')),
-      codOrigem: JsonParse.parseIntOr(json['CodOrigem'], 0),
+      codOrigem: JsonParse.parseExactInt(json['CodOrigem']) ?? 0,
       itemOrigem: JsonParse.parseStringOr(json['ItemOrigem'], ''),
-      codMotivoCancelamento: JsonParse.parseInt(json['CodMotivoCancelamento']),
-      dataCancelamento: JsonParse.parseDateTimeOr(json['DataCancelamento'], DateTime.fromMillisecondsSinceEpoch(0)),
+      codMotivoCancelamento: JsonParse.parseExactInt(json['CodMotivoCancelamento']),
+      dataCancelamento: JsonParse.parseCalendarDate(json['DataCancelamento']) ?? DateTime.fromMillisecondsSinceEpoch(0),
       horaCancelamento: JsonParse.parseStringOr(json['HoraCancelamento'], ''),
-      codUsuarioCancelamento: JsonParse.parseIntOr(json['CodUsuarioCancelamento'], 0),
+      codUsuarioCancelamento: JsonParse.parseExactInt(json['CodUsuarioCancelamento']) ?? 0,
       nomeUsuarioCancelamento: JsonParse.parseStringOr(json['NomeUsuarioCancelamento'], ''),
       observacaoCancelamento: JsonParse.parseStringOrNull(json['ObservacaoCancelamento']),
     );

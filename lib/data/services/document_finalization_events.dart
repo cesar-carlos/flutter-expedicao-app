@@ -1,4 +1,5 @@
 import 'package:data7_expedicao/domain/models/expedition_cancellation_model.dart';
+import 'package:data7_expedicao/domain/models/separate_model.dart';
 import 'package:data7_expedicao/domain/services/separation_cancellation_lock.dart';
 import 'package:data7_expedicao/domain/models/separate_progress_consultation_model.dart';
 import 'package:data7_expedicao/domain/services/active_separations.dart';
@@ -33,6 +34,7 @@ class DocumentFinalizationEvents {
     this.documents,
     this.separations, {
     this.cancellationAudit,
+    this.cancellationHeaders,
     this.recoverPending,
     this.recoverCancelled,
     this.server,
@@ -55,6 +57,7 @@ class DocumentFinalizationEvents {
     }
   }
   final BasicRepository<ExpeditionCancellationModel>? cancellationAudit;
+  final BasicRepository<SeparateModel>? cancellationHeaders;
   final ActiveSeparations active;
   final Future<void> Function()? recoverPending;
   final Future<bool> Function(int, int)? recoverCancelled;
@@ -247,7 +250,7 @@ class DocumentFinalizationEvents {
   /// O aviso isolado não comprova o desfecho de uma tentativa por UUID.
   Future<bool> cancelledByErp(int company, int id, int route) async {
     final initial = _generation;
-    if (!_connected || !acceptsCompany(company)) return false;
+    if (company <= 0 || id <= 0 || route <= 0 || !_connected || !acceptsCompany(company)) return false;
     final document = (await documents.selectConsultation(
       QueryBuilder()
         ..equals('CodEmpresa', company)
@@ -260,6 +263,20 @@ class DocumentFinalizationEvents {
       return false;
     }
     active.accept(document);
+    final headers = await cancellationHeaders?.select(
+      QueryBuilder()
+        ..equals('CodEmpresa', company)
+        ..equals('CodSepararEstoque', id),
+    );
+    if (headers == null || headers.length != 1 || initial != _generation) return false;
+    final header = headers.single;
+    final date = header.dataCancelamento;
+    if (header.codEmpresa != company ||
+        header.codSepararEstoque != id ||
+        header.situacao.code != 'CANCELADA' ||
+        date == null) {
+      return false;
+    }
     final path = (await routes.select(
       QueryBuilder()
         ..equals('CodEmpresa', company)
@@ -283,8 +300,14 @@ class DocumentFinalizationEvents {
         entry.itemOrigem.trim().isEmpty &&
         entry.codCancelamento > 0 &&
         entry.codUsuarioCancelamento > 0 &&
+        entry.codUsuarioCancelamento == header.codUsuarioCancelamento &&
         (entry.codMotivoCancelamento ?? 0) > 0 &&
+        entry.codMotivoCancelamento == header.codMotivoCancelamento &&
         entry.dataCancelamento.year > 1970 &&
+        entry.dataCancelamento.year == date.year &&
+        entry.dataCancelamento.month == date.month &&
+        entry.dataCancelamento.day == date.day &&
+        entry.horaCancelamento.trim() == header.horaCancelamento?.trim() &&
         RegExp(r'^([01]\d|2[0-3]):[0-5]\d:[0-5]\d$').hasMatch(entry.horaCancelamento.trim()) &&
         path.codEmpresa == company &&
         path.codCarrinhoPercurso == route &&
