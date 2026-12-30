@@ -200,7 +200,7 @@ class SeparationInfoView extends StatelessWidget {
                 Expanded(
                   child: _buildStatColumn(
                     context,
-                    'Itens Separados',
+                    'Itens concluídos',
                     '${viewModel.itemsSeparados}',
                     Icons.check_circle,
                     colorScheme.primary,
@@ -215,7 +215,7 @@ class SeparationInfoView extends StatelessWidget {
                   child: _buildStatColumn(
                     context,
                     'Progresso',
-                    '${viewModel.percentualConcluido.toStringAsFixed(0)}%',
+                    '${viewModel.displayedProgress}%',
                     Icons.trending_up,
                     colorScheme.secondary,
                   ),

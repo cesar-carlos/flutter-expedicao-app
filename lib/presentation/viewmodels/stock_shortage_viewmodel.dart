@@ -8,6 +8,8 @@ import 'package:data7_expedicao/domain/services/i_app_config_service.dart';
 import 'package:data7_expedicao/domain/services/i_user_session_service.dart';
 import 'package:data7_expedicao/domain/usecases/stock_shortage/stock_shortage_use_case.dart';
 
+enum StockShortageResult { applied, removed }
+
 typedef _Identity = ({String scope, int login, int company, int user, int sector});
 
 class StockShortageViewModel extends ChangeNotifier {

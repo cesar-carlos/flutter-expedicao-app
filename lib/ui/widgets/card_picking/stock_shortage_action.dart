@@ -4,6 +4,7 @@ import 'package:material_ui/material_ui.dart';
 import 'package:data7_expedicao/core/config/stock_shortage_feature.dart';
 import 'package:data7_expedicao/domain/models/separate_item_consultation_model.dart';
 import 'package:data7_expedicao/presentation/viewmodels/card_picking_viewmodel.dart';
+import 'package:data7_expedicao/presentation/viewmodels/stock_shortage_viewmodel.dart';
 
 class StockShortageAction {
   final SeparateItemConsultationModel? item;
@@ -22,17 +23,17 @@ class StockShortageAction {
       !viewModel.isShortageScreenOpen &&
       !viewModel.hasPendingOperations;
 
-  String get label => (item?.quantidadeFaltaEstoque ?? 0) > 0 ? 'Alterar falta' : 'Informar falta';
+  String get label => item?.exactShortage.isPositive == true ? 'Alterar falta' : 'Informar falta';
 
   Future<void> open(BuildContext context) async {
     if (!enabled) return;
     final item = this.item!;
     final cart = viewModel.cart!;
-    final hasShortage = (item.quantidadeFaltaEstoque ?? 0) > 0;
+    final hasShortage = item.exactShortage.isPositive;
     FocusScope.of(context).unfocus();
     viewModel.setShortageScreenOpen(true);
     try {
-      final saved = await context.push<bool>(
+      final result = await context.push<StockShortageResult>(
         '/home/stock-shortage',
         extra: <String, dynamic>{
           'company': item.codEmpresa,
@@ -46,13 +47,14 @@ class StockShortageAction {
         },
       );
       await viewModel.refresh();
-      if (saved == true && context.mounted) {
+      if (result != null && context.mounted) {
+        final outcome = result == StockShortageResult.removed ? 'Marca removida' : 'Falta salva';
         ScaffoldMessenger.of(context).showSnackBar(
           SnackBar(
             content: Text(
               viewModel.hasError
-                  ? 'Falta salva; não foi possível atualizar os dados. Recarregue o picking.'
-                  : 'Falta salva e dados atualizados.',
+                  ? '$outcome. Não foi possível atualizar os dados. Recarregue o picking.'
+                  : '$outcome e dados atualizados.',
             ),
           ),
         );

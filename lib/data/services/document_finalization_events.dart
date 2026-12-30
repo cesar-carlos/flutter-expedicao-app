@@ -93,6 +93,8 @@ class DocumentFinalizationEvents {
 
   // O ciclo da sessão continua mesmo sem telas inscritas nos eventos.
   void setOperator(int? operator, {int? company, int? login, int? sector}) {
+    final access = active.access;
+    if (access != null) access.onChanged = _connectionChanged;
     _sector = sector ?? 0;
     _company = company;
     _login = login;
@@ -308,7 +310,21 @@ class DocumentFinalizationEvents {
 
   void _connectionChanged() {
     final context = _background ? '${server?.call()}|$_company|$_login|$_operator|$_sector' : socket.userId;
-    final connected = socket.isConnected && (!_background || _operator != null);
+    final access = active.access;
+    final company = _company;
+    if (!socket.isConnected &&
+        _connected &&
+        _background &&
+        company != null &&
+        access != null &&
+        access.permits(company)) {
+      // A notificação do socket pode anteceder o listener da autenticação.
+      access.suspend();
+      return;
+    }
+    final confirmed =
+        access == null || (company != null && access.matches(company, _operator, login: _login, sector: _sector));
+    final connected = socket.isConnected && (!_background || (_operator != null && confirmed));
     final changed = _user != context;
     if (changed) {
       if (_user != null) active.clear();

@@ -60,34 +60,29 @@ abstract final class CartStageHistory {
   // terminar antes da seguinte ou exatamente no segundo do desempate.
   static bool _consistentHistory(List<_Stage> rows, _Stage original, _Stage last) {
     if (original.situacao == ExpeditionSituation.separando) {
-      if (!identical(original, last) ||
-          original.dataFinalizacao != null ||
-          (original.horaFinalizacao?.trim().isNotEmpty ?? false) ||
-          original.codUsuarioFinalizacao != null ||
-          (original.nomeUsuarioFinalizacao?.trim().isNotEmpty ?? false) ||
-          original.ativo != Situation.ativo) {
+      if (!identical(original, last) || original.ativo != Situation.ativo) {
         return false;
       }
     } else if (!const {ExpeditionSituation.separado, ExpeditionSituation.cancelada}.contains(original.situacao)) {
       return false;
     }
 
-    final start = _stamp(original.dataInicio, original.horaInicio);
-    final uses =
-        rows
-            .map((row) => (row: row, start: _stamp(row.dataInicio, row.horaInicio)))
-            .where((use) => !use.start.isBefore(start))
-            .toList()
-          ..sort((a, b) {
-            final order = a.start.compareTo(b.start);
-            return order != 0 ? order : a.row.item.compareTo(b.row.item);
-          });
+    final uses = rows.map((row) => (row: row, start: _stamp(row.dataInicio, row.horaInicio))).toList()
+      ..sort((a, b) {
+        final order = a.start.compareTo(b.start);
+        return order != 0 ? order : a.row.item.compareTo(b.row.item);
+      });
     for (var i = 0; i < uses.length; i++) {
       final use = uses[i];
       final row = use.row;
       final isLast = i == uses.length - 1;
-      if (isLast && (!identical(row, original) || row.situacao == ExpeditionSituation.separando)) {
-        return identical(row, last);
+      if (_open.contains(row.situacao)) {
+        return isLast &&
+            identical(row, last) &&
+            row.dataFinalizacao == null &&
+            (row.horaFinalizacao?.trim().isEmpty ?? true) &&
+            row.codUsuarioFinalizacao == null &&
+            (row.nomeUsuarioFinalizacao?.trim().isEmpty ?? true);
       }
       final date = row.dataFinalizacao;
       final time = row.horaFinalizacao?.trim();
@@ -104,6 +99,8 @@ abstract final class CartStageHistory {
     }
     return false;
   }
+
+  static const _open = {ExpeditionSituation.separando, ExpeditionSituation.conferindo, ExpeditionSituation.embalando};
 
   static DateTime _stamp(DateTime date, String clock) {
     final parts = clock.trim().split(':').map(int.parse).toList();
@@ -147,16 +144,7 @@ abstract final class CartStageHistory {
         }
       }
     }
-    if (tied ||
-        rows.any(
-          (row) =>
-              !identical(row, latest) &&
-              const {
-                ExpeditionSituation.separando,
-                ExpeditionSituation.conferindo,
-                ExpeditionSituation.embalando,
-              }.contains(row.situacao),
-        )) {
+    if (tied || rows.any((row) => !identical(row, latest) && _open.contains(row.situacao))) {
       return null;
     }
     return latest;

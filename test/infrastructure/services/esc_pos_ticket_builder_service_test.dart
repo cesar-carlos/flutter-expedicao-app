@@ -9,6 +9,32 @@ void main() {
   group('EscPosTicketBuilderService', () {
     const service = EscPosTicketBuilderService();
 
+    for (final quantity in ['0.0001', '99999999999999.9998', '99999999999999.9999']) {
+      test('should print the exact quantity $quantity from the server', () async {
+        final item = ExpeditionItemPrintConsultationModel.fromJson({
+          ..._buildItem().toJson(),
+          'Quantidade': double.parse(quantity),
+          'QuantidadeExata': quantity,
+        }).copyWith();
+        expect(item.toJson()['QuantidadeExata'], quantity);
+        expect(item.copyWith(quantidade: 2).exactQuantity.wireValue, '2.0000');
+        final bytes = await service.buildExpeditionTicketBytes(items: [item]);
+        expect(String.fromCharCodes(bytes), contains('QTD: ${quantity.replaceAll('.', ',')} UN'));
+      });
+    }
+
+    test('should reject an imprecise ticket instead of rounding it', () {
+      for (final value in ['1.00001', '100000000000000.0000', null]) {
+        expect(
+          ExpeditionItemPrintConsultationModel.fromJsonSafe({
+            ..._buildItem().toJson(),
+            'QuantidadeExata': value,
+          }).isError(),
+          true,
+        );
+      }
+    });
+
     test('deve gerar bytes para ticket de teste da impressora', () async {
       final bytes = await service.buildPrinterTestTicketBytes(
         printerName: 'Impressora Expedicao',
@@ -36,37 +62,27 @@ void main() {
     });
 
     test('bytes de expedicao devem conter comandos ESC e GS', () async {
-      final bytes = await service.buildExpeditionTicketBytes(
-        items: [_buildItem()],
-      );
+      final bytes = await service.buildExpeditionTicketBytes(items: [_buildItem()]);
 
       expect(bytes, contains(0x1B));
       expect(bytes, contains(0x1D));
     });
 
     test('bytes de expedicao devem conter texto LISTA DE SEPARACAO', () async {
-      final bytes = await service.buildExpeditionTicketBytes(
-        items: [_buildItem()],
-      );
+      final bytes = await service.buildExpeditionTicketBytes(items: [_buildItem()]);
       final asString = String.fromCharCodes(bytes.where((b) => b >= 32 && b < 127));
       expect(asString, contains('LISTA DE SEPARACAO'));
     });
 
     test('nao deve enviar GS L quando leftMarginMm for 0', () async {
-      final bytes = await service.buildExpeditionTicketBytes(
-        items: [_buildItem()],
-        leftMarginMm: 0,
-      );
+      final bytes = await service.buildExpeditionTicketBytes(items: [_buildItem()], leftMarginMm: 0);
 
       final hasGsL = _containsSequence(bytes, [0x1D, 0x4C]);
       expect(hasGsL, isFalse);
     });
 
     test('deve enviar GS L quando leftMarginMm for maior que zero', () async {
-      final bytes = await service.buildExpeditionTicketBytes(
-        items: [_buildItem()],
-        leftMarginMm: 5,
-      );
+      final bytes = await service.buildExpeditionTicketBytes(items: [_buildItem()], leftMarginMm: 5);
 
       final hasGsL = _containsSequence(bytes, [0x1D, 0x4C]);
       expect(hasGsL, isTrue);

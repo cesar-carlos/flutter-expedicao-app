@@ -193,7 +193,10 @@ void registerSocketModule(GetIt locator) {
       ).check,
       beginEdit: active.beginEdit,
       resolve: resolveCartOperation,
-      acceptsCompany: locator<DocumentFinalizationEvents>().acceptsCompany,
+      acceptsCompany: (company) {
+        final monitor = locator<DocumentFinalizationEvents>();
+        return monitor.acceptsEvents && monitor.acceptsCompany(company) && access.permits(company);
+      },
       cancelledByErp: locator<DocumentFinalizationEvents>().cancelledByErp,
       generation: () => locator<DocumentFinalizationEvents>().generation,
     ),

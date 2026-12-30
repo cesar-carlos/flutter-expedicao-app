@@ -1,5 +1,5 @@
-import 'package:data7_expedicao/domain/services/operator_access.dart';
-import 'package:data7_expedicao/domain/services/session_generation.dart';
+import 'dart:async';
+
 import 'package:flutter/foundation.dart';
 
 import 'package:data7_expedicao/core/utils/app_logger.dart';
@@ -8,6 +8,8 @@ import 'package:data7_expedicao/domain/models/situation/situation_model.dart';
 import 'package:data7_expedicao/domain/models/user/user_models.dart';
 import 'package:data7_expedicao/domain/repositories/user_system_repository.dart';
 import 'package:data7_expedicao/domain/services/i_user_session_service.dart';
+import 'package:data7_expedicao/domain/services/operator_access.dart';
+import 'package:data7_expedicao/domain/services/session_generation.dart';
 import 'package:data7_expedicao/domain/usecases/user/login_user_usecase.dart';
 
 enum AuthStatus { initial, loading, authenticated, unauthenticated, error, needsUserSelection }
@@ -31,6 +33,9 @@ class AuthViewModel extends ChangeNotifier {
   final bool Function(AppUser)? hasCredential;
   int get queueGeneration => queueChanges?.value ?? SessionGeneration.current;
   int _refresh = 0;
+  int _connection = 0;
+  int get connectionRevision => _connection;
+  int? _authenticatedGeneration;
   bool _online = true;
   bool _confirmed = true;
   bool _disposed = false;
@@ -46,20 +51,40 @@ class AuthViewModel extends ChangeNotifier {
         hasCredential?.call(user) == true;
   }
 
-  void _authenticated(AppUser user) {
+  void _authenticated(AppUser user, {bool refreshed = true}) {
     if (hasCredential?.call(user) != true) throw StateError('Entre novamente para confirmar o operador.');
     _currentUser = user;
     _username = user.nome;
     _status = AuthStatus.authenticated;
-    _confirmed = true;
-    access?.confirm(user.userSystemModel!.codEmpresa!);
-    if (!_online) access?.suspend();
+    _authenticatedGeneration = SessionGeneration.current;
+    _confirmed = refreshed && _online;
+    final profile = user.userSystemModel!;
+    if (_confirmed) {
+      access?.confirm(
+        profile.codEmpresa!,
+        user: user.codUsuario,
+        login: user.codLoginApp,
+        sector: profile.codSetorEstoque ?? 0,
+      );
+    } else {
+      access?.suspend();
+    }
   }
 
   void _ticketChanged() {
     _refresh++;
     _confirmed = false;
     access?.suspend();
+    final user = _currentUser;
+    if (isAuthenticated && user != null && hasCredential?.call(user) == false) {
+      if (_authenticatedGeneration == SessionGeneration.current) {
+        unawaited(logout());
+        return;
+      }
+      // Uma nova tentativa já substituiu a anterior. Preserve a nova credencial.
+      _clearInMemorySession();
+      _status = AuthStatus.unauthenticated;
+    }
     notifyListeners();
   }
 
@@ -78,6 +103,7 @@ class AuthViewModel extends ChangeNotifier {
 
   Future<void> queueConnectionChanged(bool connected) async {
     final request = ++_refresh;
+    _connection++;
     _online = connected;
     _confirmed = false;
     access?.suspend();
@@ -140,7 +166,13 @@ class AuthViewModel extends ChangeNotifier {
   bool get isAuthenticated => _status == AuthStatus.authenticated;
   bool get needsUserSelection => _status == AuthStatus.needsUserSelection;
 
-  Future<bool> confirmQRCodeLogin(AppUser expected, int generation, bool Function() visible) async {
+  Future<bool> confirmQRCodeLogin(
+    AppUser expected,
+    int generation,
+    bool Function() visible, {
+    required int connection,
+  }) async {
+    final request = _refresh;
     bool current() => !_disposed && generation == SessionGeneration.current && !SessionGeneration.changingServer;
     if (!current()) return false;
     try {
@@ -160,10 +192,18 @@ class AuthViewModel extends ChangeNotifier {
           saved.userSystemModel?.ativo == Situation.ativo &&
           mapEquals(saved.userSystemModel?.toMap(), expected.userSystemModel?.toMap()) &&
           hasCredential?.call(saved) == true) {
-        _authenticated(saved);
+        var user = saved;
+        if (connection != _connection && _online && request == _refresh) {
+          user = await _confirmedProfile(saved, signed: true);
+          if (!current()) return false;
+          if (request == _refresh && visible()) await _userSessionService.updateUserSession(user);
+        }
+        if (!current()) return false;
+        if (request != _refresh || !_online || !visible()) throw StateError('Conexão alterada durante o login.');
+        _authenticated(user);
         _errorMessage = '';
         notifyListeners();
-        return current() && isAuthenticated && identical(saved, _currentUser);
+        return current() && isAuthenticated && identical(user, _currentUser);
       }
     } catch (_) {
       AppLogger.warning('Falha ao confirmar a sessão do QR Code.', tag: 'AuthViewModel');
@@ -228,7 +268,7 @@ class AuthViewModel extends ChangeNotifier {
         if (!current()) return;
         await _userSessionService.saveUserSession(updated);
         if (!current()) return;
-        _authenticated(updated);
+        _authenticated(updated, refreshed: request == _refresh);
         if (request != _refresh && _online) {
           await queueConnectionChanged(true);
           return;
@@ -312,7 +352,7 @@ class AuthViewModel extends ChangeNotifier {
         _username = user.nome;
         _status = AuthStatus.needsUserSelection;
       } else {
-        _authenticated(user);
+        _authenticated(user, refreshed: request == _refresh);
         if (request != _refresh && _online) await queueConnectionChanged(true);
       }
       activating = false;
@@ -369,7 +409,7 @@ class AuthViewModel extends ChangeNotifier {
     _currentUser = null;
     _status = AuthStatus.unauthenticated;
     _errorMessage = '';
-    notifyListeners();
+    if (!_disposed) notifyListeners();
   }
 
   void clearError() {

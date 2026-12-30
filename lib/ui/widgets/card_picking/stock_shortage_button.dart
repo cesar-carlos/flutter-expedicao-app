@@ -14,7 +14,7 @@ class StockShortageButton extends StatelessWidget {
   Widget build(BuildContext context) {
     if (!StockShortageFeature.isEnabled) return const SizedBox.shrink();
     final action = StockShortageAction(item: item, viewModel: viewModel);
-    final hasShortage = (item.quantidadeFaltaEstoque ?? 0) > 0;
+    final hasShortage = item.exactShortage.isPositive;
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
@@ -25,9 +25,7 @@ class StockShortageButton extends StatelessWidget {
         OutlinedButton.icon(
           icon: const Icon(Icons.inventory_2_outlined),
           label: Text(
-            hasShortage
-                ? 'Alterar falta (${item.quantidadeFaltaEstoque.toString().replaceAll('.', ',')})'
-                : 'Informar falta',
+            hasShortage ? 'Alterar falta (${item.exactShortage.wireValue.replaceAll('.', ',')})' : 'Informar falta',
           ),
           onPressed: action.enabled ? () => action.open(context) : null,
         ),

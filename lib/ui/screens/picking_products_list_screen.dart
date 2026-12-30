@@ -153,7 +153,8 @@ class _PickingProductsListScreenState extends State<PickingProductsListScreen> w
     final entries =
         _separatedProductsViewModel.items
             .map(
-              (item) => '${item.item}|${item.situacao.code}|${item.quantidade}|${item.dataSeparacao.toIso8601String()}',
+              (item) =>
+                  '${item.item}|${item.situacao.code}|${item.exactQuantity.wireValue}|${item.dataSeparacao.toIso8601String()}',
             )
             .toList()
           ..sort();

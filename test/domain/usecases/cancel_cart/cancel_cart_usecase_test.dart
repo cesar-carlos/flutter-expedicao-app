@@ -138,6 +138,7 @@ class _Socket {
   final listeners = <String, Function>{};
   final writes = <String>[];
   final contexts = <String>[];
+  bool otherAuthor = false;
   Map<String, dynamic> overrides = {};
   Map<String, dynamic>? response;
   List<dynamic>? sent;
@@ -188,6 +189,14 @@ class _Socket {
       final where = jsonEncode(data['Where']);
       final i = where.contains('00002') ? 2 : 1;
       contexts.add(where);
+      if (otherAuthor && i == 2) {
+        reply(
+          jsonEncode({
+            'Error': ['[50090] Autor da outra marca.'],
+          }),
+        );
+        return;
+      }
       reply(
         jsonEncode({
           'Data': [
@@ -412,6 +421,23 @@ void main() {
     expect(await valid(), true);
     stages.rows.add(_cart.copyWith(item: '00003', horaInicio: '10:00:03'));
     expect(await valid(), true);
+    stages.rows[1] = prior.copyWith(horaInicio: '09:50:00', horaFinalizacao: '10:00:01');
+    expect(await valid(), false, reason: 'anterior começou antes e sobrepôs o original');
+    stages.rows[1] = prior.copyWith(horaInicio: '09:50:00', horaFinalizacao: '09:59:59');
+    final later = stages.rows.last;
+    for (final end in [null, '10:00:02', '27:01:00']) {
+      stages.rows[2] = CartStage.fromJson({
+        ...later.toJson(),
+        'Situacao': 'SEPARADO',
+        'DataFinalizacao': '2026-12-12',
+        'HoraFinalizacao': end,
+      });
+      expect(await valid(), false, reason: 'último encerramento inválido $end');
+    }
+    stages.rows[2] = later.copyWith(dataFinalizacao: later.dataInicio, horaFinalizacao: '11:00:00');
+    expect(await valid(), false, reason: 'aberto com encerramento');
+    stages.rows[2] = later;
+    expect(await valid(), true);
     stages.rows[1] = prior.copyWith(horaFinalizacao: '10:00:01');
     expect(await valid(), false, reason: 'anterior sobreposto');
     stages.rows[1] = CartStage.fromJson({...prior.toJson(), 'HoraFinalizacao': null});
@@ -562,6 +588,19 @@ void main() {
     expect(socket.sent!.single['VersaoQuebra'], _version);
     expect(store.saved, isNull);
     expect(socket.proofs, 2);
+  });
+  test('should verify only the linked QE when another author has the same product and total', () async {
+    lines.rows[0] = SeparateItemModel.fromJson({..._row(1), 'Item': '00001', 'QuantidadeFaltaEstoque': '3.0000'});
+    lines.rows[1] = SeparateItemModel.fromJson({..._row(1), 'Item': '00002', 'QuantidadeFaltaEstoque': '3.0000'});
+    socket.otherAuthor = true;
+    scans.rows[0] = SeparationItemModel.fromJson({..._row(1), 'ItemSolicitadoQE': '00001'});
+    final request = (await cancel.prepare(_cart, selected: _selected)).getOrThrow();
+    expect(socket.contexts.single, contains('00001'));
+    expect((await cancel(request)).isSuccess(), true);
+    expect(socket.sent!.single, isNot(contains('ItemSolicitadoQE')));
+    scans.rows[0] = SeparationItemModel.fromJson({..._row(1), 'ItemSolicitadoQE': '00002'});
+    expect((await cancel.prepare(_cart, selected: _selected)).isError(), true);
+    expect(socket.writes, hasLength(1));
   });
   test('duas linhas com mesmo produto e unidade permitem somente a marca com vínculo único', () async {
     lines.rows[0] = SeparateItemModel.fromJson({..._row(1), 'Item': '00001', 'QuantidadeFaltaEstoque': '3.0000'});

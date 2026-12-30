@@ -75,7 +75,7 @@ class SeparateItemsHeader extends StatelessWidget {
                     ),
                     const SizedBox(height: 2),
                     Text(
-                      'Progresso: ${viewModel.percentualConcluido.toStringAsFixed(0)}%',
+                      'Progresso: ${viewModel.displayedProgress}%',
                       style: theme.textTheme.labelMedium?.copyWith(
                         color: colorScheme.primary,
                         fontWeight: FontWeight.bold,

@@ -178,13 +178,7 @@ class PendingCartReview {
         )) {
       return false;
     }
-    // UUID bloqueado: outra sessão pode ter registrado, corrigido ou retirado a falta.
-    if (sealed) {
-      final marks = <(int, String)>{};
-      for (final scan in rows.where((r) => r.situacao.code == 'QE')) {
-        if (!marks.add((scan.codProduto, scan.codUnidadeMedida))) return false;
-      }
-    }
+    if (sealed && !_validShortageLinks(rows)) return false;
     final originals = (row['items'] as List).cast<Map<String, dynamic>>();
     if (!cancel && originals.isEmpty) return false;
     var snapshotChanged = false;
@@ -316,6 +310,21 @@ class PendingCartReview {
     return await read(key) == before && generation == documents.generation;
   }
 
+  // A versão de recuperação prova o espelho de cada ocorrência no servidor.
+  // Quando há mais de uma marca do produto, exija linhas distintas e estáveis.
+  bool _validShortageLinks(List<SeparationItemModel> rows) {
+    final linked = <String>{};
+    final products = <(int, String), bool>{};
+    for (final mark in rows.where((r) => r.situacao.code == 'QE')) {
+      final line = mark.itemSolicitadoQE;
+      final key = (mark.codProduto, mark.codUnidadeMedida);
+      if (line != null && (!RegExp(r'^\d{5}$').hasMatch(line) || line == '00000' || !linked.add(line))) return false;
+      if (products.containsKey(key) && (products[key] != true || line == null)) return false;
+      products[key] = line != null;
+    }
+    return true;
+  }
+
   static final _versionFormat = RegExp(r'^[A-F0-9]{64}$');
 
   bool _sameStage(ExpeditionCartRouteInternshipConsultationModel a, ExpeditionCartRouteInternshipConsultationModel b) =>
@@ -342,6 +351,7 @@ class PendingCartReview {
           expected.codCarrinhoPercurso != scan.codCarrinhoPercurso ||
           expected.itemCarrinhoPercurso != scan.itemCarrinhoPercurso ||
           expected.situacao != scan.situacao ||
+          expected.itemSolicitadoQE != scan.itemSolicitadoQE ||
           expected.codProduto != scan.codProduto ||
           expected.codUnidadeMedida != scan.codUnidadeMedida ||
           expected.codSeparador != scan.codSeparador ||

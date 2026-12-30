@@ -35,9 +35,7 @@ class EscPosTicketBuilderService implements IEscPosTicketBuilderService {
     bytes.addAll(
       generator.text('Nome: ${_sanitizeForPrint(printerName)}', styles: const PosStyles(align: PosAlign.left)),
     );
-    bytes.addAll(
-      generator.text('IP: ${_sanitizeForPrint(printerIp)}', styles: const PosStyles(align: PosAlign.left)),
-    );
+    bytes.addAll(generator.text('IP: ${_sanitizeForPrint(printerIp)}', styles: const PosStyles(align: PosAlign.left)));
     bytes.addAll(generator.text('Porta: $printerPort', styles: const PosStyles(align: PosAlign.left)));
     bytes.addAll(generator.text('Data: ${_formatDateTime(printedAt)}', styles: const PosStyles(align: PosAlign.left)));
     bytes.addAll(generator.emptyLines(1));
@@ -97,7 +95,12 @@ class EscPosTicketBuilderService implements IEscPosTicketBuilderService {
     _writeLine(bytes, generator, 'ORIGEM', _formatPair(header.origem, header.codOrigem));
     _writeLine(bytes, generator, 'PEDIDO', header.codProdutoVendido?.toString());
     _writeLine(bytes, generator, 'TRANSP', header.nomeFantasiaTransportadora ?? header.razaoSocialTransportadora);
-    _writeLine(bytes, generator, 'PRIORIDADE', _formatPair(header.codTipoOperacaoSaida, header.descricaoTipoOperacaoSaida));
+    _writeLine(
+      bytes,
+      generator,
+      'PRIORIDADE',
+      _formatPair(header.codTipoOperacaoSaida, header.descricaoTipoOperacaoSaida),
+    );
 
     _writeLine(bytes, generator, 'DATA IMPRESSAO', _formatDateTime(printedAt));
     _writeLine(
@@ -111,9 +114,7 @@ class EscPosTicketBuilderService implements IEscPosTicketBuilderService {
     final observacao = _truncateForPrint(header.orcamentoObservacao?.trim(), _maxPrintLength);
     if (observacao != null && observacao.isNotEmpty) {
       bytes.addAll(generator.emptyLines(1));
-      bytes.addAll(
-        generator.text(observacao, styles: const PosStyles(align: PosAlign.left, bold: true)),
-      );
+      bytes.addAll(generator.text(observacao, styles: const PosStyles(align: PosAlign.left, bold: true)));
     }
 
     bytes.addAll(generator.emptyLines(1));
@@ -137,9 +138,7 @@ class EscPosTicketBuilderService implements IEscPosTicketBuilderService {
 
       // Descrição do produto (esquerda)
       final nomeProduto = _truncateForPrint(item.nomeProduto, _maxPrintLength) ?? item.nomeProduto;
-      bytes.addAll(
-        generator.text(nomeProduto, styles: const PosStyles(align: PosAlign.left)),
-      );
+      bytes.addAll(generator.text(nomeProduto, styles: const PosStyles(align: PosAlign.left)));
 
       // FAB (esquerda - conforme modelo)
       bytes.addAll(
@@ -160,7 +159,7 @@ class EscPosTicketBuilderService implements IEscPosTicketBuilderService {
       // QTD (esquerda - conforme solicitado)
       bytes.addAll(
         generator.text(
-          'QTD: ${_formatQuantity(item.quantidade)} ${item.codUnidadeMedida}',
+          'QTD: ${item.exactQuantity.display} ${item.codUnidadeMedida}',
           styles: const PosStyles(align: PosAlign.left, bold: true),
         ),
       );
@@ -192,10 +191,7 @@ class EscPosTicketBuilderService implements IEscPosTicketBuilderService {
   }
 
   String _sanitizeForPrint(String text) {
-    return text.replaceAllMapped(
-      RegExp(r'[\x00-\x1F\x7F]'),
-      (_) => ' ',
-    );
+    return text.replaceAllMapped(RegExp(r'[\x00-\x1F\x7F]'), (_) => ' ');
   }
 
   String? _truncateForPrint(String? text, int maxLength) {
@@ -227,12 +223,7 @@ class EscPosTicketBuilderService implements IEscPosTicketBuilderService {
     return '$p1-$p2';
   }
 
-  void _writeLine(
-    List<int> bytes,
-    Generator generator,
-    String label,
-    String? value,
-  ) {
+  void _writeLine(List<int> bytes, Generator generator, String label, String? value) {
     final truncatedValue = _truncateForPrint(value, _maxPrintLength);
     if (truncatedValue == null || truncatedValue.isEmpty) {
       return;
@@ -254,12 +245,6 @@ class EscPosTicketBuilderService implements IEscPosTicketBuilderService {
     final month = value.month.toString().padLeft(2, '0');
     final year = value.year.toString();
     return '$day/$month/$year';
-  }
-
-  String _formatQuantity(double value) {
-    final rounded = value.toStringAsFixed(3);
-    final withoutTrailingZero = rounded.replaceAll(RegExp(r'0+$'), '').replaceAll(RegExp(r'\.$'), '');
-    return withoutTrailingZero;
   }
 
   void _appendLeftMarginIfNeeded(List<int> bytes, Generator generator, int? leftMarginMm) {

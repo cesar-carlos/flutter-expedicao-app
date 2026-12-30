@@ -153,6 +153,24 @@ class ActiveSeparations {
   }
 
   void Function()? prepareMutation(String event, Map<String, dynamic> row) {
+    final profile = access;
+    if (profile != null && event.startsWith('separacao.') && event.endsWith('.resolver')) {
+      final revision = profile.revision;
+      final company = row['CodEmpresa'];
+      final user = row['CodUsuario'];
+      final sector = row['CodSetorEstoqueUsuario'];
+      bool confirmed() =>
+          company is int &&
+          user is int &&
+          (sector == null || sector is int) &&
+          profile.matches(company, user, sector: sector as int?);
+      final allowed = confirmed();
+      return () {
+        if (!allowed || revision != profile.revision || !confirmed()) {
+          throw StateError('Confirme o operador antes de resolver a pendência.');
+        }
+      };
+    }
     final key = _target(event, row);
     if (key == null) return null;
     final (company, id) = key;

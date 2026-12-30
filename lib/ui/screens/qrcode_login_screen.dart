@@ -191,6 +191,7 @@ class _QRCodeLoginScreenState extends State<QRCodeLoginScreen> {
     }
 
     try {
+      final connection = context.read<AuthViewModel>().connectionRevision;
       final params = RegisterViaQRCodeParams(qrCodeData: qrCodeData, isCurrent: _visible);
       final result = await _registerViaQRCodeUseCase(params);
 
@@ -199,7 +200,7 @@ class _QRCodeLoginScreenState extends State<QRCodeLoginScreen> {
       }
 
       await result.fold(
-        (success) async => _handleRegistrationSuccess(success),
+        (success) async => _handleRegistrationSuccess(success, connection),
         (failure) async => _handleRegistrationFailure(failure as AppFailure),
       );
     } catch (e, s) {
@@ -232,13 +233,13 @@ class _QRCodeLoginScreenState extends State<QRCodeLoginScreen> {
     };
   }
 
-  Future<void> _handleRegistrationSuccess(RegisterViaQRCodeSuccess success) async {
+  Future<void> _handleRegistrationSuccess(RegisterViaQRCodeSuccess success, int connection) async {
     if (!mounted) {
       return;
     }
 
     final auth = context.read<AuthViewModel>();
-    final accepted = await auth.confirmQRCodeLogin(success.user, success.generation, _visible);
+    final accepted = await auth.confirmQRCodeLogin(success.user, success.generation, _visible, connection: connection);
     if (!_visible()) return;
     if (!accepted || !auth.isAuthenticated || auth.currentUser?.codLoginApp != success.user.codLoginApp) {
       _setErrorState('Não foi possível confirmar a sessão. Leia o QR Code novamente.');

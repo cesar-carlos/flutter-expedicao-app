@@ -6,6 +6,7 @@ import 'package:data7_expedicao/data/repositories/user_system_repository_impl.da
 import 'package:data7_expedicao/data/services/user_system_api_service.dart';
 import 'package:data7_expedicao/domain/services/session_generation.dart';
 
+import 'package:flutter/foundation.dart' show ValueNotifier;
 import 'package:flutter_test/flutter_test.dart';
 
 import 'package:data7_expedicao/domain/models/user_system/user_system_list_page.dart';
@@ -22,6 +23,49 @@ import 'package:data7_expedicao/presentation/viewmodels/auth_viewmodel.dart';
 void main() {
   final profile = _userSystemModel(codUsuario: 1, nomeUsuario: 'Ana');
   final account = AppUser(codLoginApp: 9, ativo: Situation.ativo, nome: 'Ana', codUsuario: 1);
+
+  for (final changesAgain in [false, true]) {
+    test('should revalidate the QR handoff after reconnect, connection changed again=$changesAgain', () async {
+      final api = _Api();
+      final user = account.copyWith(userSystemModel: profile);
+      final sessions = _FakeUserSessionService(session: user);
+      final changes = ValueNotifier<int>(0);
+      final access = OperatorAccess();
+      var credential = true;
+      final vm = AuthViewModel(
+        loginUserUseCase: LoginUserUseCase(_FakeUserRepository()),
+        userSessionService: sessions,
+        userSystemRepository: UserSystemRepositoryImpl(apiService: api),
+        queueChanges: changes,
+        access: access,
+        hasCredential: (_) => credential,
+      );
+      addTearDown(vm.dispose);
+      final connection = vm.connectionRevision;
+      final generation = SessionGeneration.current;
+      await vm.queueConnectionChanged(false);
+      await vm.queueConnectionChanged(true);
+      final login = vm.confirmQRCodeLogin(user, generation, () => true, connection: connection);
+      await Future<void>.delayed(Duration.zero);
+      expect(api.queries, [(1, true)]);
+      expect(access.permits(1), isFalse);
+      if (changesAgain) await vm.queueConnectionChanged(false);
+      api.responses.single.complete(UserSystemModel.fromJson({...profile.toMap(), 'CodSetorEstoque': 0}));
+      expect(await login, !changesAgain);
+      expect(access.permits(1), !changesAgain);
+      if (!changesAgain) {
+        expect(vm.currentUser?.userSystemModel?.codSetorEstoque, 0);
+        credential = false;
+        changes.value++;
+        await Future<void>.delayed(Duration.zero);
+      }
+      expect(vm.currentUser, isNull);
+      expect(vm.isAuthenticated, isFalse);
+      expect(access.permits(1), isFalse);
+      expect(sessions.session, isNull);
+      expect(sessions.clearCount, 1);
+    });
+  }
 
   test('should persist only the signed profile when manual login discovers one company', () async {
     final api = _Api();
@@ -136,7 +180,10 @@ void main() {
       active.prepareMutation('separacao.item.bipar', {'CodEmpresa': 1, 'CodSepararEstoque': 32}),
       throwsStateError,
     );
-    expect(active.prepareMutation('separacao.item.bipar.resolver', {}), isNull);
+    expect(
+      active.prepareMutation('separacao.item.bipar.resolver', {'CodEmpresa': 1, 'CodUsuario': 1}),
+      throwsStateError,
+    );
     api.responses.last.complete(UserSystemModel.fromJson({...profile.toMap(), 'CodSetorEstoque': 0}));
     await reconnect;
     expect(active.beginEdit(1, 32)(), isTrue);

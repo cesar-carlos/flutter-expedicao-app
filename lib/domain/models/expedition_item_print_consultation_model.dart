@@ -1,5 +1,6 @@
 import 'package:data7_expedicao/core/utils/app_helper.dart';
 import 'package:data7_expedicao/core/results/index.dart';
+import 'package:data7_expedicao/domain/models/stock_shortage_quantity.dart';
 
 class ExpeditionItemPrintConsultationModel {
   final int codEmpresa;
@@ -48,6 +49,14 @@ class ExpeditionItemPrintConsultationModel {
   final String codUnidadeMedida;
   final String descricaoUnidadeMedida;
   final double quantidade;
+  final StockShortageQuantity? _exactQuantity;
+  StockShortageQuantity get exactQuantity => _exactQuantity ?? _parseQuantity(quantidade);
+
+  static StockShortageQuantity _parseQuantity(Object? value) {
+    if (value is double && value.abs() >= 1 << 39) throw const StockShortageQuantityFailure();
+    return StockShortageQuantity.parse(value.toString());
+  }
+
   final double quantidadeInterna;
   final double quantidadeExterna;
   final double quantidadeSeparacao;
@@ -102,13 +111,14 @@ class ExpeditionItemPrintConsultationModel {
     required this.codUnidadeMedida,
     required this.descricaoUnidadeMedida,
     required this.quantidade,
+    StockShortageQuantity? exactQuantity,
     required this.quantidadeInterna,
     required this.quantidadeExterna,
     required this.quantidadeSeparacao,
     this.historicoSepararEstoque,
     this.observacaoSepararEstoque,
     this.orcamentoObservacao,
-  });
+  }) : _exactQuantity = exactQuantity;
 
   ExpeditionItemPrintConsultationModel copyWith({
     int? codEmpresa,
@@ -211,6 +221,7 @@ class ExpeditionItemPrintConsultationModel {
       codUnidadeMedida: codUnidadeMedida ?? this.codUnidadeMedida,
       descricaoUnidadeMedida: descricaoUnidadeMedida ?? this.descricaoUnidadeMedida,
       quantidade: quantidade ?? this.quantidade,
+      exactQuantity: quantidade == null ? _exactQuantity : null,
       quantidadeInterna: quantidadeInterna ?? this.quantidadeInterna,
       quantidadeExterna: quantidadeExterna ?? this.quantidadeExterna,
       quantidadeSeparacao: quantidadeSeparacao ?? this.quantidadeSeparacao,
@@ -221,6 +232,9 @@ class ExpeditionItemPrintConsultationModel {
   }
 
   factory ExpeditionItemPrintConsultationModel.fromJson(Map<String, dynamic> json) {
+    final exact = json['QuantidadeExata'];
+    if (json.containsKey('QuantidadeExata') && exact is! String) throw const StockShortageQuantityFailure();
+    final quantity = _parseQuantity(exact ?? json['Quantidade']);
     return ExpeditionItemPrintConsultationModel(
       codEmpresa: AppHelper.stringToInt(json['CodEmpresa']),
       codSepararEstoque: AppHelper.stringToInt(json['CodSepararEstoque']),
@@ -271,7 +285,8 @@ class ExpeditionItemPrintConsultationModel {
       descricaoEnderecoProduto: json['DescricaoEnderecoProduto'] as String?,
       codUnidadeMedida: json['CodUnidadeMedida'] as String? ?? '',
       descricaoUnidadeMedida: json['DescricaoUnidadeMedida'] as String? ?? '',
-      quantidade: AppHelper.stringToDouble(json['Quantidade']),
+      quantidade: quantity.numeric.toDouble(),
+      exactQuantity: quantity,
       quantidadeInterna: AppHelper.stringToDouble(json['QuantidadeInterna']),
       quantidadeExterna: AppHelper.stringToDouble(json['QuantidadeExterna']),
       quantidadeSeparacao: AppHelper.stringToDouble(json['QuantidadeSeparacao']),
@@ -333,6 +348,7 @@ class ExpeditionItemPrintConsultationModel {
       'CodUnidadeMedida': codUnidadeMedida,
       'DescricaoUnidadeMedida': descricaoUnidadeMedida,
       'Quantidade': quantidade,
+      'QuantidadeExata': exactQuantity.wireValue,
       'QuantidadeInterna': quantidadeInterna,
       'QuantidadeExterna': quantidadeExterna,
       'QuantidadeSeparacao': quantidadeSeparacao,

@@ -21,6 +21,8 @@ class SeparationItemModel {
   final double quantidade;
   // O double atende à UI. A foto e a reconciliação usam o texto original.
   final String? quantityText;
+  // Vínculo de leitura do servidor. Não faz parte das mutações.
+  final String? itemSolicitadoQE;
   late final StockShortageQuantity exactQuantity = StockShortageQuantity.parse(quantityText ?? quantidade.toString());
 
   SeparationItemModel({
@@ -39,6 +41,7 @@ class SeparationItemModel {
     required this.codUnidadeMedida,
     required this.quantidade,
     this.quantityText,
+    this.itemSolicitadoQE,
   });
 
   SeparationItemModel copyWith({
@@ -72,6 +75,7 @@ class SeparationItemModel {
       codProduto: codProduto ?? this.codProduto,
       codUnidadeMedida: codUnidadeMedida ?? this.codUnidadeMedida,
       quantidade: quantidade ?? this.quantidade,
+      itemSolicitadoQE: itemSolicitadoQE,
       quantityText: quantidade == null ? quantityText : null,
     );
   }
@@ -93,6 +97,7 @@ class SeparationItemModel {
       codUnidadeMedida: model.codUnidadeMedida,
       quantidade: model.quantidade,
       quantityText: model.quantityText,
+      itemSolicitadoQE: model.itemSolicitadoQE,
     );
   }
 
@@ -116,6 +121,7 @@ class SeparationItemModel {
       codUnidadeMedida: JsonParse.parseStringOr(json['CodUnidadeMedida'], ''),
       quantidade: AppHelper.stringToDouble(json['Quantidade']),
       quantityText: json['Quantidade']?.toString(),
+      itemSolicitadoQE: json['ItemSolicitadoQE'] as String?,
     );
   }
 

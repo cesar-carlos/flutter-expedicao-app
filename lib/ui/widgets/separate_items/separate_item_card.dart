@@ -2,7 +2,6 @@ import 'dart:async';
 
 import 'package:material_ui/material_ui.dart';
 
-import 'package:data7_expedicao/domain/models/stock_shortage_quantity.dart';
 import 'package:data7_expedicao/core/utils/app_logger.dart';
 import 'package:data7_expedicao/domain/models/separate_item_consultation_model.dart';
 import 'package:data7_expedicao/domain/models/separation_item_status.dart';
@@ -73,6 +72,11 @@ class SeparateItemCard extends StatelessWidget {
               const SizedBox(height: 12),
 
               _buildQuantityRow(context, theme, colorScheme, isCompleted),
+              if (item.exactShortage.isPositive)
+                Text(
+                  'Falta de estoque: ${item.exactShortage.wireValue.replaceAll('.', ',')}',
+                  style: theme.textTheme.bodySmall,
+                ),
             ],
           ),
         ),
@@ -148,7 +152,7 @@ class SeparateItemCard extends StatelessWidget {
               ),
               const SizedBox(width: 4),
               Text(
-                isCompleted ? 'Separado' : 'Pendente',
+                isCompleted && item.exactShortage.isPositive ? 'Com falta' : item.situacaoSeparacao.description,
                 style: theme.textTheme.labelSmall?.copyWith(
                   color: isCompleted ? AppColors.success : colorScheme.error,
                   fontWeight: FontWeight.bold,
@@ -244,7 +248,7 @@ class SeparateItemCard extends StatelessWidget {
   }
 
   Widget _buildQuantityRow(BuildContext context, ThemeData theme, ColorScheme colorScheme, bool isCompleted) {
-    final quantidadeRestante = item.exactQuantity.scaledValue - item.exactPhysical.scaledValue;
+    final quantidadeRestante = item.remainingQuantity;
 
     return Row(
       children: [
@@ -262,8 +266,8 @@ class SeparateItemCard extends StatelessWidget {
           child: _buildInfoColumn(
             context,
             'Qtd. Restante',
-            StockShortageQuantity.formatScaled(quantidadeRestante).replaceAll('.', ','),
-            color: quantidadeRestante > BigInt.zero ? colorScheme.tertiary : colorScheme.outline,
+            quantidadeRestante.wireValue.replaceAll('.', ','),
+            color: quantidadeRestante.isPositive ? colorScheme.tertiary : colorScheme.outline,
           ),
         ),
       ],

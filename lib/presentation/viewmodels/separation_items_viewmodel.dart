@@ -173,9 +173,10 @@ class SeparationItemsViewModel extends ChangeNotifier {
   bool get isCancelling => _isCancelling;
   bool isCartBeingCancelled(int cartId) => _isCancelling && _cancellingCartId == cartId;
   String? get lastCancelError => _lastCancelError;
-  int get itemsSeparados => _items.where((item) => item.quantidadeSeparacao > 0).length;
+  int get itemsSeparados => _items.where((item) => item.isCompletamenteSeparado).length;
   int get itemsPendentes => totalItems - itemsSeparados;
   double get percentualConcluido => totalItems > 0 ? (itemsSeparados / totalItems) * 100 : 0;
+  int get displayedProgress => isSeparationComplete ? 100 : percentualConcluido.round().clamp(0, 99);
 
   SeparateItemsFiltersModel get itemsFilters => _itemsFiltersController.current;
   CartsFiltersModel get cartsFilters => _cartsFiltersController.current;
@@ -432,10 +433,7 @@ class SeparationItemsViewModel extends ChangeNotifier {
     );
   }
 
-  bool get isSeparationComplete {
-    if (_items.isEmpty) return false;
-    return _items.every((item) => item.isCompletamenteSeparado);
-  }
+  bool get isSeparationComplete => totalItems > 0 && itemsPendentes == 0;
 
   Future<void> applyItemsFilters(SeparateItemsFiltersModel filters) async {
     if (_disposed) return;

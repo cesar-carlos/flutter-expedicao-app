@@ -253,8 +253,16 @@ class CancelCartUseCase {
         !RegExp(r'^\d{5}$').hasMatch(mark.item)) {
       throw const StockShortageFailure('Não foi possível identificar uma única linha solicitada para a falta.');
     }
+    final requestedItem = mark.itemSolicitadoQE;
+    if (requestedItem != null &&
+        (!RegExp(r'^\d{5}$').hasMatch(requestedItem) ||
+            requestedItem == '00000' ||
+            matches.where((r) => r.item == requestedItem).length != 1)) {
+      throw const StockShortageFailure('Linha vinculada à marca ausente ou ambígua.');
+    }
     final contexts = <StockShortageContext>[];
     for (final candidate in matches) {
+      if (requestedItem != null && candidate.item != requestedItem) continue;
       if (matches.length > 1) {
         if (candidate.shortageText == null) throw const StockShortageFailure('Falta ausente na linha solicitada.');
         if (candidate.exactShortage != mark.exactQuantity) continue;

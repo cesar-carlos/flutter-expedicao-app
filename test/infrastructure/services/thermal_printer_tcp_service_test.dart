@@ -4,6 +4,7 @@ import 'dart:io';
 
 import 'package:flutter_test/flutter_test.dart';
 
+import 'package:data7_expedicao/core/network/ambiguous_send_exception.dart';
 import 'package:data7_expedicao/infrastructure/services/thermal_printer_tcp_service.dart';
 
 void main() {
@@ -65,27 +66,18 @@ void main() {
       );
     });
 
-    test('deve lançar erro ao desconectar durante escrita', () async {
-      final server = await ServerSocket.bind(InternetAddress.loopbackIPv4, 0);
-      final port = server.port;
-
-      server.listen((client) {
-        // Fecha a conexão imediatamente ao receber dados
-        client.add(<int>[]);
-        client.close();
-      });
-
-      expect(
-        () => service.send(
-          ip: '127.0.0.1',
-          port: port,
-          bytes: utf8.encode('TEST' * 1000), // Payload maior para garantir flush pendente
-          writeTimeout: const Duration(seconds: 2),
+    test('should report an ambiguous send once when the printer disconnects during flush', () async {
+      // Fechar o servidor local não impede que o SO aceite todo o ticket no buffer.
+      final socket = _InterruptedSocket();
+      await IOOverrides.runZoned(
+        () => expectLater(
+          service.send(ip: '127.0.0.1', port: 9100, bytes: utf8.encode('QTD: 0,0001 UN')),
+          throwsA(isA<AmbiguousSendException>().having((error) => error.cause, 'cause', isA<SocketException>())),
         ),
-        throwsA(anyOf(isA<SocketException>(), isA<StateError>())),
+        socketConnect: (host, port, {sourceAddress, sourcePort = 0, timeout}) async => socket,
       );
-
-      await server.close();
+      expect(socket.writes, 1);
+      expect(socket.destroyed, isTrue);
     });
 
     test('deve lançar TimeoutException ao exceder tempo de conexão', () async {
@@ -142,4 +134,18 @@ void main() {
       await server.close();
     });
   });
+}
+
+class _InterruptedSocket extends Fake implements Socket {
+  int writes = 0;
+  bool destroyed = false;
+
+  @override
+  void add(List<int> data) => writes++;
+
+  @override
+  Future<void> flush() async => throw const SocketException('Conexão interrompida.');
+
+  @override
+  void destroy() => destroyed = true;
 }

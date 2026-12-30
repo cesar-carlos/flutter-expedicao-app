@@ -4,76 +4,124 @@ import 'package:material_ui/material_ui.dart';
 
 import 'package:data7_expedicao/domain/models/expedition_cart_route_internship_consultation_model.dart';
 import 'package:data7_expedicao/domain/models/separate_item_consultation_model.dart';
+import 'package:data7_expedicao/domain/models/stock_shortage_quantity.dart';
 import 'package:data7_expedicao/presentation/viewmodels/card_picking_viewmodel.dart';
 import 'package:data7_expedicao/ui/widgets/card_picking/picking_options_menu.dart';
 import 'package:data7_expedicao/ui/widgets/card_picking/stock_shortage_action.dart';
 
+import 'package:data7_expedicao/presentation/viewmodels/stock_shortage_viewmodel.dart';
+import 'package:data7_expedicao/ui/widgets/card_picking/stock_shortage_button.dart';
+import 'package:data7_expedicao/ui/widgets/separate_items/separate_item_card.dart';
+
 void main() {
-  for (final correction in [false, true]) {
-    testWidgets('should open shortage from options and refresh on return when correction is $correction', (
-      tester,
-    ) async {
-      final vm = _PickingViewModel();
-      final action = StockShortageAction(item: _Item(correction), viewModel: vm);
-      Map<String, dynamic>? received;
-      final router = GoRouter(
-        routes: [
-          GoRoute(
-            path: '/',
-            builder: (context, _) => Scaffold(
-              appBar: AppBar(
-                actions: [
-                  PickingOptionsMenu(
-                    shortageLabel: action.label,
-                    shortageEnabled: action.enabled,
-                    onSelected: (value) {
-                      if (value == 'stock_shortage') action.open(context);
-                    },
-                  ),
-                ],
+  testWidgets('should preserve four decimals in the F9 action and show the remaining balance', (tester) async {
+    final item = SeparateItemConsultationModel.fromJson({
+      'Quantidade': '99999999999999.9999',
+      'QuantidadeSeparacao': '0.0001',
+      'QuantidadeFaltaEstoque': '99999999999999.9998',
+    });
+    await tester.pumpWidget(
+      MaterialApp(
+        home: Scaffold(
+          body: StockShortageButton(item: item, viewModel: _PickingViewModel()),
+        ),
+      ),
+    );
+    expect(find.text('Alterar falta (99999999999999,9998)'), findsOneWidget);
+    expect(find.textContaining('Restante: 0,0000'), findsOneWidget);
+    final mixed = SeparateItemConsultationModel.fromJson({
+      'Quantidade': '10.0000',
+      'QuantidadeSeparacao': '7.0000',
+      'QuantidadeFaltaEstoque': '3.0000',
+    });
+    await tester.pumpWidget(
+      MaterialApp(
+        home: Scaffold(body: SeparateItemCard(item: mixed)),
+      ),
+    );
+    expect(find.text('0,0000'), findsOneWidget);
+    expect(find.text('7,0000'), findsOneWidget);
+    expect(find.text('Falta de estoque: 3,0000'), findsOneWidget);
+    expect(find.text('Com falta'), findsOneWidget);
+  });
+
+  for (final (correction, outcome) in [
+    (false, StockShortageResult.applied),
+    (true, StockShortageResult.applied),
+    (true, StockShortageResult.removed),
+  ]) {
+    testWidgets(
+      'should open shortage from options and refresh on return when correction is $correction and result is $outcome',
+      (tester) async {
+        final vm = _PickingViewModel();
+        final action = StockShortageAction(item: _Item(correction), viewModel: vm);
+        Map<String, dynamic>? received;
+        final router = GoRouter(
+          routes: [
+            GoRoute(
+              path: '/',
+              builder: (context, _) => Scaffold(
+                appBar: AppBar(
+                  actions: [
+                    PickingOptionsMenu(
+                      shortageLabel: action.label,
+                      shortageEnabled: action.enabled,
+                      onSelected: (value) {
+                        if (value == 'stock_shortage') action.open(context);
+                      },
+                    ),
+                  ],
+                ),
               ),
             ),
-          ),
-          GoRoute(
-            path: '/home/stock-shortage',
-            builder: (context, state) {
-              received = state.extra! as Map<String, dynamic>;
-              return Scaffold(
-                body: TextButton(onPressed: () => context.pop(true), child: const Text('Confirmar falta')),
-              );
-            },
-          ),
-        ],
-      );
-      await tester.pumpWidget(MaterialApp.router(routerConfig: router));
-      expect(find.text(action.label), findsNothing);
+            GoRoute(
+              path: '/home/stock-shortage',
+              builder: (context, state) {
+                received = state.extra! as Map<String, dynamic>;
+                return Scaffold(
+                  body: TextButton(onPressed: () => context.pop(outcome), child: const Text('Confirmar falta')),
+                );
+              },
+            ),
+          ],
+        );
+        await tester.pumpWidget(MaterialApp.router(routerConfig: router));
+        expect(find.text(action.label), findsNothing);
 
-      await tester.tap(find.byTooltip('Mais opções'));
-      await tester.pumpAndSettle();
-      expect(find.text('Produtos Pendentes'), findsOneWidget);
-      expect(find.text('Produtos Separados'), findsOneWidget);
-      await tester.tap(find.text(action.label));
-      await tester.pumpAndSettle();
+        await tester.tap(find.byTooltip('Mais opções'));
+        await tester.pumpAndSettle();
+        expect(find.text('Produtos Pendentes'), findsOneWidget);
+        expect(find.text('Produtos Separados'), findsOneWidget);
+        await tester.tap(find.text(action.label));
+        await tester.pumpAndSettle();
 
-      expect(received, {
-        'company': 1,
-        'separation': 10,
-        'item': '00002',
-        'cart': 5,
-        'route': 6,
-        'stage': '00001',
-        'correction': correction,
-        'name': 'Produto teste',
-      });
-      expect(vm.isShortageScreenOpen, isTrue);
-      await tester.tap(find.text('Confirmar falta'));
-      await tester.pumpAndSettle();
-      expect(vm.refreshCount, 1);
-      expect(vm.isShortageScreenOpen, isFalse);
-      expect(find.text('Falta salva e dados atualizados.'), findsOneWidget);
-      await tester.pumpWidget(const SizedBox.shrink());
-      router.dispose();
-    });
+        expect(received, {
+          'company': 1,
+          'separation': 10,
+          'item': '00002',
+          'cart': 5,
+          'route': 6,
+          'stage': '00001',
+          'correction': correction,
+          'name': 'Produto teste',
+        });
+        expect(vm.isShortageScreenOpen, isTrue);
+        await tester.tap(find.text('Confirmar falta'));
+        await tester.pumpAndSettle();
+        expect(vm.refreshCount, 1);
+        expect(vm.isShortageScreenOpen, isFalse);
+        expect(
+          find.text(
+            outcome == StockShortageResult.removed
+                ? 'Marca removida e dados atualizados.'
+                : 'Falta salva e dados atualizados.',
+          ),
+          findsOneWidget,
+        );
+        await tester.pumpWidget(const SizedBox.shrink());
+        router.dispose();
+      },
+    );
   }
 
   testWidgets('should disable shortage while keeping other options available', (tester) async {
@@ -117,7 +165,7 @@ class _Item extends Fake implements SeparateItemConsultationModel {
   _Item(this.correction);
   final bool correction;
   @override
-  double get quantidadeFaltaEstoque => correction ? 2 : 0;
+  StockShortageQuantity get exactShortage => StockShortageQuantity.parse(correction ? '2' : '0');
   @override
   int get codEmpresa => 1;
   @override

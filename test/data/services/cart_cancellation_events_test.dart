@@ -1,3 +1,4 @@
+import 'package:data7_expedicao/domain/services/operator_access.dart';
 import '../../mocks/separate_item_model_mock.dart' show createTestItem;
 import 'dart:async';
 import 'package:data7_expedicao/domain/services/separation_cancellation_lock.dart';
@@ -879,6 +880,50 @@ void main() {
       expect(pending, throwsStateError);
     });
 
+    test('should resolve only after the operator and sector are confirmed again', () async {
+      final access = OperatorAccess();
+      final bus = _Socket();
+      var calls = 0;
+      final monitor = DocumentFinalizationEvents(
+        _Events(),
+        bus,
+        checks,
+        routes,
+        documents,
+        receipts,
+        recoverPending: () async {
+          calls++;
+        },
+      );
+      monitor.active.access = access;
+      monitor.setOperator(1, company: 1, login: 1, sector: 1);
+      void confirm(int sector) => access.confirm(1, user: 1, login: 1, sector: sector);
+      expect(calls, 0);
+      confirm(1);
+      expect(calls, 1);
+      final check = monitor.active.prepareMutation('separacao.falta.registro.resolver', {
+        'CodEmpresa': 1,
+        'CodUsuario': 1,
+        'CodSetorEstoqueUsuario': 1,
+      })!;
+      check();
+      bus.connectState(false);
+      expect(access.permits(1), isFalse);
+      bus.connectState(true);
+      expect(calls, 1);
+      confirm(2);
+      await Future<void>.delayed(Duration.zero);
+      expect(calls, 1);
+      expect(check, throwsStateError);
+      confirm(1);
+      expect(calls, 2);
+      expect(check, throwsStateError);
+      expect(
+        monitor.active.prepareMutation('separacao.item.bipar.resolver', {'CodEmpresa': 1, 'CodUsuario': 2}),
+        throwsStateError,
+      );
+    });
+
     test('troca de setor invalida o contexto e reavalia pendências no mesmo socket', () async {
       SharedPreferences.setMockInitialValues({});
       final sessions = UserSessionService();
@@ -1631,6 +1676,19 @@ void main() {
           expect(await review.check(withMark, confirmed: false), isTrue, reason: 'correção de QE remota');
           scans.rows.add(SeparationItemModel.fromJson({...mark, 'Item': '00010'}));
           expect(await review.check(withMark, confirmed: false), isFalse, reason: 'QE duplicada');
+          final first = scans.rows.length - 2;
+          scans.rows[first] = SeparationItemModel.fromJson({
+            ...scans.rows[first].toJson(),
+            'ItemSolicitadoQE': '00020',
+          });
+          for (final target in [null, '00020', '00000', '00021']) {
+            scans.rows.last = SeparationItemModel.fromJson({...mark, 'Item': '00010', 'ItemSolicitadoQE': target});
+            expect(
+              await review.check(withMark, confirmed: false),
+              target == '00021',
+              reason: 'linha da segunda QE $target',
+            );
+          }
           scans.rows.removeLast();
           scans.rows.removeLast();
         }
@@ -1699,6 +1757,9 @@ void main() {
         scans.rows[0] = beforeGrouping.copyWith(sessionId: 'original');
         final grouped = {
           ...next.toJson(),
+          'DataFinalizacao': '2026-12-12',
+          'HoraFinalizacao': '13:00:02',
+          'CodUsuarioFinalizacao': 25,
           'Ativo': 'S',
           'Origem': 'CO',
           'Situacao': 'AGRUPADO',

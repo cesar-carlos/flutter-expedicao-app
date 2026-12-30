@@ -386,6 +386,26 @@ void main() {
       expect(viewModel.carts, hasLength(2));
     });
 
+    test('should count covered lines once and keep physical quantities separate', () async {
+      final mixed = buildItem().copyWith(quantidadeSeparacao: 7, quantidadeFaltaEstoque: 3);
+      final missing = buildItem(codProduto: 2).copyWith(quantidadeSeparacao: 0, quantidadeFaltaEstoque: 10);
+      final partial = buildItem(codProduto: 3).copyWith(quantidadeSeparacao: 1, quantidadeFaltaEstoque: 2);
+      itemRepository.onSelect = (_) async => [mixed, missing, partial];
+      await viewModel.loadSeparationItems(buildSeparation());
+      expect(mixed.quantidadeRestante, 0);
+      expect(mixed.exactPhysical.wireValue, '7.0000');
+      expect(missing.isPendente, false);
+      expect(missing.isCompletamenteSeparado, true);
+      expect(partial.remainingQuantity.wireValue, '7.0000');
+      expect(viewModel.itemsSeparados, 2);
+      expect(viewModel.itemsPendentes, 1);
+      expect(viewModel.isSeparationComplete, false);
+      itemRepository.onSelect = (_) async => [mixed, missing];
+      await viewModel.loadSeparationItems(buildSeparation());
+      expect(viewModel.displayedProgress, 100);
+      expect(viewModel.isSeparationComplete, true);
+    });
+
     test('should keep the last complete pair and flag a failed balance reload', () async {
       itemRepository.onSelect = (_) async => [buildItem()];
       await viewModel.loadSeparationItems(buildSeparation());

@@ -318,8 +318,7 @@ class SeparateItemConsultationModel {
       'Quantidade': exactQuantity.wireValue,
       'QuantidadeInterna': quantidadeInterna.toStringAsFixed(4),
       'QuantidadeExterna': quantidadeExterna.toStringAsFixed(4),
-      if (quantidadeFaltaEstoque != null)
-        'QuantidadeFaltaEstoque': shortageCoverage?.shortage.wireValue ?? quantidadeFaltaEstoque!.toStringAsFixed(4),
+      if (quantidadeFaltaEstoque != null) 'QuantidadeFaltaEstoque': exactShortage.wireValue,
       'QuantidadeSeparacao': exactPhysical.wireValue,
       'UnidadeMedidas': unidadeMedidas.map((unidade) => unidade.toJson()).toList(),
     };
@@ -349,14 +348,15 @@ class SeparateItemConsultationModel {
       ? SeparationItemStatus.separado
       : SeparationItemStatus.parcial;
 
-  /// Retorna a quantidade restante para separar
-  double get quantidadeRestante => exactQuantity.remainingAfter(exactPhysical).numeric.toDouble();
+  StockShortageQuantity get remainingQuantity => physicalTarget.remainingAfter(exactPhysical);
+  double get quantidadeRestante => remainingQuantity.numeric.toDouble();
 
-  /// Verifica se o item está completamente separado
-  bool get isCompletamenteSeparado => exactPhysical.compareTo(exactQuantity) >= 0;
+  /// A falta cobre a demanda sem aumentar o total físico.
+  bool get isCompletamenteSeparado =>
+      exactQuantity.isPositive && exactPhysical.scaledValue + exactShortage.scaledValue == exactQuantity.scaledValue;
 
   /// Verifica se o item está pendente (não foi separado)
-  bool get isPendente => !exactPhysical.isPositive;
+  bool get isPendente => !exactPhysical.isPositive && !exactShortage.isPositive;
 
   /// Verifica se o item está parcialmente separado
   bool get isParcialmenteSeparado => !isPendente && !isCompletamenteSeparado;
