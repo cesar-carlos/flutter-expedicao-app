@@ -204,6 +204,9 @@ class SocketRequestHelper {
     final responseId = _uuid.v4();
     final event = '$sessionId $baseEvent';
     final completer = Completer<List<T>>();
+    bool currentSession() =>
+        activeSocket.id == sessionId &&
+        (!watchDisconnect || (SocketConfig.isConnected && identical(activeSocket, SocketConfig.instance)));
 
     void completeOnce(void Function() action) {
       if (completer.isCompleted) {
@@ -229,7 +232,15 @@ class SocketRequestHelper {
         return;
       }
       unawaited(
-        _completeParsedResponse(completer: completer, receiver: receiver, extractList: extractList, fromJson: fromJson),
+        _completeParsedResponse(
+          completer: completer,
+          receiver: receiver,
+          sessionId: sessionId,
+          responseId: responseId,
+          currentSession: currentSession,
+          extractList: extractList,
+          fromJson: fromJson,
+        ),
       );
     });
 
@@ -238,10 +249,7 @@ class SocketRequestHelper {
     }
 
     try {
-      if (expectedSession != null &&
-          (expectedSession != sessionId ||
-              activeSocket.id != expectedSession ||
-              (watchDisconnect && !SocketConfig.isConnected))) {
+      if ((expectedSession != null && expectedSession != sessionId) || !currentSession()) {
         throw DataError(message: lostConnectionMessage);
       }
       final payload = buildPayload(sessionId, responseId);
@@ -330,6 +338,9 @@ class SocketRequestHelper {
   static Future<void> _completeParsedResponse<T>({
     required Completer<List<T>> completer,
     required dynamic receiver,
+    required String sessionId,
+    required String responseId,
+    required bool Function() currentSession,
     required List<dynamic> Function(Map<String, dynamic> response) extractList,
     required T Function(Map<String, dynamic>) fromJson,
   }) async {
@@ -338,6 +349,13 @@ class SocketRequestHelper {
       if (completer.isCompleted) {
         return;
       }
+      // O canal sozinho não prova a resposta. Uma recusa de outro pedido
+      // não pode encerrar o UUID local. Mantemos o prazo do pedido original.
+      if (!currentSession()) {
+        completer.completeError(DataError(message: lostConnectionMessage));
+        return;
+      }
+      if (response['Session'] != sessionId || response['ResponseIn'] != responseId) return;
       final socketError = dataErrorFromResponse(response);
       if (socketError != null) {
         completer.completeError(socketError);
@@ -345,9 +363,12 @@ class SocketRequestHelper {
       }
       final rawList = extractList(response);
       final result = await parseItemsAsync<T>(rawList, fromJson);
-      if (!completer.isCompleted) {
-        completer.complete(result);
+      if (completer.isCompleted) return;
+      if (!currentSession()) {
+        completer.completeError(DataError(message: lostConnectionMessage));
+        return;
       }
+      completer.complete(result);
     } catch (e, s) {
       if (!completer.isCompleted) {
         completer.completeError(DataError(message: e.toString(), stackTrace: s));

@@ -1,15 +1,17 @@
 import 'dart:convert';
 
+import 'package:fake_async/fake_async.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 import 'package:data7_expedicao/core/errors/app_error.dart';
 import 'package:data7_expedicao/core/network/socket_request_helper.dart';
 import 'package:data7_expedicao/data/repositories/expedition_check_item_consultation_repository_impl.dart';
 import 'package:data7_expedicao/domain/models/pagination/query_builder.dart';
+import '../../support/socket_response.dart';
 
 class _Socket {
   int? scanCount;
-  final String id = 'test-session';
+  String id = 'test-session';
   Map<String, dynamic> response = {'Data': <Object>[]};
   final Map<String, void Function(dynamic)> listeners = {};
   final List<Map<String, dynamic>> requests = [];
@@ -31,7 +33,7 @@ class _Socket {
       };
     }
     expect(event, startsWith('$id '));
-    listeners[request['ResponseIn']]!(jsonEncode(response));
+    listeners[request['ResponseIn']]!(jsonEncode({...responseIdentifiers(request), ...response}));
   }
 }
 
@@ -40,6 +42,66 @@ Future<List<Map<String, dynamic>>> _select(_Socket socket, QueryBuilder query, {
 }
 
 void main() {
+  for (final event in ['separacao.carrinho.salvar', 'separacao.carrinho.cancelar.resolver', 'separacao.item.bipar']) {
+    test('should await the original deadline when only unrelated receipts arrive for $event', () {
+      fakeAsync((time) {
+        final socket = _Socket()..response = {'Session': null, 'Mutation': []};
+        Object? outcome;
+        SocketRequestHelper.mutation(
+          baseEvent: event,
+          entityJson: const {},
+          socket: socket,
+          fromJson: (row) => row,
+        ).then<void>((value) => outcome = value, onError: (Object error) => outcome = error);
+        time.elapse(const Duration(seconds: 29));
+        expect(outcome, isNull);
+        final request = socket.requests.single;
+        socket.listeners.values.single({
+          ...responseIdentifiers(request),
+          'ResponseIn': 'outro',
+          'Error': ['[50092] Recusa alheia'],
+        });
+        time.elapse(const Duration(seconds: 1));
+        expect(outcome, isA<DataError>().having((e) => e.message, 'message', contains('Tempo limite')));
+        expect(socket.listeners, isEmpty);
+        expect(socket.requests, hasLength(1));
+      });
+    });
+  }
+
+  test('should propagate a refusal only from the matching session and request', () async {
+    final socket = _Socket()
+      ..response = {
+        'Error': ['[50092] Releia o carrinho'],
+      };
+    await expectLater(
+      _select(socket, QueryBuilder(), event: 'separacao.carrinho.contexto'),
+      throwsA(isA<DataError>().having((e) => e.code, 'code', '50092')),
+    );
+    expect(socket.listeners, isEmpty);
+  });
+
+  test('should discard a response if the session changes while parsing the list', () async {
+    final socket = _Socket()
+      ..response = {
+        'Data': List.filled(25, {'Item': '00001'}),
+      };
+    await expectLater(
+      SocketRequestHelper.select(
+        baseEvent: 'separacao.item.select',
+        queryBuilder: QueryBuilder(),
+        socket: socket,
+        fromJson: (row) {
+          socket.id = 'reconnected';
+          return row;
+        },
+      ),
+      throwsA(isA<DataError>().having((e) => e.message, 'session', SocketRequestHelper.lostConnectionMessage)),
+    );
+    expect(socket.listeners, isEmpty);
+    expect(socket.requests, hasLength(1));
+  });
+
   for (final count in [183, 519, 1501]) {
     test('lê todas as $count leituras em ordem e sem repetir página', () async {
       final socket = _Socket()..scanCount = count;

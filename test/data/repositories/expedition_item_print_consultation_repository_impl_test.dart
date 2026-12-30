@@ -7,6 +7,7 @@ import 'package:data7_expedicao/data/repositories/expedition_item_print_consulta
 import 'package:data7_expedicao/domain/models/expedition_item_print_consultation_model.dart';
 import 'package:data7_expedicao/domain/models/pagination/pagination.dart';
 import 'package:data7_expedicao/domain/models/pagination/query_builder.dart';
+import '../../support/socket_response.dart';
 
 void main() {
   group('ExpeditionItemPrintConsultationRepositoryImpl', () {
@@ -76,6 +77,7 @@ class _FakeSocketClient {
 
     callback(
       jsonEncode({
+        ...responseIdentifiers(decodedPayload),
         'Error': null,
         'Data': [
           {

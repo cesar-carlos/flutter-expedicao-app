@@ -2,6 +2,7 @@ import 'dart:convert';
 
 import 'package:data7_expedicao/data/repositories/start_separation_repository.dart';
 import 'package:flutter_test/flutter_test.dart';
+import '../../support/socket_response.dart';
 
 void main() {
   late _Socket socket;
@@ -54,6 +55,7 @@ class _Socket {
     channels.add(channel);
     envelope = jsonDecode(payload) as Map<String, dynamic>;
     respond({
+      ...responseIdentifiers(envelope),
       'Mutation': [
         {
           'CodEmpresa': 1,

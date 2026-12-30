@@ -6,21 +6,28 @@ class RecoveryBlocks {
   final Set<int> carts;
   const RecoveryBlocks(this.closing, this.carts);
 
+  static const _maxId = 2147483647;
+  static bool validId(Object? id) => id is int && id > 0 && id <= _maxId;
+
   factory RecoveryBlocks.parse(Map row, int company, int document) {
     final carts = row['CarrinhosBloqueados'];
     final closing = row['FechamentoBloqueado'];
     if (row.length != 4 ||
-        company <= 0 ||
-        document <= 0 ||
-        row['CodEmpresa'] is! int ||
+        !validId(row['CodEmpresa']) ||
         row['CodEmpresa'] != company ||
-        row['CodSepararEstoque'] is! int ||
+        !validId(row['CodSepararEstoque']) ||
         row['CodSepararEstoque'] != document ||
         closing is! bool ||
         carts is! List ||
-        carts.any((id) => id is! int || id <= 0) ||
-        carts.toSet().length != carts.length) {
+        (closing && carts.isEmpty)) {
       throw const FormatException('Bloqueios de recuperação divergentes.');
+    }
+    var previous = 0;
+    for (final cart in carts) {
+      if (cart is! int || cart <= previous || cart > _maxId) {
+        throw const FormatException('Lista de carrinhos bloqueados inválida.');
+      }
+      previous = cart;
     }
     return RecoveryBlocks(closing, Set<int>.unmodifiable(carts.cast<int>()));
   }
@@ -106,12 +113,12 @@ class RecoveryGuard {
     if (scan && event != 'separacao.item.bipar') {
       final route = row['CodCarrinhoPercurso'];
       final item = row['ItemCarrinhoPercurso'];
-      if (route is! int || route <= 0 || item is! String || !RegExp(r'^\d{5}$').hasMatch(item) || item == '00000') {
+      if (!RecoveryBlocks.validId(route) || item is! String || !RegExp(r'^\d{5}$').hasMatch(item) || item == '00000') {
         throw DataFailure(code: 'F11_QUERY', message: unavailable);
       }
       cart = await stageCart(key.$1, key.$2, route, item);
     }
-    if (cart is! int || cart <= 0 || !identical(state, _states[key])) {
+    if (!RecoveryBlocks.validId(cart) || !identical(state, _states[key])) {
       throw DataFailure(code: 'F11_QUERY', message: unavailable);
     }
     if (state.carts.contains(cart)) throw DataFailure(code: 'F11_PENDING', message: pending);

@@ -14,7 +14,7 @@
   "docs/README.md | Interface e infraestrutura | Impressora padrão, configuração e rede TCP": "9616e63285d43aadd9bd4a9089cc7796d1938cd2cbbcc4d6fcc757fbc7f37929",
   "docs/README.md | Interface e infraestrutura | Leitor físico e modo de entrada": "311b9cccbbf3aea233d34949acdd48cc2bbde23623e5f216f8b0f58cb7a5605a",
   "docs/README.md | Interface e infraestrutura | Tema, responsividade, componentes": "563498aef741718236d17d3d2f4dd6f84c4fad7404c55d3e8071492f83f03c09",
-  "docs/README.md | Interface e infraestrutura | Transporte Socket.IO": "bd3ea745211a070c8347010947d845d67f4215c908bfba787b0e9e536a1761dc",
+  "docs/README.md | Interface e infraestrutura | Transporte Socket.IO": "7f0c0d94679fafa9769f42452eaee005f270edb9f223f15a0fd71c37ab9a0c6b",
   "docs/README.md | Separação e conferência | Buscar por canal HTTP ou Socket.IO": "1fbde28d0c8cf6e9101124439d2e2d34e1014969da6c7357276411c5d701bc90",
   "docs/README.md | Separação e conferência | Picking, scanner, teclado, prateleira, diálogos, F7, F8, F9, QE e saldos": "2d3fbc0a62ca79e4d55b06add28fc319c577ccdf9ef961acc3e38737f383b8b8",
   "docs/README.md | Separação e conferência | Próxima Separação, lista, vínculo, abertura, permissões, ERP e F11": "3e5c54247d47e7c1c4a37d4777dd9ae2f7e199682fc8862d48a244a1549be87e",

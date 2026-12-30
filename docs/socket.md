@@ -85,6 +85,14 @@ guia da operação. Nas respostas de sucesso, o helper exige uma lista em
 no transporte. Campo ausente ou nulo causa erro. Cada operação ainda
 valida seu recibo. Os avisos seguem os próprios contratos.
 
+Antes de interpretar `Data`, `Mutation` ou `Error`, o coletor exige que
+`Session` e `ResponseIn` estejam presentes no corpo e sejam idênticos aos
+do pedido, inclusive em consultas paginadas e resoluções. Uma resposta
+divergente no canal correto é descartada sem renovar o prazo. A sessão
+precisa continuar ativa até o fim da leitura. Se o prazo vencer após o envio,
+preserve a pendência para resolução, mesmo que uma resposta descartada
+tenha indicado `[50092]`. Essa conferência não se aplica a avisos `*.listen`.
+
 `ResponseIn` identifica o pedido de transporte. Quando houver `Operacao`,
 esse UUID identifica a ação de negócio mesmo após uma troca de conexão.
 Em caso de perda da resposta, use o procedimento de recuperação da ação.

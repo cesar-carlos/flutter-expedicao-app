@@ -260,7 +260,11 @@ class _Socket {
     'CodSepararEstoque': 123,
     'Resultado': 'NOVA',
   };
-  void on(String event, void Function(dynamic) callback) => respond = callback;
+  void on(String event, void Function(dynamic) callback) {
+    final session = id;
+    respond = (body) => callback({'Session': session, 'ResponseIn': event, ...body as Map});
+  }
+
   void off(String event) => removed = event;
   void emit(String event, String body) {
     events.add(event);

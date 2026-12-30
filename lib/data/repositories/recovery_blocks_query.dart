@@ -3,7 +3,9 @@ import 'package:data7_expedicao/domain/models/pagination/query_builder.dart';
 import 'package:data7_expedicao/domain/services/recovery_blocks.dart';
 
 Future<RecoveryBlocks> queryRecoveryBlocks(int company, int document, {Object? socket}) async {
-  if (company <= 0 || document <= 0) throw const FormatException('Separação inválida.');
+  if (!RecoveryBlocks.validId(company) || !RecoveryBlocks.validId(document)) {
+    throw const FormatException('Separação inválida.');
+  }
   final rows = await SocketRequestHelper.select<RecoveryBlocks>(
     baseEvent: 'separacao.carrinho.recuperar.bloqueios',
     queryBuilder: QueryBuilder()

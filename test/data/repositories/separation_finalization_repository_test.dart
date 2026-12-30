@@ -2,6 +2,7 @@ import 'dart:convert';
 
 import 'package:data7_expedicao/data/repositories/separation_finalization_repository.dart';
 import 'package:flutter_test/flutter_test.dart';
+import '../../support/socket_response.dart';
 
 class _Socket {
   String id = 'one';
@@ -17,7 +18,7 @@ class _Socket {
     final payload = jsonDecode(raw) as Map<String, dynamic>;
     requests.add(payload);
     final reply = callbacks[payload['ResponseIn']]!;
-    reply({(event.endsWith('.recibo') ? 'Data' : 'Mutation'): rows});
+    reply({...responseIdentifiers(payload), (event.endsWith('.recibo') ? 'Data' : 'Mutation'): rows});
   }
 }
 

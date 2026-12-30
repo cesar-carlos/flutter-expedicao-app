@@ -10,6 +10,7 @@ import 'package:data7_expedicao/core/network/socket_request_helper.dart';
 import 'package:data7_expedicao/data/repositories/separation_cancellation_query.dart';
 import 'package:data7_expedicao/domain/services/active_separations.dart';
 import 'package:data7_expedicao/domain/services/separation_cancellation_lock.dart';
+import '../../support/socket_response.dart';
 
 const keys = {'CodEmpresa': 1, 'CodSepararEstoque': 32};
 const open = {...keys, 'Situacao': 'SEPARANDO', 'Bloqueado': false, 'SegundosRestantes': 0};
@@ -22,6 +23,7 @@ class _Socket {
   int reads = 0;
   int writes = 0;
   void Function()? onRead;
+  void Function(Map<String, dynamic> request, Function reply)? beforeReadReply;
   void on(String event, Function callback) => handlers[event] = callback;
   void off(String event) => handlers.remove(event);
   void emit(String event, String text) {
@@ -36,11 +38,13 @@ class _Socket {
         {'key': 'CodSepararEstoque', 'value': 32},
       ]);
       expect(request.containsKey('Mutation'), isFalse);
-      handlers[response]!(jsonEncode({'Data': rows}));
+      beforeReadReply?.call(request, handlers[response]!);
+      handlers[response]!(jsonEncode({...responseIdentifiers(request), 'Data': rows}));
     } else {
       writes++;
       handlers[response]!(
         jsonEncode({
+          ...responseIdentifiers(request),
           'Mutation': [keys],
         }),
       );
@@ -73,6 +77,16 @@ void main() {
         {'CodSepararEstoque': 31},
         {'CodEmpresa': 1.0},
         {'FechamentoBloqueado': 'S'},
+        {'CarrinhosBloqueados': []},
+        {
+          'CarrinhosBloqueados': [7, 4],
+        },
+        {
+          'CarrinhosBloqueados': [2147483648],
+        },
+        {
+          'CarrinhosBloqueados': [1.0],
+        },
         {
           'CarrinhosBloqueados': [0],
         },
@@ -95,6 +109,91 @@ void main() {
     }
     expect(socket.writes, 0);
   });
+
+  test('should reject F11 identifiers outside SQL int before sending or accepting a row', () async {
+    final socket = _Socket();
+    const max = 2147483647;
+    for (final key in [(max + 1, 32), (1, max + 1), (0, 32), (1, -1)]) {
+      await expectLater(queryRecoveryBlocks(key.$1, key.$2, socket: socket), throwsFormatException);
+      expect(
+        () => RecoveryBlocks.parse({...blocked, 'CodEmpresa': key.$1, 'CodSepararEstoque': key.$2}, key.$1, key.$2),
+        throwsFormatException,
+      );
+    }
+    expect(socket.reads, 0);
+    final state = RecoveryBlocks.parse(
+      {
+        'CodEmpresa': max,
+        'CodSepararEstoque': max,
+        'FechamentoBloqueado': false,
+        'CarrinhosBloqueados': [1, max],
+      },
+      max,
+      max,
+    );
+    expect(state.carts, {1, max});
+    expect(state.closing, isFalse);
+  });
+
+  test('should invalidate editing until a fresh F11 query returns a consistent list', () async {
+    final socket = _Socket();
+    final guard = RecoveryGuard((c, d) => queryRecoveryBlocks(c, d, socket: socket), (_, _, _, _) async => 7, () {});
+    const key = (1, 32);
+    const free = {...keys, 'FechamentoBloqueado': false, 'CarrinhosBloqueados': <int>[]};
+    socket.rows = [free];
+    expect(await guard.refresh(key), isTrue);
+    for (final ids in [
+      <int>[],
+      [9, 7],
+      [7, 7],
+      [2147483648],
+    ]) {
+      final revision = guard.revision(key);
+      socket.rows = [
+        {...blocked, 'CarrinhosBloqueados': ids},
+      ];
+      expect(await guard.refresh(key), isFalse);
+      expect(guard.revision(key), greaterThan(revision));
+      expect(guard.message(key, 7), RecoveryGuard.unavailable);
+      await expectLater(guard.verify(key, 'separacao.item.bipar', {'CodCarrinho': 7}), throwsA(anything));
+      socket.rows = [free];
+      expect(await guard.refresh(key), isTrue);
+      expect(guard.message(key, 7), isNull);
+    }
+  });
+
+  for (final field in ['ResponseIn', 'Session']) {
+    for (final missing in [true, false]) {
+      test('should ignore foreign F11 releases and errors when $field missing=$missing', () async {
+        final socket = _Socket()..rows = [blocked];
+        socket.beforeReadReply = (request, reply) {
+          final other = responseIdentifiers(request);
+          if (missing) {
+            other.remove(field);
+          } else {
+            other[field] = '${other[field]} ';
+          }
+          reply(
+            jsonEncode({
+              ...other,
+              'Error': ['[50092] Outra tentativa'],
+            }),
+          );
+          reply({
+            ...other,
+            'Data': [
+              {...blocked, 'FechamentoBloqueado': false, 'CarrinhosBloqueados': []},
+            ],
+          });
+        };
+        final state = await queryRecoveryBlocks(1, 32, socket: socket);
+        expect(state.closing, isTrue);
+        expect(state.carts, {7});
+        expect(socket.reads, 1);
+        expect(socket.handlers, isEmpty);
+      });
+    }
+  }
 
   test('F11 bloqueia apenas o carrinho com sobra e o fechamento, preserva F5 e resolução', () async {
     var state = RecoveryBlocks.parse(blocked, 1, 32);

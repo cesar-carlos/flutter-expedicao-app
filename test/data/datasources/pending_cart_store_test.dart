@@ -7,12 +7,15 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:hive/hive.dart';
 
 import 'package:data7_expedicao/core/results/index.dart';
+import 'package:data7_expedicao/core/errors/app_error.dart';
+import 'package:data7_expedicao/core/network/socket_request_helper.dart';
 import 'package:data7_expedicao/data/datasources/pending_cart_store.dart';
 import 'package:data7_expedicao/data/repositories/cart_cancellation_repository.dart';
 import 'package:data7_expedicao/data/repositories/cart_save_repository.dart';
 import 'package:data7_expedicao/domain/models/cart_cancellation.dart';
 import 'package:data7_expedicao/domain/models/expedition_cart_route_internship_consultation_model.dart';
 import 'package:data7_expedicao/domain/models/expedition_cart_route_internship_model.dart';
+import '../../support/socket_response.dart';
 
 class _ReconnectedSocket {
   _ReconnectedSocket(this.id);
@@ -33,6 +36,8 @@ class _ResolverSocket extends _ReconnectedSocket {
   final events = <String>[];
   final commands = <Map<String, dynamic>>[];
   Map<String, dynamic> result = {};
+  String? foreignField;
+  bool missing = false;
 
   @override
   void emit(String event, String payload) {
@@ -40,6 +45,31 @@ class _ResolverSocket extends _ReconnectedSocket {
     final row = request['Mutation'].single as Map<String, dynamic>;
     events.add(event);
     commands.add(row);
+    final field = foreignField;
+    if (field != null) {
+      final other = responseIdentifiers(request);
+      if (missing) {
+        other.remove(field);
+      } else {
+        other[field] = 'outro';
+      }
+      final reply = listeners[request['ResponseIn']]!;
+      if (!event.endsWith('.resolver')) {
+        reply({
+          ...other,
+          'Error': ['[50092] Recusa de outro pedido'],
+        });
+        return;
+      }
+      reply(
+        jsonEncode({
+          ...other,
+          'Mutation': [
+            {...row, 'Aplicada': true},
+          ],
+        }),
+      );
+    }
     if (!event.endsWith('.resolver')) {
       final stored = jsonDecode(Hive.box<String>('pending_se_carts').values.single);
       expect(stored['Operacao'], row['Operacao']);
@@ -61,6 +91,7 @@ class _ResolverSocket extends _ReconnectedSocket {
     );
     listeners[request['ResponseIn']]!(
       jsonEncode({
+        ...responseIdentifiers(request),
         'Mutation': [
           {...row, 'Operacao': row['Operacao'].toString().toUpperCase(), ...result},
         ],
@@ -199,6 +230,66 @@ void main() {
   });
 
   for (final cancel in [false, true]) {
+    for (final field in ['Session', 'ResponseIn']) {
+      for (final missing in [true, false]) {
+        test(
+          'should keep UUID after foreign 50092 and ignore unrelated resolution cancel=$cancel $field missing=$missing',
+          () async {
+            final socket = _ResolverSocket(scope.session)
+              ..foreignField = field
+              ..missing = missing
+              ..result = {'Aplicada': false};
+            final pending = {
+              ...row,
+              'cancel': cancel,
+              'CodCarrinho': 9,
+              'CodCarrinhoPercurso': 5,
+              'ItemCarrinhoPercurso': '00001',
+              'Operacao': '1b37ae03-588c-4e79-be98-7de14217b8a5',
+              'VersaoEdicao': 'A' * 64,
+              'items': [],
+            };
+            final action = cancel ? 'cancelar' : 'salvar';
+            final store = PendingCartStore(
+              () async => scope,
+              generation: () => scope.generation,
+              resolve: (record, session) => resolveCartOperation(record, session, socket: socket),
+              (record, {required confirmed}) async {
+                checks.add(confirmed);
+                return valid;
+              },
+            );
+            await expectLater(
+              store.run(pending, (session, beforeEmit) async {
+                await SocketRequestHelper.mutation(
+                  baseEvent: 'separacao.carrinho.$action',
+                  entityJson: cartOperationIdentity(pending),
+                  singleElementList: true,
+                  expectedSession: session,
+                  socket: socket,
+                  beforeEmit: beforeEmit,
+                  timeout: const Duration(milliseconds: 50),
+                  fromJson: (value) => value,
+                );
+              }, (ok) => expect(ok, isFalse)),
+              throwsA(isA<DataError>().having((e) => e.message, 'timeout', contains('Tempo limite'))),
+            );
+            final box = Hive.box<String>('pending_se_carts');
+            final saved = jsonDecode(box.values.single);
+            expect(saved['Operacao'], pending['Operacao']);
+            expect(saved['resolution']['Aplicada'], isFalse);
+            expect(checks, [false]);
+            valid = true;
+            expect(await store.recoverDocument(1, 17), isTrue);
+            expect(checks, [false, false]);
+            expect(socket.events, ['first separacao.carrinho.$action', 'first separacao.carrinho.$action.resolver']);
+            expect(socket.listeners, isEmpty);
+            expect(box.isEmpty, isTrue);
+          },
+        );
+      }
+    }
+
     test('cancelamento ERP após recibo não anuncia sucesso no coletor cancel=$cancel', () async {
       final store = PendingCartStore(
         () async => scope,

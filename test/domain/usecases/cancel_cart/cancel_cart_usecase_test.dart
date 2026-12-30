@@ -29,6 +29,7 @@ import 'package:data7_expedicao/domain/repositories/separate_cart_internship_eve
 import 'package:data7_expedicao/presentation/viewmodels/separated_products_viewmodel.dart';
 
 import '../../../support/fake_user_session_service.dart';
+import '../../../support/socket_response.dart';
 
 class _Rows<T> extends Fake implements BasicRepository<T>, BasicConsultationRepository<T> {
   final List<T> rows;
@@ -153,6 +154,7 @@ class _Socket {
   void emit(String name, String raw) {
     final data = jsonDecode(raw) as Map<String, dynamic>;
     final reply = listeners[data['ResponseIn']]!;
+    String encodeReply(Map<String, dynamic> body) => jsonEncode({...responseIdentifiers(data), ...body});
     if (name == 'socket-id separacao.falta.exclusao.consulta') {
       proofs++;
       expect(data.keys, unorderedEquals(['Session', 'ResponseIn', 'Where']));
@@ -166,7 +168,7 @@ class _Socket {
       expect(fields['Item'], '00001');
       expect(fields['ItemMarca'], '00006');
       reply(
-        jsonEncode({
+        encodeReply({
           'Data': [
             if (proof) {...fields, 'Cancelada': true, 'Falta': '0.0000', ...changeProof},
           ],
@@ -177,7 +179,7 @@ class _Socket {
     if (name == 'socket-id separacao.item.select') {
       pages.add(data['Pagination'] as String);
       reply(
-        jsonEncode({
+        encodeReply({
           'Data': pages.length == 1
               ? List.generate(200, (i) => {..._row(1), 'Item': (10000 + i).toString(), 'Situacao': 'SP'})
               : [_row(1), _row(2)],
@@ -191,14 +193,14 @@ class _Socket {
       contexts.add(where);
       if (otherAuthor && i == 2) {
         reply(
-          jsonEncode({
+          encodeReply({
             'Error': ['[50090] Autor da outra marca.'],
           }),
         );
         return;
       }
       reply(
-        jsonEncode({
+        encodeReply({
           'Data': [
             {
               ..._key,
@@ -222,7 +224,7 @@ class _Socket {
       writes.add(name);
       sent = data['Mutation'] as List;
       reply(
-        jsonEncode(
+        encodeReply(
           response ??
               {
                 'Mutation': name.endsWith('.delete')

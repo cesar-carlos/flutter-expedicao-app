@@ -27,6 +27,7 @@ import 'package:data7_expedicao/domain/usecases/save_separation_cart/save_separa
 import 'package:data7_expedicao/domain/usecases/save_separation_cart/save_separation_cart_usecase.dart';
 
 import '../../support/fake_user_session_service.dart';
+import '../../support/socket_response.dart';
 
 class _Save implements ICartSaveRepository {
   int calls = 0;
@@ -70,7 +71,7 @@ class _Socket {
         row['CodUsuario'] = command['CodUsuario'];
       }
     }
-    listeners[sent!['ResponseIn']]!(jsonEncode(response));
+    listeners[sent!['ResponseIn']]!(jsonEncode({...responseIdentifiers(sent!), ...response}));
   }
 }
 

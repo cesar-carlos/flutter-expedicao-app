@@ -17,6 +17,7 @@ import 'package:data7_expedicao/data/repositories/scan_command.dart';
 import 'package:data7_expedicao/data/repositories/separation_item_repository_impl.dart';
 import 'package:data7_expedicao/domain/models/situation/expedition_item_situation_model.dart';
 import '../../mocks/separation_item_model_mock.dart';
+import '../../support/socket_response.dart';
 
 class _DuringCoverage extends ShortageSocket {
   _DuringCoverage(super.response, this.change);
@@ -67,12 +68,15 @@ class _Socket {
     commands.add(row);
     final resolve = event.endsWith('.resolver');
     if (rejected) {
-      listeners[request['ResponseIn']]!(jsonEncode({'Error': '[INVALID_PAYLOAD] Dados inválidos'}));
+      listeners[request['ResponseIn']]!(
+        jsonEncode({...responseIdentifiers(request), 'Error': '[INVALID_PAYLOAD] Dados inválidos'}),
+      );
       return;
     }
     if (offline || (!resolve && lose)) throw StateError('Resposta perdida');
     listeners[request['ResponseIn']]!(
       jsonEncode({
+        ...responseIdentifiers(request),
         'Mutation': [
           {
             ...row,

@@ -3,6 +3,7 @@ import 'dart:convert';
 
 import 'package:data7_expedicao/data/repositories/cart_opening_repository.dart';
 import 'package:flutter_test/flutter_test.dart';
+import '../../support/socket_response.dart';
 
 class _Socket {
   String id = 'one';
@@ -18,7 +19,8 @@ class _Socket {
     events.add(event);
     final payload = jsonDecode(raw) as Map<String, dynamic>;
     requests.add(payload);
-    final reply = callbacks[payload['ResponseIn']]!;
+    void reply(Map<String, dynamic> body) =>
+        callbacks[payload['ResponseIn']]!({...responseIdentifiers(payload), ...body});
     if (event.endsWith('.edicao')) {
       final fields = {for (final row in payload['Where'] as List) row['key'] as String: row['value']};
       reply({

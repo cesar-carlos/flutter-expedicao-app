@@ -4,6 +4,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:data7_expedicao/core/results/index.dart';
 import 'package:data7_expedicao/data/repositories/stock_shortage_repository.dart';
 import 'package:data7_expedicao/domain/models/stock_shortage.dart';
+import '../../support/socket_response.dart';
 
 class ShortageSocket {
   String id = 'socket-id';
@@ -23,7 +24,7 @@ class ShortageSocket {
   void emit(String event, String payload) {
     this.event = event;
     sent = jsonDecode(payload) as Map<String, dynamic>;
-    listeners[sent!['ResponseIn']]!(jsonEncode(response));
+    listeners[sent!['ResponseIn']]!(jsonEncode({...responseIdentifiers(sent!), ...response}));
   }
 }
 
