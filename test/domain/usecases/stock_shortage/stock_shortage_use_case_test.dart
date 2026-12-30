@@ -161,6 +161,46 @@ void main() {
     other();
   });
   for (final correction in [true, false]) {
+    test('should archive F9 only after ERP proof and a durable decision correction=$correction', () async {
+      final line = shortageContext().line;
+      final original = prepare(correction: correction);
+      await store.write('scope', line, original);
+      repo.applied = correction;
+      var complete = false;
+      var reviewed = 0;
+      Future<void> recover(int document) => StockShortageUseCase(
+        repository: repo,
+        store: store,
+        inbox: inbox,
+        newOperation: () => fail('novo UUID'),
+        review: (_, _, _) async {
+          reviewed++;
+        },
+        archiveCancelled: (scope, command, current) async {
+          expect(current(), isTrue);
+          expect((await store.read(scope, line))?.applied, correction);
+          expect(command.applied, correction);
+          if (!complete) throw StateError('Estágio divergente');
+          return true;
+        },
+      ).recover(scope: 'scope', company: 1, document: document, login: 11, user: 1, sector: 0, current: () => true);
+      await recover(21);
+      expect(repo.resolved, isEmpty);
+      await recover(20);
+      expect(store.values.values.single.applied, correction);
+      complete = true;
+      final notice = inbox.results.first;
+      await recover(20);
+      expect(store.values, isEmpty);
+      expect(
+        (await notice).outcome,
+        correction ? RecoveryOutcome.shortageArchivedApplied : RecoveryOutcome.shortageArchivedSealed,
+      );
+      expect(repo.resolved, [original]);
+      expect(repo.calls, isEmpty);
+      expect(reviewed, 0);
+    });
+
     test('reconexão resolve F9 por UUID original, isolando o operador, correção=$correction', () async {
       final line = shortageContext().line;
       final original = prepare(correction: correction);

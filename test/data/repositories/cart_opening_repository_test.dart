@@ -40,6 +40,12 @@ class _Socket {
       return;
     }
     if (event.endsWith('.contexto')) {
+      if (mode == 'F11') {
+        reply({
+          'Error': ['[50092] Sobra pendente do F11. Conclua a revisao do carrinho.'],
+        });
+        return;
+      }
       if (mode == 'disconnect') id = 'two';
       reply({
         'Data': [
@@ -142,7 +148,7 @@ void main() {
     ]);
     expect(socket.callbacks, isEmpty);
   });
-  for (final mode in ['identity', 'lower', 'short', 'space', 'disconnect']) {
+  for (final mode in ['F11', 'identity', 'lower', 'short', 'space', 'disconnect']) {
     test('não emite abertura se o contexto é inválido ou a conexão mudou ($mode)', () async {
       final socket = _Socket(mode);
       await expectLater(open(socket), throwsA(anything));

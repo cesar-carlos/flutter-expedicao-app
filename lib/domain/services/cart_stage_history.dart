@@ -102,6 +102,11 @@ abstract final class CartStageHistory {
 
   static const _open = {ExpeditionSituation.separando, ExpeditionSituation.conferindo, ExpeditionSituation.embalando};
 
+  static DateTime? timestamp(DateTime? date, String? time) {
+    if (date == null || date.year <= 1970 || time == null || !_clock.hasMatch(time.trim())) return null;
+    return _stamp(date, time);
+  }
+
   static DateTime _stamp(DateTime date, String clock) {
     final parts = clock.trim().split(':').map(int.parse).toList();
     return DateTime.utc(date.year, date.month, date.day, parts[0], parts[1], parts[2]);

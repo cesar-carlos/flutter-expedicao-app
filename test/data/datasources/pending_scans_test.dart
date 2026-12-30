@@ -18,6 +18,16 @@ import 'package:data7_expedicao/data/repositories/separation_item_repository_imp
 import 'package:data7_expedicao/domain/models/situation/expedition_item_situation_model.dart';
 import '../../mocks/separation_item_model_mock.dart';
 
+class _DuringCoverage extends ShortageSocket {
+  _DuringCoverage(super.response, this.change);
+  final void Function() change;
+  @override
+  void emit(String event, String payload) {
+    change();
+    super.emit(event, payload);
+  }
+}
+
 class _Stages extends Fake implements BasicConsultationRepository<ExpeditionCartRouteInternshipConsultationModel> {
   int company = 1;
   @override
@@ -90,7 +100,11 @@ void main() {
     situacao: ExpeditionItemSituation.separado,
     quantidade: 0.375,
   );
-  PendingScans store({bool active = true, bool present = true}) => PendingScans(
+  PendingScans store({
+    bool active = true,
+    bool present = true,
+    Future<String?> Function(String, int, ScanPayload, String?, String?, bool Function())? archive,
+  }) => PendingScans(
     () async => scope,
     (_) async => 61,
     (row, item) async {
@@ -103,6 +117,7 @@ void main() {
       await confirm?.call(company, document);
     },
     inbox: inbox,
+    archiveCancelled: archive,
     isCurrent: (s) => s == scope,
     command: ScanCommand(socket: socket),
   );
@@ -169,6 +184,22 @@ void main() {
       throwsA(anything),
     );
     await review.reviewShortage(row);
+    final changed = InMemorySeparationItemRepository([scan]);
+    final concurrent = ScanReview(
+      stages,
+      lines,
+      changed,
+      socket: _DuringCoverage(
+        {
+          'Data': [proof],
+        },
+        () {
+          changed.delete(scan);
+          changed.insert(scan.copyWith(item: '00049'));
+        },
+      ),
+    );
+    await expectLater(concurrent.reviewShortage(row), throwsA(anything));
     expect(source.event, 'socket-id separacao.falta.cobertura');
     expect(source.sent!['Where'], hasLength(5));
     for (final patch in [
@@ -206,6 +237,39 @@ void main() {
     await scans.delete(scan);
     await lines.update(createTestItem().copyWith(quantidadeSeparacao: 41));
     await expectLater(review.reviewShortage(row), throwsA(anything));
+  });
+
+  test('should reject a replaced SP when the balance stays equal during coverage', () async {
+    final line = createTestItem().copyWith(quantidadeSeparacao: 0.375);
+    final row = {...scan.toJson(), 'CodUsuario': scan.codSeparador, 'CodCarrinho': 61, 'CodSetorEstoqueUsuario': 4};
+    for (final changed in [
+      scan.copyWith(item: '00049'),
+      scan.copyWith(sessionId: 'outra'),
+      scan.copyWith(codSeparador: 4),
+    ]) {
+      final scans = InMemorySeparationItemRepository([scan]);
+      final source = _DuringCoverage(
+        {
+          'Data': [
+            {
+              'CodEmpresa': line.codEmpresa,
+              'CodSepararEstoque': line.codSepararEstoque,
+              'Item': line.item,
+              'CodProduto': line.codProduto,
+              'CodUnidadeMedida': line.codUnidadeMedida,
+              'Falta': '0.0000',
+            },
+          ],
+        },
+        () {
+          scans.delete(scan);
+          scans.insert(changed);
+        },
+      );
+      final review = ScanReview(_Stages(), InMemorySeparateItemRepository([line]), scans, socket: source);
+      await expectLater(review.review(row, scan.item), throwsA(anything));
+      expect(source.sent, isNotNull);
+    }
   });
 
   test('releitura exige estágio e saldo exatos e não recria uma SP removida pelo F8', () async {
@@ -420,6 +484,44 @@ void main() {
     expect(reviewed, ['00012', '00012']);
     expect(Hive.box<String>('pending_se_scans').isEmpty, isTrue);
   });
+  for (final applied in [true, false]) {
+    test('should retain SP decision until ERP proof after restart applied=$applied', () async {
+      socket.offline = true;
+      await expectLater(store().insert(scan), throwsA(anything));
+      socket.offline = false;
+      socket.applied = applied;
+      final box = Hive.box<String>('pending_se_scans');
+      var complete = false;
+      final notices = <RecoveryNotice>[];
+      final sub = inbox.results.listen(notices.add);
+      addTearDown(sub.cancel);
+      PendingScans restart() => store(
+        archive: (owner, login, row, item, demand, current) async {
+          expect(current(), isTrue);
+          expect(owner, 'local|1');
+          expect(item, applied ? '00012' : null);
+          final decision = jsonDecode(box.values.single);
+          expect(decision.containsKey('item'), isTrue);
+          expect(decision['item'], item);
+          if (!complete) throw StateError('Sem auditoria SE');
+          return '00001';
+        },
+      );
+      expect(await restart().recover(company: 2, document: scan.codSepararEstoque), isFalse);
+      expect(await restart().recover(company: 1, document: scan.codSepararEstoque), isFalse);
+      expect(box.isEmpty, isFalse);
+      complete = true;
+      expect(await restart().recover(company: 1, document: scan.codSepararEstoque), isTrue);
+      await Future<void>.delayed(Duration.zero);
+      expect(
+        notices.single.outcome,
+        applied ? RecoveryOutcome.scanArchivedApplied : RecoveryOutcome.scanArchivedSealed,
+      );
+      expect(socket.events.where((e) => e.endsWith('.resolver')), hasLength(2));
+      expect(socket.events.where((e) => e.endsWith('bipar')), hasLength(1));
+      expect(reviewed, isEmpty);
+    });
+  }
   for (final present in [true, false]) {
     test('aplicada com leitura encerrada ou removida, presente=$present', () async {
       socket.offline = true;

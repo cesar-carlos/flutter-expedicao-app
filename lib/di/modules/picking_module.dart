@@ -1,3 +1,4 @@
+import 'package:data7_expedicao/data/datasources/erp_item_archive.dart';
 import 'package:data7_expedicao/domain/models/stock_shortage.dart';
 import 'package:data7_expedicao/domain/services/shortage_deletion.dart';
 import 'package:data7_expedicao/domain/services/separation_line_edits.dart';
@@ -81,6 +82,7 @@ void registerPickingModule(GetIt locator) {
       row['CodSepararEstoque'],
       source: background ? null : SocketConfig.sessionId,
       requireConfirmation: true,
+      requireActiveBalance: command.event != ShortageDeletion.event,
     );
   }
 
@@ -96,6 +98,7 @@ void registerPickingModule(GetIt locator) {
   locator.registerLazySingleton<StockShortageUseCase>(
     () => StockShortageUseCase(
       lineEdits: lineEdits,
+      archiveCancelled: locator<ErpItemArchive>().shortage,
       inbox: locator<IRecoveryInbox>(),
       review: review,
       deletion: locator<ShortageDeletion>(),

@@ -248,9 +248,9 @@ class DocumentFinalizationEvents {
   }
 
   /// O aviso isolado não comprova o desfecho de uma tentativa por UUID.
-  Future<bool> cancelledByErp(int company, int id, int route) async {
+  Future<ExpeditionCancellationModel?> erpCancellation(int company, int id, int route) async {
     final initial = _generation;
-    if (company <= 0 || id <= 0 || route <= 0 || !_connected || !acceptsCompany(company)) return false;
+    if (company <= 0 || id <= 0 || route <= 0 || !_connected || !acceptsCompany(company)) return null;
     final document = (await documents.selectConsultation(
       QueryBuilder()
         ..equals('CodEmpresa', company)
@@ -260,7 +260,7 @@ class DocumentFinalizationEvents {
         document.codEmpresa != company ||
         document.codSepararEstoque != id ||
         document.situacao.code != 'CANCELADA') {
-      return false;
+      return null;
     }
     active.accept(document);
     final headers = await cancellationHeaders?.select(
@@ -268,14 +268,14 @@ class DocumentFinalizationEvents {
         ..equals('CodEmpresa', company)
         ..equals('CodSepararEstoque', id),
     );
-    if (headers == null || headers.length != 1 || initial != _generation) return false;
+    if (headers == null || headers.length != 1 || initial != _generation) return null;
     final header = headers.single;
     final date = header.dataCancelamento;
     if (header.codEmpresa != company ||
         header.codSepararEstoque != id ||
         header.situacao.code != 'CANCELADA' ||
         date == null) {
-      return false;
+      return null;
     }
     final path = (await routes.select(
       QueryBuilder()
@@ -289,9 +289,10 @@ class DocumentFinalizationEvents {
         ..equals('CodOrigem', id)
         ..allRows(orderField: 'CodCancelamento'),
     );
-    if (audit == null || audit.length != 1) return false;
+    if (audit == null || audit.length != 1) return null;
     final entry = audit.single;
-    return initial == _generation &&
+    final valid =
+        initial == _generation &&
         _connected &&
         acceptsCompany(company) &&
         entry.codEmpresa == company &&
@@ -314,6 +315,7 @@ class DocumentFinalizationEvents {
         path.origem.code == 'SE' &&
         path.codOrigem == id &&
         path.situacao == ExpeditionCartSituation.cancelada;
+    return valid ? entry : null;
   }
 
   Future<void> _checkDocument(int company, int id, int generation) async {

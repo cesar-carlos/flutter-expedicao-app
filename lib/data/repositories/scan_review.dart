@@ -123,11 +123,12 @@ class ScanReview {
 
     final stage = await _readStage(row, opening: false);
     final line = await readLine();
-    final rows = await scans.select(
+    Future<List<SeparationItemModel>> readScans() => scans.select(
       document()
         ..equals('CodCarrinhoPercurso', stage.codCarrinhoPercurso)
         ..equals('ItemCarrinhoPercurso', stage.item),
     );
+    final rows = await readScans();
     check();
     final items = <String>{};
     for (final scan in rows) {
@@ -150,6 +151,7 @@ class ScanReview {
       _invalid();
     }
     await _coverage(row, line, check);
+    _verifyReadings(rows, await readScans());
     final latest = await readLine();
     if (latest.shortageText == null ||
         latest.codProduto != line.codProduto ||
@@ -207,12 +209,13 @@ class ScanReview {
         line.exactPhysical.scaledValue + line.exactShortage.scaledValue > line.exactQuantity.scaledValue) {
       _invalid();
     }
-    final rows = await scans.select(
+    Future<List<SeparationItemModel>> readScans() => scans.select(
       query()
         ..equals('CodCarrinhoPercurso', row['CodCarrinhoPercurso'])
         ..equals('ItemCarrinhoPercurso', row['ItemCarrinhoPercurso'])
         ..allRows(),
     );
+    final rows = await readScans();
     final seen = <String>{};
     var physical = BigInt.zero;
     for (final scan in rows) {
@@ -243,8 +246,6 @@ class ScanReview {
     }
     // O F8 ou a lixeira pode ter removido a leitura após o commit. Só o UUID prova a autoria.
     if (physical > line.exactPhysical.scaledValue) _invalid();
-    final current = rows.where((r) => r.item == item && r.situacao.code == 'SP');
-    final active = current.isNotEmpty && stage.situacao.code == 'SEPARANDO';
     // O servidor também confronta o físico da linha única com todas as SP/FN válidas.
     await _coverage(row, line);
     final latest = (await lines.select(
@@ -263,6 +264,20 @@ class ScanReview {
         (await _readStage(row, opening: false)).situacao != stage.situacao) {
       _invalid();
     }
-    return (line: latest, active: active, present: rows.any((r) => r.item == item));
+    // Uma remoção e outra bipagem podem preservar exatamente o mesmo saldo.
+    final fresh = await readScans();
+    _verifyReadings(rows, fresh);
+    final current = fresh.where((scan) => scan.item == item).firstOrNull;
+    final active = current?.situacao.code == 'SP' && stage.situacao.code == 'SEPARANDO';
+    return (line: latest, active: active, present: current != null);
+  }
+
+  void _verifyReadings(List<SeparationItemModel> rows, List<SeparationItemModel> fresh) {
+    final original = {for (final scan in rows) scan.item: scan};
+    for (final scan in fresh) {
+      final previous = original.remove(scan.item);
+      if (previous == null || !previous.sameReadingAs(scan)) _invalid();
+    }
+    if (original.isNotEmpty) _invalid();
   }
 }

@@ -268,13 +268,57 @@ class PendingCartReview {
         entry.horaCancelamento.trim() == time.trim();
   }
 
+  /// O ERP preserva usos cancelados antes do documento, inclusive no mesmo segundo.
+  Future<ExpeditionCartRouteInternshipModel?> _cancelledStage(EditKey key) async {
+    final initial = documents.generation;
+    final repository = originalStages;
+    if (repository == null) return null;
+    final entry = await documents.erpCancellation(key.company, key.document, key.route);
+    if (initial != documents.generation || entry == null) return null;
+    final found = await repository.select(
+      QueryBuilder()
+        ..equals('CodEmpresa', key.company)
+        ..equals('CodCarrinhoPercurso', key.route)
+        ..equals('Item', key.item),
+    );
+    if (initial != documents.generation ||
+        !documents.acceptsEvents ||
+        !documents.acceptsCompany(key.company) ||
+        !documents.active.cancelled(key.company, key.document) ||
+        found.length != 1) {
+      return null;
+    }
+    final stage = found.single;
+    final start = CartStageHistory.timestamp(stage.dataInicio, stage.horaInicio);
+    final end = CartStageHistory.timestamp(stage.dataFinalizacao, stage.horaFinalizacao);
+    final terminal = CartStageHistory.timestamp(entry.dataCancelamento, entry.horaCancelamento);
+    if (stage.origem.code != 'SE' ||
+        editKey(stage) != key ||
+        stage.situacao.code != 'CANCELADA' ||
+        stage.codUsuarioInicio <= 0 ||
+        (stage.codUsuarioFinalizacao ?? 0) <= 0 ||
+        start == null ||
+        end == null ||
+        terminal == null ||
+        end.isBefore(start) ||
+        end.isAfter(terminal)) {
+      return null;
+    }
+    return stage;
+  }
+
+  Future<bool> cancelledItemStage(EditKey key) async {
+    if (await _cancelledStage(key) != null) return true;
+    if (documents.active.cancelled(key.company, key.document)) {
+      throw StateError('Cancelamento sem comprovação integral.');
+    }
+    return false;
+  }
+
   /// O ERP pode preservar leituras históricas e o carrinho já pode ter outro uso.
   /// O arquivamento comprova o uso original sem depender do cadastro atual.
   Future<bool> cancelledByErp(Map<String, dynamic> row, {required bool confirmed}) async {
-    final repository = originalStages;
-    if (repository == null ||
-        !row.containsKey('Operacao') ||
-        ((!confirmed || row.containsKey('Aplicada')) && row['Aplicada'] != confirmed)) {
+    if (!row.containsKey('Operacao') || ((!confirmed || row.containsKey('Aplicada')) && row['Aplicada'] != confirmed)) {
       return false;
     }
     final initial = documents.generation;
@@ -287,27 +331,9 @@ class PendingCartReview {
         documents.acceptsEvents &&
         documents.acceptsCompany(key.company) &&
         documents.active.cancelled(key.company, key.document);
-    if (version is! String ||
-        !_versionFormat.hasMatch(version) ||
-        !await documents.cancelledByErp(key.company, key.document, key.route) ||
-        !current()) {
-      return false;
-    }
-    final found = await repository.select(
-      QueryBuilder()
-        ..equals('CodEmpresa', key.company)
-        ..equals('CodCarrinhoPercurso', key.route)
-        ..equals('Item', key.item),
-    );
-    if (!current() || found.length != 1) return false;
-    final stage = found.single;
-    if (stage.origem.code != 'SE' ||
-        editKey(stage) != key ||
-        stage.situacao.code != 'CANCELADA' ||
-        stage.codUsuarioInicio <= 0 ||
-        stage.codUsuarioInicio != row['CodUsuarioInicio']) {
-      return false;
-    }
+    if (version is! String || !_versionFormat.hasMatch(version)) return false;
+    final stage = await _cancelledStage(key);
+    if (!current() || stage == null || stage.codUsuarioInicio != row['CodUsuarioInicio']) return false;
     if (!confirmed) return true;
     if (!cancel) {
       final proof = reopened;
@@ -386,13 +412,12 @@ class PendingCartReview {
           continue;
         }
         if (scan.situacao.code != 'QE' ||
+            scan.codSeparador != original.codSeparador ||
             scan.codProduto != original.codProduto ||
             scan.codUnidadeMedida != original.codUnidadeMedida) {
           return null;
         }
-        if (scan.exactQuantity != original.exactQuantity ||
-            scan.codSeparador != original.codSeparador ||
-            scan.sessionId != original.sessionId) {
+        if (scan.exactQuantity != original.exactQuantity || scan.sessionId != original.sessionId) {
           snapshotChanged = true;
         }
         continue;
@@ -424,16 +449,12 @@ class PendingCartReview {
   }
 
   // A versão de recuperação prova o espelho de cada ocorrência no servidor.
-  // Quando há mais de uma marca do produto, exija linhas distintas e estáveis.
+  // Cada marca precisa identificar uma única linha, mesmo sem outra QE no carrinho.
   bool _validShortageLinks(List<SeparationItemModel> rows) {
     final linked = <String>{};
-    final products = <(int, String), bool>{};
     for (final mark in rows.where((r) => r.situacao.code == 'QE')) {
       final line = mark.itemSolicitadoQE;
-      final key = (mark.codProduto, mark.codUnidadeMedida);
-      if (line != null && (!RegExp(r'^\d{5}$').hasMatch(line) || line == '00000' || !linked.add(line))) return false;
-      if (products.containsKey(key) && (products[key] != true || line == null)) return false;
-      products[key] = line != null;
+      if (line == null || !RegExp(r'^\d{5}$').hasMatch(line) || line == '00000' || !linked.add(line)) return false;
     }
     return true;
   }
@@ -460,18 +481,7 @@ class PendingCartReview {
     for (final scan in fresh) {
       final expected = remaining.remove(scan.item);
       if (expected == null ||
-          expected != scan ||
-          expected.codCarrinhoPercurso != scan.codCarrinhoPercurso ||
-          expected.itemCarrinhoPercurso != scan.itemCarrinhoPercurso ||
-          expected.situacao != scan.situacao ||
-          expected.itemSolicitadoQE != scan.itemSolicitadoQE ||
-          expected.codProduto != scan.codProduto ||
-          expected.codUnidadeMedida != scan.codUnidadeMedida ||
-          expected.codSeparador != scan.codSeparador ||
-          expected.sessionId != scan.sessionId ||
-          expected.dataSeparacao != scan.dataSeparacao ||
-          expected.horaSeparacao != scan.horaSeparacao ||
-          expected.exactQuantity != scan.exactQuantity ||
+          !expected.sameReadingAs(scan) ||
           !RegExp(r'^\d{5}$').hasMatch(scan.item) ||
           scan.item == '00000' ||
           scan.codProduto <= 0 ||

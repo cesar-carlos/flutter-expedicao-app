@@ -26,6 +26,7 @@ class PendingScans {
     required this.confirmRecovery,
     required this.inbox,
     required this.isCurrent,
+    this.archiveCancelled,
     this.beginEdit,
     this.command = const ScanCommand(),
   });
@@ -35,6 +36,7 @@ class PendingScans {
   final Future<void> Function(int company, int document, SeparateItemModel? localScan) confirmRecovery;
   final IRecoveryInbox inbox;
   final bool Function(ScanScope) isCurrent;
+  final Future<String?> Function(String, int, ScanPayload, String?, String?, bool Function())? archiveCancelled;
   final EditPermission? beginEdit;
   final ScanCommand command;
   final _queues = <String, Future<void>>{};
@@ -51,11 +53,13 @@ class PendingScans {
     if (s.login <= 0 || await scope() != s || !isCurrent(s)) throw _blocked();
   }
 
-  Future<void> recover() async {
+  Future<bool> recover({int? company, int? document}) async {
     final s = await scope();
+    if (company != null && company != s.company) return false;
     final box = await _box();
     final prefix = _prefix(s);
     for (final key in box.keys.whereType<String>().where((k) => k.startsWith(prefix)).toList()) {
+      if (document != null && key != '$prefix$document') continue;
       final busy = _queues[key];
       if (busy != null) await busy;
       if (_queues.containsKey(key) || !box.containsKey(key)) continue;
@@ -65,6 +69,10 @@ class PendingScans {
         AppLogger.warning('Bipagem mantida para revisão', tag: 'PendingScans', error: error, stackTrace: stack);
       }
     }
+    return isCurrent(s) &&
+        !box.keys.whereType<String>().any(
+          (key) => document == null ? key.startsWith(prefix) : key == '$prefix$document',
+        );
   }
 
   Future<void> ensureResolved(int company, int document) async {
@@ -154,7 +162,7 @@ class PendingScans {
     return;
   }
 
-  Future<ScanBalance> _complete(
+  Future<ScanBalance?> _complete(
     Box<String> box,
     String key,
     ScanScope s,
@@ -172,11 +180,38 @@ class PendingScans {
     await box.put(key, decision);
     await box.flush();
     await _check(s);
+    final owner = '${s.server}|${s.user}';
+    final archive = archiveCancelled;
+    if (archive != null && (notify || !local)) {
+      final demand = await archive(
+        owner,
+        s.login,
+        row,
+        item,
+        saved['demandItem'] as String?,
+        () => isCurrent(s) && box.get(key) == decision,
+      );
+      await _check(s);
+      if (box.get(key) != decision) throw _blocked();
+      if (demand != null) {
+        await inbox.save(
+          owner,
+          s.login,
+          StockShortageLine(s.company, row['CodSepararEstoque'], demand),
+          row['Operacao'],
+          item == null ? RecoveryOutcome.scanArchivedSealed : RecoveryOutcome.scanArchivedApplied,
+        );
+        await _check(s);
+        if (box.get(key) != decision) throw _blocked();
+        await box.delete(key);
+        await inbox.restore(owner, s.company, s.login, () => isCurrent(s));
+        return null;
+      }
+    }
     final balance = await review(row, item);
     if (saved['demandItem'] != null && saved['demandItem'] != balance.line.item) throw _blocked();
     await _check(s);
     if (box.get(key) != decision) throw _blocked();
-    final owner = '${s.server}|${s.user}';
     final inform = notify || !balance.active;
     try {
       await confirmRecovery(s.company, row['CodSepararEstoque'] as int, local && balance.active ? balance.line : null);
@@ -271,7 +306,7 @@ class PendingScans {
       }
       final balance = await _complete(box, key, s, saved, item, original, notify: recovered, local: true);
       await _check(s);
-      if (item == null || !balance.active || allowed?.call() == false) throw _blocked();
+      if (item == null || balance == null || !balance.active || allowed?.call() == false) throw _blocked();
       return (scan: scan.copyWith(item: item), balance: balance.line);
     });
   }

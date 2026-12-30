@@ -107,7 +107,7 @@ class ExpeditionCartRouteInternshipModel implements ICartStage {
       situacao:
           ExpeditionSituation.fromCode(JsonParse.parseStringOr(json['Situacao'], '')) ??
           ExpeditionSituation.naoLocalizada,
-      dataInicio: JsonParse.parseDateTimeOr(json['DataInicio'], DateTime.fromMillisecondsSinceEpoch(0)),
+      dataInicio: JsonParse.parseCalendarDate(json['DataInicio']) ?? DateTime.fromMillisecondsSinceEpoch(0),
       horaInicio: JsonParse.parseStringOr(json['HoraInicio'], ''),
       codUsuarioInicio: JsonParse.parseExactInt(json['CodUsuarioInicio']) ?? 0,
       nomeUsuarioInicio: JsonParse.parseStringOr(json['NomeUsuarioInicio'], ''),

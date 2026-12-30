@@ -285,6 +285,7 @@ class CartCancellationEvents {
     String? key,
     SeparateItemModel? localScan,
     bool requireConfirmation = false,
+    bool requireActiveBalance = true,
     bool retry = false,
   }) async {
     final generation = finalizations?.generation;
@@ -325,6 +326,12 @@ class CartCancellationEvents {
                 if (current.codEmpresa != company || current.codSepararEstoque != document) {
                   throw StateError('Documento divergente após alteração de falta.');
                 }
+                if (current.situacao == ExpeditionSituation.cancelada) {
+                  finalizations?.active.accept(current);
+                  if (requireConfirmation && requireActiveBalance) {
+                    throw StateError('Cancelamento pelo ERP exige conferir a auditoria SE.');
+                  }
+                }
                 await _refreshListeners(false, company, document, source, row: current.toJson());
               }),
       ]);
@@ -333,6 +340,9 @@ class CartCancellationEvents {
           finalizations?.acceptsEvents == false) {
         if (requireConfirmation) throw StateError('Releitura substituída');
         return;
+      }
+      if (requireConfirmation && requireActiveBalance && finalizations?.active.cancelled(company, document) == true) {
+        throw StateError('Separação cancelada durante a conferência do saldo.');
       }
       _pendingBalances.remove(target);
     } catch (error, stack) {

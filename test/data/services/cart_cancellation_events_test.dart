@@ -1183,11 +1183,11 @@ void main() {
     test('cancelamento terminal exige documento e percurso SE exatos na mesma conexão', () async {
       final monitor = service.finalizations!;
       routes.row = ExpeditionCartRouteModel.fromJson({...context, 'Situacao': 'CANCELADA'});
-      expect(await monitor.cancelledByErp(1, 12, 6), isFalse);
+      expect(await monitor.erpCancellation(1, 12, 6), isNull);
       documents.row = SeparateConsultationModel.fromJson({...documents.row.toJson(), 'Situacao': 'CANCELADA'});
-      expect(await monitor.cancelledByErp(1, 12, 7), isFalse);
-      expect(await monitor.cancelledByErp(2, 12, 6), isFalse);
-      expect(await monitor.cancelledByErp(1, 12, 6), isFalse);
+      expect(await monitor.erpCancellation(1, 12, 7), isNull);
+      expect(await monitor.erpCancellation(2, 12, 6), isNull);
+      expect(await monitor.erpCancellation(1, 12, 6), isNull);
       const valid = documentAudit;
       headers.rows.add(SeparateModel.fromJson(cancelledHeader));
       for (final change in [
@@ -1207,14 +1207,14 @@ void main() {
         erpAudit.rows
           ..clear()
           ..add(ExpeditionCancellationModel.fromJson({...valid, ...change}));
-        expect(await monitor.cancelledByErp(1, 12, 6), isFalse);
+        expect(await monitor.erpCancellation(1, 12, 6), isNull);
       }
       erpAudit.rows
         ..clear()
         ..add(ExpeditionCancellationModel.fromJson(valid));
-      expect(await monitor.cancelledByErp(1, 12, 6), isTrue);
+      expect(await monitor.erpCancellation(1, 12, 6), isNotNull);
       headers.rows.clear();
-      expect(await monitor.cancelledByErp(1, 12, 6), isFalse);
+      expect(await monitor.erpCancellation(1, 12, 6), isNull);
       for (final invalid in [
         {'CodEmpresa': 2},
         {'CodSepararEstoque': 13},
@@ -1229,19 +1229,25 @@ void main() {
         headers.rows
           ..clear()
           ..add(SeparateModel.fromJson({...cancelledHeader, ...invalid}));
-        expect(await monitor.cancelledByErp(1, 12, 6), isFalse, reason: 'cabeçalho divergente $invalid');
+        expect(await monitor.erpCancellation(1, 12, 6), isNull, reason: 'cabeçalho divergente $invalid');
       }
       headers.rows
         ..clear()
         ..add(SeparateModel.fromJson(cancelledHeader))
         ..add(SeparateModel.fromJson(cancelledHeader));
-      expect(await monitor.cancelledByErp(1, 12, 6), isFalse);
+      expect(await monitor.erpCancellation(1, 12, 6), isNull);
       headers.rows.removeLast();
       erpAudit.rows.add(erpAudit.rows.first);
-      expect(await monitor.cancelledByErp(1, 12, 6), isFalse);
+      expect(await monitor.erpCancellation(1, 12, 6), isNull);
       erpAudit.rows.removeLast();
       documents.beforeRead = () => socket.connectState(false);
-      expect(await monitor.cancelledByErp(1, 12, 6), isFalse);
+      expect(await monitor.erpCancellation(1, 12, 6), isNull);
+    });
+
+    test('should prevent ordinary SP and F9 completion when refreshed document is cancelled', () async {
+      documents.row = SeparateConsultationModel.fromJson({...documents.row.toJson(), 'Situacao': 'CANCELADA'});
+      await expectLater(service.refreshBalance(1, 12, requireConfirmation: true), throwsStateError);
+      expect(service.finalizations!.active.cancelled(1, 12), isTrue);
     });
 
     for (final cancel in [true, false]) {
@@ -1255,6 +1261,7 @@ void main() {
           'CodCarrinho': 3,
           'Item': '00001',
           'CodUsuarioInicio': 15,
+          'HoraInicio': '11:00:00',
           'Situacao': 'CANCELADA',
           'CodUsuarioFinalizacao': 7,
           'DataFinalizacao': '2026-12-12',
@@ -1309,7 +1316,9 @@ void main() {
         );
         Future<bool> verify(bool applied) =>
             review.cancelledByErp({...pending, 'Aplicada': applied}, confirmed: applied);
+        const original = (company: 1, document: 12, route: 6, cart: 3, item: '00001');
         expect(await verify(false), isFalse);
+        await expectLater(review.cancelledItemStage(original), throwsStateError);
         for (final invalid in [
           {'CodEmpresa': 2},
           {'CodOrigem': 99},
@@ -1318,12 +1327,23 @@ void main() {
           {'CodCarrinhoPercurso': 8},
           {'Item': '00002'},
           {'CodUsuarioInicio': 4},
+          {'CodUsuarioInicio': 0},
+          {'HoraInicio': '12:00:01'},
+          {'HoraInicio': null},
+          {'HoraFinalizacao': '12:12:13'},
+          {'DataInicio': '2026-02-31'},
+          {'DataFinalizacao': '2026-12-11'},
+          {'CodUsuarioFinalizacao': null},
           {'Situacao': 'SEPARADO'},
         ]) {
           stages.rows
             ..clear()
             ..add(ExpeditionCartRouteInternshipModel.fromJson({...stage, ...invalid}));
           expect(await verify(false), isFalse, reason: 'estágio divergente $invalid');
+          // O separador da leitura pode ser diferente do autor da abertura.
+          if (invalid['CodUsuarioInicio'] != 4) {
+            await expectLater(review.cancelledItemStage(original), throwsStateError, reason: 'SP e F9 $invalid');
+          }
         }
         stages.rows
           ..clear()
@@ -1333,6 +1353,7 @@ void main() {
         stages.rows.removeLast();
         expect(await review.cancelledByErp(pending, confirmed: false), isFalse, reason: 'sem decisão');
         expect(await verify(false), isTrue, reason: 'UUID selado e SP histórica');
+        expect(await review.cancelledItemStage(original), isTrue);
         expect(monitor.active.blocked(1, 12), isTrue);
         expect(await verify(true), isFalse, reason: 'faltou a prova do comando aplicado');
         if (!cancel) {
@@ -1357,6 +1378,11 @@ void main() {
         }
         audit.rows[0] = ExpeditionCancellationModel.fromJson(cp);
         expect(await verify(true), isTrue, reason: 'CP e foto física comprovadas');
+        stages.rows[0] = stages.rows.single.copyWith(horaFinalizacao: '12:12:13');
+        audit.rows[0] = audit.rows.single.copyWith(horaCancelamento: '12:12:13');
+        expect(await verify(true), isFalse, reason: 'CP posterior ao cancelamento do documento');
+        stages.rows[0] = ExpeditionCartRouteInternshipModel.fromJson(stage);
+        audit.rows[0] = ExpeditionCancellationModel.fromJson(cp);
         stages.rows[0] = stages.rows.single.copyWith(codUsuarioFinalizacao: 18);
         expect(await verify(true), isFalse, reason: 'outro autor encerrou o estágio');
         stages.rows[0] = ExpeditionCartRouteInternshipModel.fromJson(stage);
@@ -1675,6 +1701,10 @@ void main() {
         versions = ['B' * 64];
         expect(await changed.check(blocked, confirmed: false), isFalse, reason: 'retirada sem alteração de versão');
         scans.rows.add(SeparationItemModel.fromJson({...qe, 'Quantidade': '2.1234'}));
+        expect(await changed.check(blocked, confirmed: false), isFalse, reason: 'QE única sem vínculo');
+        scans.rows.last = SeparationItemModel.fromJson({...qe, 'CodSeparador': 999, 'ItemSolicitadoQE': '00020'});
+        expect(await changed.check(blocked, confirmed: false), isFalse, reason: 'mesma marca com outro autor');
+        scans.rows.last = SeparationItemModel.fromJson({...qe, 'Quantidade': '2.1234', 'ItemSolicitadoQE': '00020'});
         versions = ['C' * 64, 'D' * 64];
         expect(await changed.check(blocked, confirmed: false), isFalse, reason: 'correção concorrente');
         expect(await changed.check(blocked, confirmed: false), isTrue, reason: 'correção estável');
@@ -1704,7 +1734,7 @@ void main() {
         duringVersion = null;
         scans.rows.removeLast();
         scans.rows.removeLast();
-        scans.rows.add(SeparationItemModel.fromJson(qe));
+        scans.rows.add(SeparationItemModel.fromJson({...qe, 'ItemSolicitadoQE': '00020'}));
         versions = ['C' * 64, 'D' * 64];
         expect(await resolve(), isFalse, reason: 'F7 e F8 restauraram a foto durante uma nova alteração');
         versions = ['C' * 64, 'C' * 64];
@@ -1893,7 +1923,7 @@ void main() {
         expect(await review.check(resolved, confirmed: false), isTrue, reason: 'mesmo operador em outra sessão');
         expect(await review.check({...resolved, 'cancel': !cancel}, confirmed: false), isTrue);
         if (!cancel) {
-          final mark = {...scan, 'Item': '00009', 'Situacao': 'QE', 'SessionId': 'qe'};
+          final mark = {...scan, 'Item': '00009', 'Situacao': 'QE', 'SessionId': 'qe', 'ItemSolicitadoQE': '00020'};
           final withMark = {
             ...resolved,
             'items': [mark],

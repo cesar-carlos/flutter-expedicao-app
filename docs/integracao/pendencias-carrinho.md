@@ -94,8 +94,10 @@ de QE. Em estágio aberto, uma foto alterada exige versão nova e estável.
 Duas marcas do mesmo produto e unidade são válidas se cada uma tiver
 `Item` próprio e apontar para uma linha de demanda distinta em
 `ItemSolicitadoQE`. As duas leituras precisam confirmar os mesmos vínculos.
-Marca repetida, demanda repetida ou vínculo ausente entre as marcas desse
-produto mantêm a pendência. Essa regra de revisão não autoriza gravar
+Mesmo uma única marca exige vínculo. Marca repetida, demanda repetida,
+vínculo ausente ou mudança de autor na mesma marca mantêm a pendência.
+O servidor confere o separador com o último registro da ocorrência.
+Essa regra de revisão não autoriza gravar
 uma falta com demanda ambígua nem altera o contrato da lixeira.
 
 Os avisos `conferencia.carrinho.agrupar.listen` e

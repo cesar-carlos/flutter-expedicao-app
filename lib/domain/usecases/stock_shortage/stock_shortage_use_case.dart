@@ -23,6 +23,7 @@ class StockShortageUseCase {
   }
 
   final Future<void> Function(StockShortageCommand command, bool background, bool Function() current) review;
+  final Future<bool> Function(String scope, StockShortageCommand command, bool Function() current)? archiveCancelled;
   final ShortageDeletion? deletion;
   final IRecoveryInbox inbox;
 
@@ -60,8 +61,11 @@ class StockShortageUseCase {
       await store.write(scope, line, command.decided(confirmed));
       if (!current()) throw const StockShortageFailure('Sessão alterada. Confira a pendência.');
     }
+    var archived = false;
     try {
-      await review(command, background, current);
+      final archive = archiveCancelled;
+      archived = background && archive != null && await archive(scope, command.decided(confirmed), current);
+      if (!archived) await review(command, background, current);
     } catch (error) {
       throw StockShortageFailure(
         'Não foi possível confirmar os saldos e o carrinho. Verifique novamente.',
@@ -76,7 +80,9 @@ class StockShortageUseCase {
         command.loginId!,
         line,
         command.payload['Operacao'] as String,
-        applied ? RecoveryOutcome.shortageApplied : RecoveryOutcome.shortageSealed,
+        archived
+            ? (applied ? RecoveryOutcome.shortageArchivedApplied : RecoveryOutcome.shortageArchivedSealed)
+            : (applied ? RecoveryOutcome.shortageApplied : RecoveryOutcome.shortageSealed),
       );
       await verifyStored(confirmed);
     }
@@ -90,6 +96,7 @@ class StockShortageUseCase {
   StockShortageUseCase({
     SeparationLineEdits? lineEdits,
     this.deletion,
+    this.archiveCancelled,
     required this.inbox,
     this.beginEdit,
     this.guardItems,
@@ -102,6 +109,7 @@ class StockShortageUseCase {
   // A resolução não executa a falta. Pode ocorrer mesmo com o documento
   // fechado, sem obter uma autorização para editar ou recriar o lançamento.
   Future<void> recover({
+    int? document,
     required String scope,
     required int company,
     required int login,
@@ -112,6 +120,7 @@ class StockShortageUseCase {
     if (login <= 0 || company <= 0 || user <= 0 || !current()) return;
     await inbox.restore(scope, company, login, current);
     for (final line in await store.lines(scope, company)) {
+      if (document != null && line.separation != document) continue;
       if (!current()) return;
       final key = '$scope/${line.key}';
       final previous = _inFlight[key];

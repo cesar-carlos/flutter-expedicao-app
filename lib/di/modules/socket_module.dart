@@ -1,3 +1,4 @@
+import 'package:data7_expedicao/data/datasources/erp_item_archive.dart';
 import 'package:data7_expedicao/domain/models/expedition_cart_route_internship_model.dart';
 import 'package:data7_expedicao/domain/models/separate_model.dart';
 import 'package:data7_expedicao/domain/services/operator_access.dart';
@@ -93,6 +94,10 @@ void registerSocketModule(GetIt locator) {
   });
   locator.registerSingleton(active);
   locator.registerLazySingleton(
+    () =>
+        ErpItemArchive(locator<PendingCartReview>().cancelledItemStage, locator<BasicRepository<SeparateItemModel>>()),
+  );
+  locator.registerLazySingleton(
     () => ScanReview(
       locator<BasicConsultationRepository<ExpeditionCartRouteInternshipConsultationModel>>(),
       locator<BasicRepository<SeparateItemModel>>(),
@@ -137,6 +142,8 @@ void registerSocketModule(GetIt locator) {
         }
         return locator<ScanReview>().review({...row, 'CodSetorEstoqueUsuario': user.codSetorEstoque ?? 0}, item);
       },
+      archiveCancelled: (scope, login, row, item, demand, current) =>
+          locator<ErpItemArchive>().scan(scope, login, row, item, demand, current),
       confirmRecovery: (company, document, localScan) => locator<CartCancellationEvents>().refreshBalance(
         company,
         document,
@@ -207,12 +214,12 @@ void registerSocketModule(GetIt locator) {
       generation: () => locator<DocumentFinalizationEvents>().generation,
     ),
   );
-  Future<void> recoverShortages() async {
+  Future<bool> recoverShortages({int? expectedCompany, int? document}) async {
     final monitor = locator<DocumentFinalizationEvents>();
     final generation = monitor.generation;
     final epoch = SessionGeneration.current;
     final session = SocketConfig.sessionId;
-    if (session == null || !SocketConfig.isConnected) return;
+    if (session == null || !SocketConfig.isConnected) return false;
     final server = SocketConfig.socketUrl;
     bool current() =>
         monitor.acceptsEvents &&
@@ -229,19 +236,24 @@ void registerSocketModule(GetIt locator) {
         login == null ||
         user == null ||
         company == null ||
+        (expectedCompany != null && expectedCompany != company) ||
         !monitor.acceptsCompany(company) ||
         login.ativo != Situation.ativo ||
         user.ativo != Situation.ativo) {
-      return;
+      return false;
     }
-    await locator<StockShortageUseCase>().recover(
-      scope: '$server|${user.codUsuario}',
+    final useCase = locator<StockShortageUseCase>();
+    final scope = '$server|${user.codUsuario}';
+    await useCase.recover(
+      document: document,
+      scope: scope,
       company: company,
       login: login.codLoginApp,
       user: user.codUsuario,
       sector: user.codSetorEstoque ?? 0,
       current: current,
     );
+    return (document == null || !await useCase.store.hasPending(scope, company, document)) && current();
   }
 
   locator.registerLazySingleton(
@@ -257,7 +269,14 @@ void registerSocketModule(GetIt locator) {
       cancellationHeaders: locator<BasicRepository<SeparateModel>>(),
       readCancellation: queryCancellation,
       server: () => SocketConfig.isInitialized ? SocketConfig.socketUrl : null,
-      recoverCancelled: (company, id) => locator<PendingCartStore>().recoverDocument(company, id),
+      recoverCancelled: (company, id) async {
+        final results = await Future.wait([
+          locator<PendingCartStore>().recoverDocument(company, id),
+          locator<PendingScans>().recover(company: company, document: id),
+          recoverShortages(expectedCompany: company, document: id),
+        ]);
+        return results.every((resolved) => resolved);
+      },
       recoverPending: () async {
         try {
           locator<CartCancellationEvents>().monitorGrouping();

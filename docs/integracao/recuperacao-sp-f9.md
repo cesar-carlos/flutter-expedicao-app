@@ -24,7 +24,11 @@ e as [pendências de fechamento](pendencias-carrinho.md) têm fluxos próprios.
 3. `Aplicada=true` confirma a tentativa histórica. `false` impede sua execução
    tardia. Uma resposta ausente ou divergente mantém a pendência. Grave a
    decisão no Hive antes de reler. Com decisão íntegra, repita apenas leituras.
-4. Confira a [cobertura QE](#cobertura-qe). Antes de baixar a pendência,
+4. Em caso de [cancelamento integral pelo ERP](cancelamento-erp.md), confira
+   o histórico do estágio e a auditoria SE antes de arquivar. Nos demais
+   casos, compare as leituras completas do estágio antes e depois de conferir
+   a [cobertura QE](#cobertura-qe). A troca de uma leitura por outra de
+   mesmo valor exige nova revisão. Antes de baixar a pendência ativa,
    aguarde a atualização do documento e das grades abertas de itens, picking
    e produtos separados. Recarga adiada, substituída ou com erro mantém o bloqueio.
 5. O aviso só pode ser apresentado e reconhecido após a baixa do mesmo UUID,

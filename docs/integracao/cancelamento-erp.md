@@ -113,6 +113,8 @@ integral e o resultado do UUID.
    de `separar.select`. Exija o percurso SE original em `carrinho.percurso.select`
    e o estágio original em `carrinho.percurso.estagio.select`, ambos cancelados.
    Confira origem, documento, carrinho, item do percurso e autor da abertura.
+   O início do estágio deve ser anterior ou igual ao fim, e o fim não pode
+   ser posterior à auditoria SE. Exija também o autor do encerramento.
    O cadastro atual pode pertencer a um uso posterior.
 2. Consulte `expedicao.cancelamento.select` pela empresa, origem `SE` e
    código do documento. Exija um único registro sem item, com código,
@@ -134,6 +136,13 @@ Hive antes de retirar a tentativa de `pending_se_carts`. Mesmo que o recibo
 tenha chegado antes do cancelamento, o coletor informa o cancelamento do ERP
 e mantém a edição bloqueada sem reenviar o comando. Tentativas legadas sem
 UUID continuam sujeitas à revisão original.
+
+Na recuperação de bipagem ou F9, confirme o UUID e as provas dos passos 1
+e 2. Após o cancelamento integral, as leituras históricas deixam de compor
+o saldo ativo. Grave o comando e a decisão em `archived_se_items` e salve
+o aviso do resultado antes de baixar a pendência. O aviso distingue uma
+tentativa aplicada de uma impedida pelo servidor. A exclusão individual
+de QE continua exigindo sua própria prova.
 
 Ao voltar do segundo plano, mesmo no mesmo socket e fora do carrinho, o coletor
 suspende a edição até consultar novamente o bloqueio do ERP. Ao reconectar, relê o documento em edição antes de liberar ações,

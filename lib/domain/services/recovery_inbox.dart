@@ -1,6 +1,10 @@
 import 'package:data7_expedicao/domain/models/stock_shortage.dart';
 
 enum RecoveryOutcome {
+  shortageArchivedApplied('F9 aplicado antes do cancelamento pelo ERP'),
+  shortageArchivedSealed('F9 não aplicado. Separação cancelada pelo ERP'),
+  scanArchivedApplied('Bipagem aplicada antes do cancelamento pelo ERP'),
+  scanArchivedSealed('Bipagem não aplicada. Separação cancelada pelo ERP'),
   shortageRemoved('Marca de falta removida e saldo conferido'),
   shortageApplied('F9 aplicado'),
   shortageSealed('F9 não aplicado'),

@@ -40,6 +40,8 @@ class RecoveryInbox implements IRecoveryInbox {
         final line = StockShortageLine(company, row['CodSepararEstoque'], row['Item']);
         final outcome = RecoveryOutcome.values.byName(row['outcome']);
         final f9 =
+            outcome == RecoveryOutcome.shortageArchivedApplied ||
+            outcome == RecoveryOutcome.shortageArchivedSealed ||
             outcome == RecoveryOutcome.shortageRemoved ||
             outcome == RecoveryOutcome.shortageApplied ||
             outcome == RecoveryOutcome.shortageSealed;

@@ -156,6 +156,20 @@ class SeparationItemModel {
   /// Retorna a descrição da situação
   String get situacaoDescription => situacao.description;
 
+  bool sameReadingAs(SeparationItemModel other) =>
+      this == other &&
+      codCarrinhoPercurso == other.codCarrinhoPercurso &&
+      itemCarrinhoPercurso == other.itemCarrinhoPercurso &&
+      codProduto == other.codProduto &&
+      codUnidadeMedida == other.codUnidadeMedida &&
+      codSeparador == other.codSeparador &&
+      sessionId == other.sessionId &&
+      dataSeparacao == other.dataSeparacao &&
+      horaSeparacao == other.horaSeparacao &&
+      situacao == other.situacao &&
+      itemSolicitadoQE == other.itemSolicitadoQE &&
+      exactQuantity == other.exactQuantity;
+
   @override
   bool operator ==(Object other) {
     if (identical(this, other)) return true;
