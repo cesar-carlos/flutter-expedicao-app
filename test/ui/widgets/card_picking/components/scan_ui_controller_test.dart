@@ -1,3 +1,4 @@
+import 'package:data7_expedicao/domain/models/stock_shortage_quantity.dart';
 import 'dart:async';
 import 'package:material_ui/material_ui.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -42,7 +43,11 @@ void main() {
         context: capturedContext,
       );
 
-      final pending = controller.handleScanResult('CX12', ScanProcessResult.success(_buildItem(), 24), 2);
+      final pending = controller.handleScanResult(
+        'CX12',
+        ScanProcessResult.success(_buildItem(), StockShortageQuantity.parse('24')),
+        StockShortageQuantity.parse('2'),
+      );
 
       expect(quantityController.text, '24');
       if (removed) {

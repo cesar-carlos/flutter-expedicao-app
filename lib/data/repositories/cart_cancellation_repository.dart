@@ -60,7 +60,7 @@ class CartCancellationRepository implements ICartCancellationRepository {
   }
 
   @override
-  Future<void> deleteMark(VerifiedShortage mark) async {
+  Future<void> deleteMark(VerifiedShortage mark, void Function() beforeEmit) async {
     final row = mark.row;
     await _send(
       'separacao.item.delete',
@@ -77,6 +77,7 @@ class CartCancellationRepository implements ICartCancellationRepository {
         'CodUnidadeMedida': row.codUnidadeMedida,
         'Quantidade': mark.total.wireValue,
       },
+      beforeEmit: beforeEmit,
     );
   }
 

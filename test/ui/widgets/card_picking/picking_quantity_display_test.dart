@@ -10,6 +10,23 @@ import 'package:data7_expedicao/ui/widgets/card_picking/widgets/next_item_card.d
 import 'package:data7_expedicao/ui/widgets/card_picking/widgets/quantity_selector_card.dart';
 
 void main() {
+  testWidgets('digitação mantém os 14 inteiros e quatro casas decimais', (tester) async {
+    final controller = TextEditingController(text: '1');
+    final focus = FocusNode();
+    addTearDown(controller.dispose);
+    addTearDown(focus.dispose);
+    await tester.pumpWidget(
+      MaterialApp(
+        home: Scaffold(
+          body: QuantitySelectorCard(controller: controller, focusNode: focus),
+        ),
+      ),
+    );
+    await tester.enterText(find.byType(TextField), '99999999999999,9999');
+    expect(controller.text, '99999999999999,9999');
+    await tester.enterText(find.byType(TextField), '99999999999999,99999');
+    expect(controller.text, '99999999999999,9999');
+  });
   for (final shortage in [0.0, 3.0, 3.5]) {
     testWidgets('exibe previsão e saldo físicos descontando falta $shortage', (tester) async {
       final item = SeparateItemConsultationModel(
@@ -108,5 +125,5 @@ class _PickingViewModel extends Fake implements CardPickingViewModel {
   @override
   int getPickedQuantity(String itemId) => 5;
   @override
-  num get maxQuantityForNextItem => nextItem.remainingPickingQuantity(5);
+  StockShortageQuantity get maxQuantityForNextItem => nextItem.physicalTarget.remainingAfter(picked(nextItem.item));
 }

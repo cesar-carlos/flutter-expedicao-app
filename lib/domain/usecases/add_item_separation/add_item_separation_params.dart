@@ -1,3 +1,4 @@
+import 'package:data7_expedicao/domain/models/stock_shortage_quantity.dart';
 import 'package:data7_expedicao/core/validation/common/socket_validation_helper.dart';
 
 class AddItemSeparationParams {
@@ -11,7 +12,10 @@ class AddItemSeparationParams {
   final String nomeSeparador;
   final int codProduto;
   final String codUnidadeMedida;
-  final double quantidade;
+  final double? _legacyQuantity;
+  double get quantidade => _legacyQuantity ?? exact!.numeric.toDouble();
+  final StockShortageQuantity? exact;
+  StockShortageQuantity get exactQuantity => exact ?? StockShortageQuantity.parse(_legacyQuantity.toString());
 
   const AddItemSeparationParams({
     required this.codEmpresa,
@@ -24,8 +28,10 @@ class AddItemSeparationParams {
     required this.nomeSeparador,
     required this.codProduto,
     required this.codUnidadeMedida,
-    required this.quantidade,
-  });
+    double? quantidade,
+    this.exact,
+  }) : assert((quantidade == null) != (exact == null)),
+       _legacyQuantity = quantidade;
 
   bool get isValid => validationErrors.isEmpty;
 
@@ -84,18 +90,10 @@ class AddItemSeparationParams {
       errors.add('Codigo da unidade de medida deve ter no maximo 6 caracteres');
     }
 
-    if (!quantidade.isFinite || quantidade <= 0) {
-      errors.add('Quantidade deve ser maior que zero');
-    }
-
-    if (quantidade > 9999.9999) {
-      errors.add('Quantidade nao pode exceder 9999.9999');
-    }
-
-    final quantidadeStr = quantidade.toStringAsFixed(4);
-    final quantidadeParsed = double.parse(quantidadeStr);
-    if (quantidade != quantidadeParsed) {
-      errors.add('Quantidade deve ter no maximo 4 casas decimais');
+    try {
+      if (!exactQuantity.isPositive) errors.add('Quantidade deve ser maior que zero');
+    } on StockShortageQuantityFailure catch (error) {
+      errors.add(error.message);
     }
 
     return errors;
@@ -113,7 +111,7 @@ class AddItemSeparationParams {
         'nomeSeparador: $nomeSeparador, '
         'codProduto: $codProduto, '
         'codUnidadeMedida: $codUnidadeMedida, '
-        'quantidade: $quantidade'
+        'quantidade: ${exact?.wireValue ?? quantidade}'
         ')';
   }
 
@@ -131,7 +129,8 @@ class AddItemSeparationParams {
         other.nomeSeparador == nomeSeparador &&
         other.codProduto == codProduto &&
         other.codUnidadeMedida == codUnidadeMedida &&
-        other.quantidade == quantidade;
+        other._legacyQuantity == _legacyQuantity &&
+        other.exact == exact;
   }
 
   @override
@@ -146,7 +145,8 @@ class AddItemSeparationParams {
     nomeSeparador,
     codProduto,
     codUnidadeMedida,
-    quantidade,
+    _legacyQuantity,
+    exact,
   );
 
   @override

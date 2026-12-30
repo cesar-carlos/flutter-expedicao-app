@@ -1,3 +1,4 @@
+import 'package:data7_expedicao/domain/models/stock_shortage_quantity.dart';
 import 'package:data7_expedicao/domain/models/stock_shortage.dart';
 import 'package:data7_expedicao/core/results/index.dart';
 import 'dart:async';
@@ -20,7 +21,7 @@ import '../../support/fake_user_session_service.dart';
 import '../../support/in_memory_separation_item_repositories.dart';
 
 void main() {
-  AddItemSeparationParams baseParams({double quantidade = 2.0}) {
+  AddItemSeparationParams baseParams({double quantidade = 2.0, StockShortageQuantity? exact}) {
     return AddItemSeparationParams(
       codEmpresa: 1,
       codSepararEstoque: 100,
@@ -32,7 +33,8 @@ void main() {
       nomeSeparador: 'Operador',
       codProduto: 42,
       codUnidadeMedida: 'UN',
-      quantidade: quantidade,
+      quantidade: exact == null ? quantidade : null,
+      exact: exact,
     );
   }
 
@@ -247,6 +249,23 @@ void main() {
         expect(scans._rows, isEmpty);
       });
     }
+
+    test('preserva 14+4 no lançamento, recibo e resumo sem usar o double aproximado', () async {
+      final line = SeparateItemModel.fromJson({
+        ...separateAvailable().toJson(),
+        'Quantidade': '99999999999999.9999',
+        'QuantidadeSeparacao': '0.0000',
+      });
+      final scans = _TrackingSeparationRepo();
+      final uc = AddItemSeparationUseCase(
+        separateItemRepository: InMemorySeparateItemRepository([line]),
+        separationItemRepository: scans,
+        userSessionService: FakeUserSessionService(),
+      );
+      final result = await uc(baseParams(exact: StockShortageQuantity.maximum), userSystem: user());
+      expect(scans._rows.single.toJson()['Quantidade'], '99999999999999.9999');
+      expect(result.getOrThrow().operationSummary, contains('99999999999999.9999'));
+    });
 
     test('saldo de 0,9999 não permite bipar uma unidade no limite de 14 dígitos', () async {
       final line = SeparateItemModel.fromJson({

@@ -1,3 +1,4 @@
+import 'package:data7_expedicao/domain/models/stock_shortage_quantity.dart';
 import 'package:data7_expedicao/domain/services/separation_cancellation_lock.dart';
 import 'package:data7_expedicao/domain/models/separate_consultation_model.dart';
 import 'package:data7_expedicao/domain/services/active_separations.dart';
@@ -608,7 +609,7 @@ void main() {
       await viewModel.resyncVisibleDataSilently();
       expect(viewModel.operatorChanged, isTrue);
       expect(viewModel.isCartInSeparationStatus, isFalse);
-      expect((await viewModel.addScannedItem(itemId: '1', quantity: 1)).isSuccess, isFalse);
+      expect((await viewModel.addScannedItem(itemId: '1', quantity: StockShortageQuantity.one)).isSuccess, isFalse);
       expect(
         (await viewModel.saveCart(confirm: (_, _) async => fail('Não deve confirmar'))).exceptionOrNull(),
         isNotNull,
@@ -922,18 +923,18 @@ void main() {
         final second = buildPendingItem(item: '2');
         repository.onSelect = (_) async => [first, second];
         await viewModel.initializeCart(buildCart(), userModel: buildUserModel());
-        expect(viewModel.maxQuantityForNextItem, 1);
+        expect(viewModel.maxQuantityForNextItem.numeric, 1);
         expect(viewModel.isItemCompleted(first.item), isFalse);
 
-        final result = await viewModel.addScannedItem(itemId: first.item, quantity: 1);
+        final result = await viewModel.addScannedItem(itemId: first.item, quantity: StockShortageQuantity.one);
         expect(result.isSuccess, isTrue);
         expect(viewModel.getPickedQuantity(first.item), 7);
         expect(viewModel.isItemCompleted(first.item), isTrue);
         expect(viewModel.nextItem?.item, second.item);
-        expect(viewModel.maxQuantityForNextItem, 10);
+        expect(viewModel.maxQuantityForNextItem.numeric, 10);
         expect(viewModel.isItemCompleted(second.item), isFalse);
 
-        final excess = await viewModel.addScannedItem(itemId: first.item, quantity: 1);
+        final excess = await viewModel.addScannedItem(itemId: first.item, quantity: StockShortageQuantity.one);
         expect(excess.isSuccess, isFalse);
         final editedExcess = await viewModel.updatePickedQuantityWithSync(first.item, 8);
         expect(editedExcess.isSuccess, isFalse);
@@ -992,11 +993,11 @@ void main() {
       await viewModel.initializeCart(cart, userModel: buildUserModel());
       expect(repository.selectCallCount, equals(2));
 
-      final firstResult = await viewModel.addScannedItem(itemId: firstItem.item, quantity: 1);
+      final firstResult = await viewModel.addScannedItem(itemId: firstItem.item, quantity: StockShortageQuantity.one);
       expect(firstResult.isSuccess, isTrue);
 
       final secondResult = await viewModel
-          .addScannedItem(itemId: secondItem.item, quantity: 1)
+          .addScannedItem(itemId: secondItem.item, quantity: StockShortageQuantity.one)
           .timeout(const Duration(milliseconds: 100));
 
       expect(secondResult.isSuccess, isTrue);

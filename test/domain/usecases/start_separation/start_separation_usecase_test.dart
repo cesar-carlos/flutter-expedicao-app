@@ -151,8 +151,13 @@ void main() {
         (result.exceptionOrNull() as StartSeparationFailure).type,
         StartSeparationFailureType.separationAlreadyStarted,
       );
-      expect((await useCase(params)).getOrNull()?.codCarrinhoPercurso, 77);
       expect(command.calls, 1);
+      expect((await useCase(params)).isError(), true);
+      expect(command.calls, 2);
+      command.lose = false;
+      expect((await useCase(params)).getOrNull()?.codCarrinhoPercurso, 77);
+      expect(command.calls, 3);
+      expect(cartRouteRepo.items, hasLength(1));
     });
 
     test('documento duplicado impede criação de percurso', () async {

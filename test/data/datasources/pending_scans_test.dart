@@ -150,6 +150,24 @@ void main() {
       'CodSetorEstoqueUsuario': 0,
       'Total': '0.0001',
     };
+    final removed = {...row, 'CodProduto': 1, 'CodUnidadeMedida': 'UN', 'ItemMarca': '00012'};
+    await expectLater(review.reviewShortage(removed, deletion: true), throwsA(anything));
+    final noShortage = SeparateItemModel.fromJson({...line.toJson(), 'QuantidadeFaltaEstoque': '0.0000'});
+    final refreshed = ScanReview(
+      stages,
+      InMemorySeparateItemRepository([noShortage]),
+      scans,
+      socket: ShortageSocket({
+        'Data': [
+          {...proof, 'Falta': '0.0000'},
+        ],
+      }),
+    );
+    await refreshed.reviewShortage(removed, deletion: true);
+    await expectLater(
+      refreshed.reviewShortage({...removed, 'ItemMarca': scan.item}, deletion: true),
+      throwsA(anything),
+    );
     await review.reviewShortage(row);
     expect(source.event, 'socket-id separacao.falta.cobertura');
     expect(source.sent!['Where'], hasLength(5));

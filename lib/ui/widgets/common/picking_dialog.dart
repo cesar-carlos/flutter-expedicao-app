@@ -139,8 +139,8 @@ class PickingDialogs {
   static Widget quantityExceeded({
     required String barcode,
     required String productName,
-    required num requestedQuantity,
-    required num availableQuantity,
+    required String requestedQuantity,
+    required String availableQuantity,
   }) {
     return PickingDialog(
       title: 'Quantidade Excedida',

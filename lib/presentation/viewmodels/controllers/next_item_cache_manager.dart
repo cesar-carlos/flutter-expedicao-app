@@ -41,14 +41,14 @@ class NextItemCacheManager {
   /// Quantidade máxima que ainda pode ser separada para o próximo item em
   /// cache, descontando as leituras atuais e a falta registrada na linha.
   /// Mantém o mínimo 1 exigido pelo seletor; a leitura valida o saldo real.
-  num maxQuantity(StockShortageQuantity Function(String itemId) getPickedQuantity) {
+  StockShortageQuantity maxQuantity(StockShortageQuantity Function(String itemId) getPickedQuantity) {
     final nextItem = _cache;
-    if (nextItem == null) return 999;
+    if (nextItem == null) return StockShortageQuantity.parse('999');
     final pickedQuantity = getPickedQuantity(nextItem.item);
     final remaining = nextItem.physicalTarget.remainingAfter(pickedQuantity);
     // Uma caixa pode representar menos de uma unidade do pedido.
-    if (nextItem.unidadeMedidas.length > 1) return 9999.9999;
-    return remaining.numeric.clamp(1, 9999.9999);
+    if (nextItem.unidadeMedidas.length > 1) return StockShortageQuantity.maximum;
+    return remaining.compareTo(StockShortageQuantity.one) < 0 ? StockShortageQuantity.one : remaining;
   }
 
   SeparateItemConsultationModel? _findNext(

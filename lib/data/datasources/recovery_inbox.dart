@@ -39,7 +39,10 @@ class RecoveryInbox implements IRecoveryInbox {
         if (row['CodEmpresa'] != company) throw StateError('Empresa divergente no aviso.');
         final line = StockShortageLine(company, row['CodSepararEstoque'], row['Item']);
         final outcome = RecoveryOutcome.values.byName(row['outcome']);
-        final f9 = outcome == RecoveryOutcome.shortageApplied || outcome == RecoveryOutcome.shortageSealed;
+        final f9 =
+            outcome == RecoveryOutcome.shortageRemoved ||
+            outcome == RecoveryOutcome.shortageApplied ||
+            outcome == RecoveryOutcome.shortageSealed;
         final split = scope.lastIndexOf('|');
         final pending = f9 ? shortages : scans;
         final pendingKey = f9

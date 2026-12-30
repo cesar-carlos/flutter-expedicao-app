@@ -244,6 +244,7 @@ void registerSocketModule(GetIt locator) {
       locator<BasicConsultationRepository<SeparateConsultationModel>>(),
       locator<ISeparationFinalizationRepository>(),
       active: locator<ActiveSeparations>(),
+      cancellationAudit: locator<BasicRepository<ExpeditionCancellationModel>>(),
       readCancellation: queryCancellation,
       server: () => SocketConfig.isInitialized ? SocketConfig.socketUrl : null,
       recoverCancelled: (company, id) => locator<PendingCartStore>().recoverDocument(company, id),

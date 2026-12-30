@@ -370,16 +370,10 @@ class SeparateItemConsultationModel {
       unidadeMedidas.where((unidade) => unidade.unidadeMedidaPadrao == Situation.inativo).toList();
 
   /// Converte sem arredondar. Uma fração fora da escala exige revisão do operador.
-  StockShortageQuantity? converterQuantidadePorCodigoBarras(String barcode, num input) {
-    if (input <= 0) return null;
+  StockShortageQuantity? converterQuantidadePorCodigoBarras(String barcode, StockShortageQuantity input) {
+    if (!input.isPositive) return null;
     final unit = unidadeMedidas.length <= 1 ? null : buscarUnidadeMedidaPorCodigoBarras(barcode);
-    if (!input.isFinite || input > 9999.9999) return null;
-    final BigInt amount;
-    try {
-      amount = StockShortageQuantity.parse(input.toString()).scaledValue;
-    } on StockShortageQuantityFailure {
-      return null;
-    }
+    final amount = input.scaledValue;
     var scaled = amount;
     if (unit != null) {
       final text = unit.factorText ?? unit.fatorConversao.toString();
@@ -394,7 +388,7 @@ class SeparateItemConsultationModel {
       if (product % divisor != BigInt.zero) return null;
       scaled = product ~/ divisor;
     }
-    if (scaled > BigInt.from(99999999)) return null;
+    if (scaled > StockShortageQuantity.maximum.scaledValue) return null;
     return StockShortageQuantity.fromScaled(scaled);
   }
 

@@ -42,10 +42,12 @@ class AuthViewModel extends ChangeNotifier {
         _confirmed &&
         user != null &&
         user.matchesProfile(user.userSystemModel) &&
+        (user.userSystemModel?.codSetorEstoque ?? 0) > 0 &&
         hasCredential?.call(user) == true;
   }
 
   void _authenticated(AppUser user) {
+    if (hasCredential?.call(user) != true) throw StateError('Entre novamente para confirmar o operador.');
     _currentUser = user;
     _username = user.nome;
     _status = AuthStatus.authenticated;
@@ -83,7 +85,10 @@ class AuthViewModel extends ChangeNotifier {
     final user = _currentUser;
     if (!connected || !isAuthenticated || user == null) return;
     final generation = SessionGeneration.current;
-    final signed = hasCredential?.call(user) == true;
+    if (hasCredential?.call(user) != true) {
+      await logout();
+      return;
+    }
     bool current() =>
         !_disposed &&
         request == _refresh &&
@@ -92,7 +97,7 @@ class AuthViewModel extends ChangeNotifier {
         identical(user, _currentUser) &&
         isAuthenticated;
     try {
-      final updated = await _confirmedProfile(user, signed: signed);
+      final updated = await _confirmedProfile(user, signed: true);
       if (!current()) return;
       await _userSessionService.updateUserSession(updated);
       if (!current()) return;
@@ -154,7 +159,7 @@ class AuthViewModel extends ChangeNotifier {
           saved.userSystemModel?.codLoginApp == expected.codLoginApp &&
           saved.userSystemModel?.ativo == Situation.ativo &&
           mapEquals(saved.userSystemModel?.toMap(), expected.userSystemModel?.toMap()) &&
-          (hasCredential?.call(saved) ?? true)) {
+          hasCredential?.call(saved) == true) {
         _authenticated(saved);
         _errorMessage = '';
         notifyListeners();
@@ -215,7 +220,11 @@ class AuthViewModel extends ChangeNotifier {
         _username = saved.nome;
         _status = AuthStatus.needsUserSelection;
       } else {
-        final updated = await _confirmedProfile(saved, signed: hasCredential?.call(saved) == true);
+        if (hasCredential?.call(saved) != true) {
+          await logout();
+          return;
+        }
+        final updated = await _confirmedProfile(saved, signed: true);
         if (!current()) return;
         await _userSessionService.saveUserSession(updated);
         if (!current()) return;
@@ -393,7 +402,11 @@ class AuthViewModel extends ChangeNotifier {
           updatedUser.userSystemModel?.codUsuario != updatedUser.codUsuario) {
         throw StateError('Perfil incompleto.');
       }
-      final updated = await _confirmedProfile(updatedUser, signed: hasCredential?.call(updatedUser) == true);
+      if (hasCredential?.call(updatedUser) != true) {
+        await logout();
+        return;
+      }
+      final updated = await _confirmedProfile(updatedUser, signed: true);
       SessionGeneration.check(generation);
       if (!identical(previous, _currentUser) || request != _refresh) throw StateError('Sessão alterada.');
       await _userSessionService.saveUserSession(updated);

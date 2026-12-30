@@ -569,7 +569,7 @@ class _FakeCardPickingViewModel extends Fake with ChangeNotifier implements Card
   @override
   bool get hasItemsForUserSector => true;
   @override
-  num get maxQuantityForNextItem => 1;
+  StockShortageQuantity get maxQuantityForNextItem => StockShortageQuantity.one;
   @override
   num getPickedQuantity(String itemId) => 0;
   @override

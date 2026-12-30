@@ -1,4 +1,11 @@
 import 'dart:convert';
+import 'package:data7_expedicao/domain/services/cart_stage_history.dart';
+import 'package:data7_expedicao/data/repositories/scan_review.dart';
+import 'package:data7_expedicao/domain/models/stock_shortage.dart';
+import 'package:data7_expedicao/domain/services/shortage_deletion.dart';
+import 'package:data7_expedicao/domain/services/separation_line_edits.dart';
+import 'package:data7_expedicao/domain/services/i_stock_shortage_pending_store.dart';
+import 'package:data7_expedicao/domain/services/recovery_inbox.dart';
 import 'package:data7_expedicao/core/network/socket_request_helper.dart';
 import 'package:data7_expedicao/domain/models/expedition_cancellation_model.dart';
 import 'package:data7_expedicao/domain/models/expedition_cart_model.dart';
@@ -40,7 +47,38 @@ class _Rows<T> extends Fake implements BasicRepository<T>, BasicConsultationRepo
   }
 }
 
+class _Store extends Fake implements IStockShortagePendingStore {
+  StockShortageCommand? saved;
+  @override
+  Future<StockShortageCommand?> read(String scope, StockShortageLine line) async => saved;
+  @override
+  Future<void> write(String scope, StockShortageLine line, StockShortageCommand command) async {
+    saved = command;
+  }
+
+  @override
+  Future<void> remove(String scope, StockShortageLine line) async {
+    saved = null;
+  }
+
+  @override
+  Future<List<StockShortageLine>> lines(String scope, int company) async => [StockShortageLine(1, 20, '00001')];
+}
+
+class _Inbox extends Fake implements IRecoveryInbox {
+  final notices = <RecoveryOutcome>[];
+  @override
+  Future<void> save(String scope, int login, StockShortageLine line, String uuid, RecoveryOutcome outcome) async {
+    notices.add(outcome);
+  }
+
+  @override
+  Future<void> restore(String scope, int company, int login, bool Function() current) async {}
+}
+
 class _Guard extends Fake implements StockShortagePendingGuard {
+  @override
+  String scopeFor(int user) => 'server|$user';
   bool pending = false;
   @override
   Future<void> ensureResolved(int company, int separation, {String? item}) async {
@@ -92,6 +130,9 @@ class _PagedScans extends Fake implements BasicRepository<SeparationItemModel> {
 }
 
 class _Socket {
+  int proofs = 0;
+  bool proof = true;
+  Map<String, dynamic> changeProof = {};
   final pages = <String>[];
   final id = 'socket-id';
   final listeners = <String, Function>{};
@@ -111,6 +152,27 @@ class _Socket {
   void emit(String name, String raw) {
     final data = jsonDecode(raw) as Map<String, dynamic>;
     final reply = listeners[data['ResponseIn']]!;
+    if (name == 'socket-id separacao.falta.exclusao.consulta') {
+      proofs++;
+      expect(data.keys, unorderedEquals(['Session', 'ResponseIn', 'Where']));
+      final where = data['Where'] as List;
+      expect(where, hasLength(10));
+      final fields = {for (final e in where) e['key'] as String: e['value']};
+      expect(
+        fields.keys,
+        unorderedEquals([..._key.keys, 'Item', 'CodUsuario', 'CodSetorEstoqueUsuario', 'Ocorrencia', 'ItemMarca']),
+      );
+      expect(fields['Item'], '00001');
+      expect(fields['ItemMarca'], '00006');
+      reply(
+        jsonEncode({
+          'Data': [
+            if (proof) {...fields, 'Cancelada': true, 'Falta': '0.0000', ...changeProof},
+          ],
+        }),
+      );
+      return;
+    }
     if (name == 'socket-id separacao.item.select') {
       pages.add(data['Pagination'] as String);
       reply(
@@ -183,6 +245,10 @@ class _Events extends Fake implements SeparateCartInternshipEventRepository {
 
 void main() {
   late _Socket socket;
+  late _Store store;
+  late _Inbox inbox;
+  bool failReview = false;
+  late ShortageDeletion deletion;
   late _Rows<CartStage> stages;
   late _Rows<SeparationItemModel> scans;
   late _Rows<SeparateItemModel> lines;
@@ -203,7 +269,17 @@ void main() {
       ...session.userSystemModel!.toMap(),
       'ExcluiCarrinhoOutroUsuario': supervisor ? 'S' : 'N',
     });
+    deletion = ShortageDeletion(
+      store,
+      inbox,
+      SeparationLineEdits(),
+      ScanReview(stages, lines, scans, socket: socket).proveDeletion,
+      (command, background, current) async {
+        if (failReview) throw StateError('sem grades');
+      },
+    );
     return CancelCartUseCase(
+      deletion: deletion,
       version: version == null ? null : (_) async => version(),
       generation: () => generation,
       guardItems: blocked
@@ -228,6 +304,9 @@ void main() {
 
   setUp(() {
     reads.clear();
+    store = _Store();
+    inbox = _Inbox();
+    failReview = false;
     socket = _Socket();
     stages = _Rows([_cart]);
     scans = _Rows([
@@ -304,6 +383,74 @@ void main() {
         ],
       },
     ]);
+  });
+  test('recuperação desempata nos dois sentidos só com encerramento válido em cada uso', () async {
+    final original = CartStage.fromJson({
+      ..._cart.toJson(),
+      'Item': '00002',
+      'Situacao': 'SEPARADO',
+      'DataFinalizacao': '2026-12-12',
+      'HoraFinalizacao': '10:00:02',
+    });
+    final prior = CartStage.fromJson({
+      ..._cart.toJson(),
+      'Situacao': 'CANCELADA',
+      'DataFinalizacao': '2026-12-12',
+      'HoraFinalizacao': '10:00:00',
+    });
+    stages.rows
+      ..clear()
+      ..addAll([original, prior]);
+    Future<bool> valid() async =>
+        await CartStageHistory.recover(
+          company: 1,
+          cart: 5,
+          load: stages.selectConsultation,
+          matches: (row) => identical(row, original),
+        ) !=
+        null;
+    expect(await valid(), true);
+    stages.rows.add(_cart.copyWith(item: '00003', horaInicio: '10:00:03'));
+    expect(await valid(), true);
+    stages.rows[1] = prior.copyWith(horaFinalizacao: '10:00:01');
+    expect(await valid(), false, reason: 'anterior sobreposto');
+    stages.rows[1] = CartStage.fromJson({...prior.toJson(), 'HoraFinalizacao': null});
+    expect(await valid(), false, reason: 'anterior sem encerramento');
+    stages.rows[1] = prior.copyWith(codCarrinhoPercurso: 8);
+    expect(await valid(), false);
+    stages.rows[1] = prior.copyWith(item: '00004');
+    expect(await valid(), false);
+    final next = _cart.copyWith(item: '00003', horaInicio: '10:00:02');
+    stages.rows
+      ..clear()
+      ..addAll([next, original, prior]);
+    expect(await valid(), true, reason: 'o item maior começa quando termina o original');
+    stages.rows[0] = next.copyWith(codCarrinhoPercurso: 7);
+    expect(await valid(), false, reason: 'mesmo segundo em outro percurso');
+    final intermediate = prior.copyWith(item: '00003', horaInicio: '10:00:02', horaFinalizacao: '10:00:03');
+    stages.rows[0] = intermediate;
+    stages.rows.insert(0, next.copyWith(item: '00004', horaInicio: '10:00:03'));
+    expect(await valid(), true, reason: 'intermediário em ordem não sequencial de consulta');
+    for (final time in [null, '25:00:00', '10:00:01', '10:00:04']) {
+      stages.rows[1] = CartStage.fromJson({...intermediate.toJson(), 'HoraFinalizacao': time});
+      expect(await valid(), false, reason: 'intermediário inválido $time');
+    }
+    stages.rows[1] = intermediate;
+    stages.rows[0] = stages.rows.first.copyWith(codCarrinhoPercurso: 8);
+    expect(await valid(), false, reason: 'empate no fim do intermediário em percursos distintos');
+    final instant = original.copyWith(horaFinalizacao: '10:00:00');
+    stages.rows
+      ..clear()
+      ..addAll([next.copyWith(horaInicio: '10:00:00'), prior, instant]);
+    expect(
+      await CartStageHistory.recover(
+        company: 1,
+        cart: 5,
+        load: stages.selectConsultation,
+        matches: (row) => identical(row, instant),
+      ),
+      isNotNull,
+    );
   });
   test('should block cancellation when a lower route is more recent or simultaneous', () async {
     for (final time in ['10:00:00', '10:00:01']) {
@@ -413,6 +560,48 @@ void main() {
     expect(socket.writes, ['socket-id separacao.item.delete']);
     expect(socket.sent!.single['Item'], '00006');
     expect(socket.sent!.single['VersaoQuebra'], _version);
+    expect(store.saved, isNull);
+    expect(socket.proofs, 2);
+  });
+  test('duas linhas com mesmo produto e unidade permitem somente a marca com vínculo único', () async {
+    lines.rows[0] = SeparateItemModel.fromJson({..._row(1), 'Item': '00001', 'QuantidadeFaltaEstoque': '3.0000'});
+    lines.rows[1] = SeparateItemModel.fromJson({..._row(1), 'Item': '00002', 'QuantidadeFaltaEstoque': '3.0000'});
+    final prepared = await cancel.prepare(_cart, selected: _selected);
+    expect(prepared.isSuccess(), true);
+    expect(socket.contexts, hasLength(2));
+    socket.overrides = {'ItemMarca': '00006'};
+    expect((await cancel.prepare(_cart, selected: _selected)).isError(), true);
+    expect(socket.writes, isEmpty);
+  });
+  test('sem resposta, só prova integral e grades atuais liberam a pendência após reinício', () async {
+    socket.response = {'Error': 'Resposta perdida'};
+    socket.proof = false;
+    final request = (await cancel.prepare(_cart, selected: _selected)).getOrThrow();
+    expect((await cancel(request)).isError(), true);
+    final saved = store.saved!;
+    build();
+    Future<void> recover() => deletion.run('server|1', StockShortageLine(1, 20, '00001'), saved, () => true);
+    socket.proof = true;
+    for (final bad in [
+      {'CodUsuario': 2},
+      {'ItemMarca': '00007'},
+      {'Ocorrencia': 'outra'},
+      {'Falta': '0.0001'},
+      {'Cancelada': false},
+    ]) {
+      socket.changeProof = bad;
+      await expectLater(recover(), throwsA(anything));
+      expect(store.saved, isNotNull);
+    }
+    socket.changeProof = {};
+    failReview = true;
+    await expectLater(recover(), throwsStateError);
+    expect(store.saved, isNotNull);
+    failReview = false;
+    await recover();
+    expect(inbox.notices, [RecoveryOutcome.shortageRemoved]);
+    expect(store.saved, isNull);
+    expect(socket.writes, ['socket-id separacao.item.delete']);
   });
   for (final invalid in <Map<String, dynamic>>[
     {'VersaoQuebra': null},
@@ -484,7 +673,7 @@ void main() {
         },
       );
       expect(ok, isFalse);
-      expect(vm.errorMessage, contains(fail ? '50092' : 'Resposta perdida'));
+      expect(vm.errorMessage, contains(fail ? '50092' : 'autoria'));
       if (fail) {
         expect(vm.errorMessage, contains('Sem rede'));
       } else {

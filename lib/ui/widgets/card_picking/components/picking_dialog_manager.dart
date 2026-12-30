@@ -78,7 +78,12 @@ class PickingDialogManager {
     _showDialogWithFocusReturn(() => PickingDialogs.separationComplete());
   }
 
-  void showQuantityExceededDialog(String barcode, String productName, num requestedQuantity, num availableQuantity) {
+  void showQuantityExceededDialog(
+    String barcode,
+    String productName,
+    String requestedQuantity,
+    String availableQuantity,
+  ) {
     _showDialogWithFocusReturn(
       () => PickingDialogs.quantityExceeded(
         barcode: barcode,

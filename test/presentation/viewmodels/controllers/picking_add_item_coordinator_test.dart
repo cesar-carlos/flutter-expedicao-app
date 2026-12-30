@@ -1,3 +1,4 @@
+import 'package:data7_expedicao/domain/models/stock_shortage_quantity.dart';
 import 'dart:async';
 
 import 'package:flutter_test/flutter_test.dart';
@@ -61,7 +62,13 @@ void main() {
       final user = createDefaultTestUserSystem();
       final pending = [
         for (final second in [1, 2])
-          coordinator.executeAsyncAddItem(params, user, '00002', 1, DateTime(2026, 1, 1, 0, 0, second)),
+          coordinator.executeAsyncAddItem(
+            params,
+            user,
+            '00002',
+            StockShortageQuantity.one,
+            DateTime(2026, 1, 1, 0, 0, second),
+          ),
       ];
       expect(scan.calls, 1);
       scan.response.complete(Failure(DataFailure(message: 'Confira o carrinho', code: code)));

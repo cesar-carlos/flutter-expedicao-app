@@ -1,3 +1,4 @@
+import 'package:data7_expedicao/domain/models/stock_shortage_quantity.dart';
 import 'dart:async';
 
 import 'package:material_ui/material_ui.dart';
@@ -14,7 +15,12 @@ class ScanUiController {
   final AudioService audioService;
   final TextEditingController quantityController;
   final Future<void> Function() onFinishPicking;
-  final Future<bool> Function(SeparateItemConsultationModel item, String barcode, num quantity, num originalQuantity)
+  final Future<bool> Function(
+    SeparateItemConsultationModel item,
+    String barcode,
+    StockShortageQuantity quantity,
+    StockShortageQuantity originalQuantity,
+  )
   onAddItem;
   final BuildContext? context;
 
@@ -32,20 +38,29 @@ class ScanUiController {
   /// construtor (antipattern reconhecido) e pode ficar invalido
   /// se o widget que criou o controller for desmontado entre o
   /// scan e o callback. O `context!.mounted` previne o crash.
-  void _showQuantityConversionFeedback(num originalQuantity, num convertedQuantity) {
+  void _showQuantityConversionFeedback(
+    StockShortageQuantity originalQuantity,
+    StockShortageQuantity convertedQuantity,
+  ) {
     final ctx = context;
     if (ctx == null || !ctx.mounted) return;
 
     ScaffoldMessenger.of(ctx).showSnackBar(
       SnackBar(
-        content: Text('Quantidade convertida: $originalQuantity → $convertedQuantity (unidade de medida)'),
+        content: Text(
+          'Quantidade convertida: ${originalQuantity.display} → ${convertedQuantity.display} (unidade de medida)',
+        ),
         duration: UIConstants.snackBarShortDuration,
         backgroundColor: AppColors.info,
       ),
     );
   }
 
-  Future<void> handleScanResult(String barcode, ScanProcessResult scanResult, num inputQuantity) async {
+  Future<void> handleScanResult(
+    String barcode,
+    ScanProcessResult scanResult,
+    StockShortageQuantity inputQuantity,
+  ) async {
     // Bug latente anterior: TODAS as chamadas `audioService.play*()`
     // (8 ocorrencias neste arquivo) retornavam Future descartado
     // sem catch. Embora `playSound` ja tenha try/catch interno que
@@ -118,8 +133,8 @@ class ScanUiController {
           dialogManager.showQuantityExceededDialog(
             barcode,
             item.nomeProduto,
-            scanResult.requestedQuantity!,
-            scanResult.availableQuantity!,
+            scanResult.requestedQuantity!.display,
+            scanResult.availableQuantity!.display,
           );
         }
         return;
@@ -129,7 +144,7 @@ class ScanUiController {
           final originalQuantityText = quantityController.text;
 
           if (convertedQuantity != inputQuantity) {
-            quantityController.text = convertedQuantity.toString();
+            quantityController.text = convertedQuantity.display;
             _showQuantityConversionFeedback(inputQuantity, convertedQuantity);
           }
 

@@ -1,3 +1,4 @@
+import 'package:data7_expedicao/domain/models/stock_shortage_quantity.dart';
 import 'package:data7_expedicao/domain/models/separate_item_consultation_model.dart';
 
 /// Status possível do resultado de uma tentativa de scan no picking.
@@ -24,10 +25,10 @@ class ScanProcessResult {
   final ScanProcessStatus status;
   final SeparateItemConsultationModel? expectedItem;
   final SeparateItemConsultationModel? scannedItem;
-  final num? convertedQuantity;
+  final StockShortageQuantity? convertedQuantity;
   final int? userSectorCode;
-  final num? requestedQuantity;
-  final num? availableQuantity;
+  final StockShortageQuantity? requestedQuantity;
+  final StockShortageQuantity? availableQuantity;
   final String? scannedShelf;
   final String? expectedShelf;
 
@@ -43,7 +44,7 @@ class ScanProcessResult {
     this.expectedShelf,
   });
 
-  const ScanProcessResult.success(SeparateItemConsultationModel item, num convertedQuantity)
+  const ScanProcessResult.success(SeparateItemConsultationModel item, StockShortageQuantity convertedQuantity)
     : this(status: ScanProcessStatus.success, expectedItem: item, convertedQuantity: convertedQuantity);
 
   const ScanProcessResult.noItemsForSector(int? userSectorCode)
@@ -71,8 +72,8 @@ class ScanProcessResult {
 
   const ScanProcessResult.quantityExceeded(
     SeparateItemConsultationModel item,
-    num requestedQuantity,
-    num availableQuantity,
+    StockShortageQuantity requestedQuantity,
+    StockShortageQuantity availableQuantity,
   ) : this(
         status: ScanProcessStatus.quantityExceeded,
         expectedItem: item,

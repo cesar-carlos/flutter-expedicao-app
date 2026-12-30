@@ -7,7 +7,7 @@ enum PendingOperationStatus { pending, syncing, synced, failed }
 /// Operação pendente de adição de item
 class PendingOperation {
   final String itemId;
-  final num quantity;
+  final StockShortageQuantity quantity;
   final DateTime timestamp;
   final PendingOperationStatus status;
   final String? errorMessage;
@@ -22,7 +22,7 @@ class PendingOperation {
 
   PendingOperation copyWith({
     String? itemId,
-    num? quantity,
+    StockShortageQuantity? quantity,
     DateTime? timestamp,
     PendingOperationStatus? status,
     String? errorMessage,
@@ -89,7 +89,7 @@ class PickingItemState {
   }
 
   /// Adiciona uma nova operação pendente
-  PickingItemState addPendingOperation(num quantity, DateTime timestamp) {
+  PickingItemState addPendingOperation(StockShortageQuantity quantity, DateTime timestamp) {
     final newOperation = PendingOperation(
       itemId: itemId,
       quantity: quantity,
@@ -150,7 +150,7 @@ class PickingState {
     var preview = item.exactPhysical;
     for (final op in previous.pendingOperations) {
       if (op.status == PendingOperationStatus.pending) {
-        preview = preview + StockShortageQuantity.parse(op.quantity.toString());
+        preview = preview + op.quantity;
       }
     }
     return PickingState({
@@ -177,7 +177,7 @@ class PickingState {
   }
 
   /// Adiciona uma operação pendente a um item
-  PickingState addPendingOperation(String itemId, num quantity, DateTime timestamp) {
+  PickingState addPendingOperation(String itemId, StockShortageQuantity quantity, DateTime timestamp) {
     final currentState = _itemStates[itemId];
     if (currentState == null) return this;
 

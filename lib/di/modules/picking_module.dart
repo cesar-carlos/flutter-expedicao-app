@@ -1,3 +1,5 @@
+import 'package:data7_expedicao/domain/models/stock_shortage.dart';
+import 'package:data7_expedicao/domain/services/shortage_deletion.dart';
 import 'package:data7_expedicao/domain/services/separation_line_edits.dart';
 import 'package:data7_expedicao/domain/services/recovery_inbox.dart';
 import 'package:data7_expedicao/domain/services/active_separations.dart';
@@ -66,21 +68,37 @@ void registerPickingModule(GetIt locator) {
   locator.registerLazySingleton<IStockShortageRepository>(() => StockShortageRepository());
   locator.registerLazySingleton<IStockShortagePendingStore>(() => StockShortagePendingStore());
   final lineEdits = SeparationLineEdits();
+  Future<void> review(StockShortageCommand command, bool background, bool Function() current) async {
+    final row = command.payload;
+    await locator<ScanReview>().reviewShortage(
+      row,
+      current: current,
+      deletion: command.event == ShortageDeletion.event,
+    );
+    if (!current()) throw StateError('Sessão alterada');
+    await locator<CartCancellationEvents>().refreshBalance(
+      row['CodEmpresa'],
+      row['CodSepararEstoque'],
+      source: background ? null : SocketConfig.sessionId,
+      requireConfirmation: true,
+    );
+  }
+
+  locator.registerLazySingleton(
+    () => ShortageDeletion(
+      locator<IStockShortagePendingStore>(),
+      locator<IRecoveryInbox>(),
+      lineEdits,
+      locator<ScanReview>().proveDeletion,
+      review,
+    ),
+  );
   locator.registerLazySingleton<StockShortageUseCase>(
     () => StockShortageUseCase(
       lineEdits: lineEdits,
       inbox: locator<IRecoveryInbox>(),
-      review: (command, background, current) async {
-        final row = command.payload;
-        await locator<ScanReview>().reviewShortage(row, current: current);
-        if (!current()) throw StateError('Sessão alterada');
-        await locator<CartCancellationEvents>().refreshBalance(
-          row['CodEmpresa'],
-          row['CodSepararEstoque'],
-          source: background ? null : SocketConfig.sessionId,
-          requireConfirmation: true,
-        );
-      },
+      review: review,
+      deletion: locator<ShortageDeletion>(),
       beginEdit: locator<ActiveSeparations>().beginEdit,
       guardItems: locator<PendingCartStore>().editItems,
       repository: locator<IStockShortageRepository>(),

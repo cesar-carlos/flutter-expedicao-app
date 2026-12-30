@@ -5,6 +5,8 @@ import 'package:data7_expedicao/domain/models/pagination/query_builder.dart';
 import 'package:data7_expedicao/domain/models/situation/expedition_situation_model.dart';
 import 'package:data7_expedicao/domain/models/situation/situation_model.dart';
 
+typedef _Stage = ExpeditionCartRouteInternshipConsultationModel;
+
 abstract final class CartStageHistory {
   static final _clock = RegExp(r'^([01]\d|2[0-3]):[0-5]\d:[0-5]\d$');
   static final _item = RegExp(r'^\d{5}$');
@@ -49,56 +51,63 @@ abstract final class CartStageHistory {
       final originals = rows.where(matches);
       if (last == null || originals.length != 1) continue;
       final original = originals.single;
-      if (rows.any(
-        (row) =>
-            !identical(row, original) &&
-            _day(row.dataInicio) == _day(original.dataInicio) &&
-            row.horaInicio.trim() == original.horaInicio.trim(),
-      )) {
-        continue;
-      }
-      if (original.situacao == ExpeditionSituation.separando) {
-        if (identical(original, last) &&
-            original.dataFinalizacao == null &&
-            (original.horaFinalizacao?.trim().isEmpty ?? true) &&
-            original.codUsuarioFinalizacao == null &&
-            (original.nomeUsuarioFinalizacao?.trim().isEmpty ?? true) &&
-            original.ativo == Situation.ativo) {
-          return (original: original, latest: last);
-        }
-        continue;
-      }
-      final end = original.dataFinalizacao;
-      final time = original.horaFinalizacao?.trim();
-      if (end == null ||
-          time == null ||
-          !_clock.hasMatch(time) ||
-          !const {ExpeditionSituation.separado, ExpeditionSituation.cancelada}.contains(original.situacao)) {
-        continue;
-      }
-      DateTime stamp(DateTime date, String clock) {
-        final parts = clock.trim().split(':').map(int.parse).toList();
-        return DateTime.utc(date.year, date.month, date.day, parts[0], parts[1], parts[2]);
-      }
-
-      final start = stamp(original.dataInicio, original.horaInicio);
-      final finish = stamp(end, time);
-      if (finish.compareTo(start) < 0) continue;
-      if (identical(original, last)) return (original: original, latest: last);
-      final later = <DateTime>{};
-      var valid = true;
-      for (final row in rows) {
-        if (identical(row, original)) continue;
-        final when = stamp(row.dataInicio, row.horaInicio);
-        if (when.compareTo(start) < 0) continue;
-        if (when.compareTo(finish) <= 0 || !later.add(when)) {
-          valid = false;
-          break;
-        }
-      }
-      if (valid && later.isNotEmpty) return (original: original, latest: last);
+      if (_consistentHistory(rows, original, last)) return (original: original, latest: last);
     }
     return null;
+  }
+
+  // O item só desempata usos do mesmo percurso. Cada passagem precisa
+  // terminar antes da seguinte ou exatamente no segundo do desempate.
+  static bool _consistentHistory(List<_Stage> rows, _Stage original, _Stage last) {
+    if (original.situacao == ExpeditionSituation.separando) {
+      if (!identical(original, last) ||
+          original.dataFinalizacao != null ||
+          (original.horaFinalizacao?.trim().isNotEmpty ?? false) ||
+          original.codUsuarioFinalizacao != null ||
+          (original.nomeUsuarioFinalizacao?.trim().isNotEmpty ?? false) ||
+          original.ativo != Situation.ativo) {
+        return false;
+      }
+    } else if (!const {ExpeditionSituation.separado, ExpeditionSituation.cancelada}.contains(original.situacao)) {
+      return false;
+    }
+
+    final start = _stamp(original.dataInicio, original.horaInicio);
+    final uses =
+        rows
+            .map((row) => (row: row, start: _stamp(row.dataInicio, row.horaInicio)))
+            .where((use) => !use.start.isBefore(start))
+            .toList()
+          ..sort((a, b) {
+            final order = a.start.compareTo(b.start);
+            return order != 0 ? order : a.row.item.compareTo(b.row.item);
+          });
+    for (var i = 0; i < uses.length; i++) {
+      final use = uses[i];
+      final row = use.row;
+      final isLast = i == uses.length - 1;
+      if (isLast && (!identical(row, original) || row.situacao == ExpeditionSituation.separando)) {
+        return identical(row, last);
+      }
+      final date = row.dataFinalizacao;
+      final time = row.horaFinalizacao?.trim();
+      if (date == null || time == null || !_clock.hasMatch(time)) return false;
+      final end = _stamp(date, time);
+      if (end.isBefore(use.start)) return false;
+      if (isLast) return identical(row, last);
+      final next = uses[i + 1];
+      if (next.start.isBefore(end)) return false;
+      if (next.start == end &&
+          (row.codCarrinhoPercurso != next.row.codCarrinhoPercurso || row.item.compareTo(next.row.item) >= 0)) {
+        return false;
+      }
+    }
+    return false;
+  }
+
+  static DateTime _stamp(DateTime date, String clock) {
+    final parts = clock.trim().split(':').map(int.parse).toList();
+    return DateTime.utc(date.year, date.month, date.day, parts[0], parts[1], parts[2]);
   }
 
   static T? _latest<T extends ICartStage>(List<T> rows, int company, int cart) {

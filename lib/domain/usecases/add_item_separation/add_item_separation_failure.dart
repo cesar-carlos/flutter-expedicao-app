@@ -1,3 +1,4 @@
+import 'package:data7_expedicao/domain/models/stock_shortage_quantity.dart';
 import 'package:data7_expedicao/core/results/index.dart';
 
 enum AddItemSeparationFailureType {
@@ -53,15 +54,14 @@ class AddItemSeparationFailure extends AppFailure {
   }
 
   factory AddItemSeparationFailure.insufficientQuantity({
-    required double requested,
-    required double available,
+    required StockShortageQuantity requested,
+    required StockShortageQuantity available,
     required int codProduto,
   }) {
     return AddItemSeparationFailure(
       type: AddItemSeparationFailureType.insufficientQuantity,
       message: 'Quantidade insuficiente disponível',
-      details:
-          'Produto $codProduto: solicitado ${requested.toStringAsFixed(4)}, disponível ${available.toStringAsFixed(4)}',
+      details: 'Produto $codProduto: solicitado ${requested.wireValue}, disponível ${available.wireValue}',
       code: 'ADD_ITEM_SEPARATION_INSUFFICIENT_QUANTITY',
     );
   }

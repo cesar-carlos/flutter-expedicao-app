@@ -245,6 +245,15 @@ class SocketRequestHelper {
         throw DataError(message: lostConnectionMessage);
       }
       final payload = buildPayload(sessionId, responseId);
+      if (baseEvent == 'separacao.carrinho.salvar' || baseEvent == 'separacao.carrinho.cancelar') {
+        // Engine.IO message + Socket.IO event, com o envelope como string JSON.
+        if (utf8.encode('42${jsonEncode([event, payload])}').length > 8 * 1024 * 1024) {
+          throw DataError(
+            code: 'CART_TOO_LARGE',
+            message: 'O comando do carrinho excede 8 MiB. Revise o carrinho sem fracionar o envio.',
+          );
+        }
+      }
       beforeEmit?.call();
       activeSocket.emit(event, payload);
     } catch (e, s) {
@@ -252,6 +261,7 @@ class SocketRequestHelper {
       if (watchDisconnect) {
         SocketConfig.removeDisconnectListener(onDisconnected);
       }
+      if (e is DataError && e.code == 'CART_TOO_LARGE') rethrow;
       throw DataError(message: 'Falha ao emitir evento $event: $e', stackTrace: s);
     }
 

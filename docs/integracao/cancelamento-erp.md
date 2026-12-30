@@ -105,13 +105,18 @@ O aviso do ERP dispara a revisão da pendência do documento. Para tentativas
 por UUID sem confirmação, o coletor consulta `.resolver` antes da releitura.
 Se a revisão normal não puder concluir, exige a decisão do UUID ou o recibo
 já confirmado e relê o documento e o percurso SE original. Ambos devem estar
-`CANCELADA` na mesma empresa e sessão, com vínculo exato. Nesse caso, grava
+`CANCELADA` na mesma empresa e sessão, com vínculo exato. Antes de arquivar,
+consulte `expedicao.cancelamento.select` pela empresa, origem `SE` e código
+do documento. Exija um único registro sem item de origem, com códigos positivos
+de cancelamento, motivo e usuário, data e hora válidas. A falta desse registro
+preserva a pendência e mantém o bloqueio terminal do documento. Com a prova, grava
 a foto e a decisão em `archived_se_carts` no Hive antes de retirar a tentativa
 de `pending_se_carts`. Esse arquivamento não informa sucesso local nem reenvia
 o comando. Se faltar uma prova, a pendência permanece. Tentativas legadas sem
 UUID continuam sujeitas à revisão original.
 
-Ao reconectar, o coletor relê o documento em edição antes de liberar ações,
+Ao voltar do segundo plano, mesmo no mesmo socket e fora do carrinho, o coletor
+suspende a edição até consultar novamente o bloqueio do ERP. Ao reconectar, relê o documento em edição antes de liberar ações,
 mesmo sem percurso ativo. Em caso de falha, use **Consultar novamente**.
 A consulta exige a chave exata. O bloqueio por cancelamento prevalece sobre
 leituras atrasadas e é descartado na troca de servidor ou operador.

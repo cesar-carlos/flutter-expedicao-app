@@ -61,7 +61,7 @@ class PickingAddItemCoordinator {
     AddItemSeparationParams params,
     UserSystemModel userSystem,
     String itemId,
-    num quantity,
+    StockShortageQuantity quantity,
     DateTime timestamp, {
     bool Function()? allowed,
   }) async {
@@ -97,7 +97,7 @@ class PickingAddItemCoordinator {
     AddItemSeparationParams params,
     UserSystemModel userSystem,
     String itemId,
-    num quantity,
+    StockShortageQuantity quantity,
     DateTime timestamp,
   ) async {
     try {
@@ -113,10 +113,7 @@ class PickingAddItemCoordinator {
               // Só a prévia inclui as leituras ainda na fila. O total persistido vem do servidor.
               final queued = state.pendingOperations
                   .where((op) => op.status == PendingOperationStatus.pending)
-                  .fold<StockShortageQuantity>(
-                    StockShortageQuantity.zero,
-                    (sum, op) => sum + StockShortageQuantity.parse(op.quantity.toString()),
-                  );
+                  .fold<StockShortageQuantity>(StockShortageQuantity.zero, (sum, op) => sum + op.quantity);
               _stateManager.updateExact(itemId, success.updatedSeparateItem.exactPhysical + queued);
             }
           }
@@ -151,7 +148,7 @@ class PickingAddItemCoordinator {
     }
   }
 
-  void _handleAddItemFailure(String itemId, num quantity, DateTime timestamp, dynamic error) {
+  void _handleAddItemFailure(String itemId, StockShortageQuantity quantity, DateTime timestamp, dynamic error) {
     if (_isDisposed()) return;
     final errorMessage = AppFailure.forUser(error, fallback: 'Não foi possível adicionar o item. Tente novamente.');
     _stateManager.revertQuantityAndMarkOperationFailed(itemId, quantity, timestamp, errorMessage);

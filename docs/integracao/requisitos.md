@@ -19,5 +19,6 @@ por UUID após reconexão, salvamento e cancelamento sem QE em duas sessões.
 | Bipar e recuperar SP ou F9 | V000051, `separacao.item.bipar`, os três [resolvedores](recuperacao-sp-f9.md) e `separacao.falta.cobertura`. |
 | Registrar e corrigir | Eventos de falta habilitados e contrato de correção V000015 ou equivalente. Na linhagem Estacao V9 limpa, V000016 habilita o contrato sem exigir V000014 e V000015. |
 | Registrar e corrigir compra (`CP`) | O servidor verifica também a V000018 e seu checksum na consulta e na gravação. Em caso de `50090` por migração ausente, inválida ou pendente, solicitar revisão do histórico da base. |
+| Excluir uma QE | Atualizar o servidor antes do coletor para [consultar a prova da exclusão](cancelamento-carrinho.md#prova-da-exclusão-individual), sem migração adicional. |
 | Cancelar o carrinho | [Cancelamento integral](cancelamento-carrinho.md) desde a V000019 e resolução por UUID da V000029, inclusive sem QE. |
 | Salvar o carrinho | [Salvamento transacional](salvamento.md), fechamento automático da V000026 e resolução por UUID da V000029. |

@@ -188,7 +188,14 @@ class _UserSelectionScreenState extends State<UserSelectionScreen> {
       if (success) {
         final appUser = viewModel.currentAppUser;
         if (appUser != null) {
-          await context.read<AuthViewModel>().updateUserAfterSelection(appUser);
+          final auth = context.read<AuthViewModel>();
+          final messenger = ScaffoldMessenger.of(context);
+          await auth.updateUserAfterSelection(appUser);
+          if (messenger.mounted && !auth.isAuthenticated) {
+            messenger.showSnackBar(
+              const SnackBar(content: Text('Vínculo salvo. Entre novamente ou use o QR da empresa.')),
+            );
+          }
         }
       } else {
         ScaffoldMessenger.of(context).showSnackBar(

@@ -157,7 +157,11 @@ class _StockShortageScreenState extends State<StockShortageScreen> {
                       ),
                     ),
                   if (vm.saved) ...[
-                    const Text('Falta aplicada. Saldos e carrinho conferidos.'),
+                    Text(
+                      vm.deletionVerified
+                          ? 'Marca removida. Saldos e carrinho conferidos.'
+                          : 'Falta aplicada. Saldos e carrinho conferidos.',
+                    ),
                     FilledButton(onPressed: () => context.pop(true), child: const Text('Voltar ao picking')),
                   ] else if (vm.pending != null || data != null)
                     FilledButton(

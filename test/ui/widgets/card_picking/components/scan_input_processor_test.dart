@@ -326,7 +326,7 @@ void main() {
       final audioService = _RecordingAudioService();
       final processor = ScanInputProcessor(viewModel: viewModel, audioService: audioService);
 
-      await processor.handleSuccessfulItemAddition(item, 1, () {}, () {}, () async {});
+      await processor.handleSuccessfulItemAddition(item, () {}, () {}, () async {});
 
       expect(audioService.barcodeScanCount, 1);
       expect(audioService.itemCompletedCount, 0);
@@ -384,7 +384,7 @@ void main() {
       final audioService = _RecordingAudioService();
       final processor = ScanInputProcessor(viewModel: viewModel, audioService: audioService);
 
-      await processor.handleSuccessfulItemAddition(item, 1, () {}, () {}, () async {});
+      await processor.handleSuccessfulItemAddition(item, () {}, () {}, () async {});
 
       expect(audioService.barcodeScanCount, 0);
       expect(audioService.itemCompletedCount, 1);

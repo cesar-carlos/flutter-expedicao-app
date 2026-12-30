@@ -4,6 +4,16 @@ import 'package:data7_expedicao/core/errors/app_error.dart';
 import 'package:data7_expedicao/core/network/socket_config.dart';
 import 'package:data7_expedicao/core/network/socket_request_helper.dart';
 
+class _Socket {
+  final id = 'sessao';
+  var sent = false;
+  void on(String event, Function callback) {}
+  void off(String event) {}
+  void emit(String event, String raw) {
+    sent = true;
+  }
+}
+
 /// Testes para SocketRequestHelper.
 ///
 /// Como o helper usa `SocketConfig.instance` (singleton estatico) para
@@ -13,6 +23,30 @@ import 'package:data7_expedicao/core/network/socket_request_helper.dart';
 /// e `parseItems` que encapsulam o parse do envelope. Item inválido
 /// falha a consulta inteira.
 void main() {
+  for (final action in ['salvar', 'cancelar']) {
+    test('8 MiB considera escapes do JSON e UTF-8 antes de marcar envio de $action', () async {
+      final socket = _Socket();
+      var marked = false;
+      await expectLater(
+        SocketRequestHelper.mutation(
+          socket: socket,
+          baseEvent: 'separacao.carrinho.$action',
+          entityJson: {
+            action == 'salvar' ? 'Itens' : 'Quebras': ['á"' * (2 * 1024 * 1024)],
+          },
+          singleElementList: true,
+          beforeEmit: () {
+            marked = true;
+          },
+          fromJson: (row) => row,
+          timeout: const Duration(milliseconds: 50),
+        ),
+        throwsA(isA<DataError>().having((e) => e.code, 'code', 'CART_TOO_LARGE')),
+      );
+      expect(marked, isFalse);
+      expect(socket.sent, isFalse);
+    });
+  }
   group('SocketRequestHelper.decodeResponse', () {
     test('decodifica JSON String em Map<String, dynamic>', () {
       final result = SocketRequestHelper.decodeResponse('{"Data":[1,2,3],"Error":null}');

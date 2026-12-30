@@ -1,5 +1,6 @@
 import 'package:data7_expedicao/domain/services/active_separations.dart';
 import 'dart:convert';
+import 'package:data7_expedicao/core/errors/app_error.dart';
 
 import 'package:hive/hive.dart';
 
@@ -275,7 +276,9 @@ class PendingCartStore {
           await box.delete(key);
           throw DataFailure(
             code: 'CART_PENDING',
-            message: error is DataFailure && const {'F11_QUERY', 'F11_PENDING'}.contains(error.code)
+            message: error is DataError && error.code == 'CART_TOO_LARGE'
+                ? error.message
+                : error is DataFailure && const {'F11_QUERY', 'F11_PENDING'}.contains(error.code)
                 ? error.message
                 : 'Comando não enviado. Recarregue o carrinho e confirme novamente.',
             exception: error,

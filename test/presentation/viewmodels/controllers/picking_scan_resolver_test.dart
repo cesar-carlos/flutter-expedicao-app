@@ -1,3 +1,4 @@
+import 'package:data7_expedicao/domain/models/stock_shortage_quantity.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 import 'package:data7_expedicao/core/services/barcode_validation_service.dart';
@@ -38,7 +39,7 @@ void main() {
   }) {
     return resolver.resolve(
       barcode: barcode,
-      inputQuantity: inputQuantity,
+      inputQuantity: StockShortageQuantity.parse(inputQuantity.toString()),
       isCartInSeparation: isCartInSeparation,
       items: items ?? [_buildItem()],
       userSectorCode: userSectorCode,
@@ -63,8 +64,13 @@ void main() {
   });
 
   test('preserva quantidade manual e bloqueia fração além da quarta casa', () {
-    expect(callResolve(inputQuantity: 0.0001).convertedQuantity, 0.0001);
-    expect(callResolve(inputQuantity: 0.00001).status, ScanProcessStatus.invalidConversion);
+    expect(callResolve(inputQuantity: 0.0001).convertedQuantity?.numeric, 0.0001);
+    expect(() => callResolve(inputQuantity: 0.00001), throwsA(isA<StockShortageQuantityFailure>()));
+    final item = _buildItem();
+    expect(
+      item.converterQuantidadePorCodigoBarras('7891234567890', StockShortageQuantity.maximum)?.wireValue,
+      '99999999999999.9999',
+    );
   });
 
   test('não arredonda saldo fracionário para permitir leitura excedente', () {
@@ -182,7 +188,7 @@ void main() {
       final result = callResolve(barcode: '7891234567890', inputQuantity: 3, items: [item]);
       expect(result.status, ScanProcessStatus.success);
       expect(result.expectedItem?.codigoBarras, equals('7891234567890'));
-      expect(result.convertedQuantity, equals(3));
+      expect(result.convertedQuantity?.numeric, equals(3));
       expect(recordedScans.single.success, isTrue);
     });
 
@@ -191,8 +197,8 @@ void main() {
       pickedQuantities[item.item] = 3; // ja separou 3, restante = 2
       final result = callResolve(barcode: '7891234567890', inputQuantity: 5, items: [item]);
       expect(result.status, ScanProcessStatus.quantityExceeded);
-      expect(result.requestedQuantity, equals(5));
-      expect(result.availableQuantity, equals(2));
+      expect(result.requestedQuantity?.numeric, equals(5));
+      expect(result.availableQuantity?.numeric, equals(2));
     });
 
     test('produto bipado pertence a outro setor -> wrongSector', () {
@@ -239,7 +245,7 @@ void main() {
       final result = callResolve(barcode: '7891234567890', inputQuantity: 5, items: [item]);
       // Como unidadeMedidas.length <= 1, sem conversao.
       expect(result.status, ScanProcessStatus.success);
-      expect(result.convertedQuantity, equals(5));
+      expect(result.convertedQuantity?.numeric, equals(5));
     });
 
     test('preserva a quinta casa do fator até calcular a quantidade final', () {
@@ -253,7 +259,7 @@ void main() {
           }),
         ],
       );
-      expect(callResolve(barcode: 'CX', inputQuantity: 10, items: [item]).convertedQuantity, 10.0001);
+      expect(callResolve(barcode: 'CX', inputQuantity: 10, items: [item]).convertedQuantity?.numeric, 10.0001);
     });
 
     for (final (factor, divide, expected) in [
@@ -276,7 +282,7 @@ void main() {
         );
         final result = callResolve(barcode: 'CX', items: [item]);
         expect(result.status, expected == null ? ScanProcessStatus.invalidConversion : ScanProcessStatus.success);
-        expect(result.convertedQuantity, expected);
+        expect(result.convertedQuantity?.numeric, expected);
       });
     }
 
@@ -295,7 +301,7 @@ void main() {
         items: [item],
       );
       expect(result.status, ScanProcessStatus.success);
-      expect(result.convertedQuantity, equals(24)); // 2 caixas * 12 unidades
+      expect(result.convertedQuantity?.numeric, equals(24)); // 2 caixas * 12 unidades
     });
   });
 }

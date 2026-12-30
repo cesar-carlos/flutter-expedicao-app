@@ -1,3 +1,4 @@
+import 'package:data7_expedicao/domain/models/stock_shortage_quantity.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:data7_expedicao/domain/models/picking_state.dart';
 import 'package:data7_expedicao/domain/models/stock_shortage_coverage.dart';
@@ -46,10 +47,10 @@ void main() {
       expect(manager.isComplete, isFalse);
       expect(manager.picked('A').wireValue, '99999999999999.9997');
       final ts = DateTime(2026);
-      manager.updateItemQuantityAndAddPending('A', 0.0001, ts);
+      manager.updateItemQuantityAndAddPending('A', StockShortageQuantity.parse('0.0001'), ts);
       expect(manager.picked('A').wireValue, '99999999999999.9998');
       expect(manager.isComplete, isTrue);
-      manager.revertQuantityAndMarkOperationFailed('A', 0.0001, ts, 'falha');
+      manager.revertQuantityAndMarkOperationFailed('A', StockShortageQuantity.parse('0.0001'), ts, 'falha');
       expect(manager.picked('A').wireValue, '99999999999999.9997');
       expect(manager.isComplete, isFalse);
     });
@@ -59,10 +60,10 @@ void main() {
       final item = buildItem(itemId: 'A');
       manager.initial([item, buildItem(itemId: 'B')]);
       final first = DateTime(2026);
-      manager.updateItemQuantityAndAddPending('A', 1, first);
+      manager.updateItemQuantityAndAddPending('A', StockShortageQuantity.parse('1'), first);
       manager.updateOperationStatus('A', first, PendingOperationStatus.syncing);
-      manager.updateItemQuantityAndAddPending('A', 0.0001, DateTime(2027));
-      manager.updateItemQuantityAndAddPending('B', 2, first);
+      manager.updateItemQuantityAndAddPending('A', StockShortageQuantity.parse('0.0001'), DateTime(2027));
+      manager.updateItemQuantityAndAddPending('B', StockShortageQuantity.parse('2'), first);
       final updated = item.copyWith(reviewed: StockShortageCoverage.fromValues('10', '7.9999', '2'));
       manager.reviewedScan(updated);
       expect(updated.exactPhysical.wireValue, '7.9999');
@@ -96,9 +97,9 @@ void main() {
       final manager = PickingStateManager();
       manager.initial([buildItem(itemId: 'A', qty: 10)]);
       final ts = DateTime(2026, 1, 1);
-      manager.updateItemQuantityAndAddPending('A', 4, ts);
+      manager.updateItemQuantityAndAddPending('A', StockShortageQuantity.parse('4'), ts);
 
-      manager.revertQuantityAndMarkOperationFailed('A', 4, ts, 'erro');
+      manager.revertQuantityAndMarkOperationFailed('A', StockShortageQuantity.parse('4'), ts, 'erro');
 
       expect(manager.getPickedQuantity('A'), equals(0));
     });

@@ -24,7 +24,7 @@ class PickingScanResolver {
 
   ScanProcessResult resolve({
     required String barcode,
-    required num inputQuantity,
+    required StockShortageQuantity inputQuantity,
     required bool isCartInSeparation,
     required List<SeparateItemConsultationModel> items,
     SeparateItemConsultationModel? nextItem,
@@ -121,7 +121,7 @@ class PickingScanResolver {
   /// de código de barras e a checagem de quantidade restante.
   ScanProcessResult _resolveProductScan({
     required String trimmedBarcode,
-    required num inputQuantity,
+    required StockShortageQuantity inputQuantity,
     required List<SeparateItemConsultationModel> items,
     required SeparateItemConsultationModel? expectedNextItem,
     required int? userSectorCode,
@@ -165,9 +165,9 @@ class PickingScanResolver {
           exactPicked?.call(item.item) ?? StockShortageQuantity.parse(getPickedQuantity(item.item).toString());
       final remaining = item.physicalTarget.remainingAfter(picked);
       if (effectiveQuantity.compareTo(remaining) > 0) {
-        return ScanProcessResult.quantityExceeded(item, effectiveQuantity.numeric, remaining.numeric);
+        return ScanProcessResult.quantityExceeded(item, effectiveQuantity, remaining);
       }
-      return ScanProcessResult.success(item, effectiveQuantity.numeric);
+      return ScanProcessResult.success(item, effectiveQuantity);
     }
 
     if (validation.expectedItem != null) {

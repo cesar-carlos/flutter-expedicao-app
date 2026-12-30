@@ -1,3 +1,4 @@
+import 'package:data7_expedicao/domain/models/expedition_cancellation_model.dart';
 import 'package:data7_expedicao/domain/services/separation_cancellation_lock.dart';
 import 'package:data7_expedicao/domain/models/separate_progress_consultation_model.dart';
 import 'package:data7_expedicao/domain/services/active_separations.dart';
@@ -31,6 +32,7 @@ class DocumentFinalizationEvents {
     this.routes,
     this.documents,
     this.separations, {
+    this.cancellationAudit,
     this.recoverPending,
     this.recoverCancelled,
     this.server,
@@ -52,6 +54,7 @@ class DocumentFinalizationEvents {
       );
     }
   }
+  final BasicRepository<ExpeditionCancellationModel>? cancellationAudit;
   final ActiveSeparations active;
   final Future<void> Function()? recoverPending;
   final Future<bool> Function(int, int)? recoverCancelled;
@@ -260,8 +263,27 @@ class DocumentFinalizationEvents {
         ..equals('CodEmpresa', company)
         ..equals('CodCarrinhoPercurso', route),
     )).single;
+    final audit = await cancellationAudit?.select(
+      QueryBuilder()
+        ..equals('CodEmpresa', company)
+        ..equals('Origem', 'SE')
+        ..equals('CodOrigem', id)
+        ..allRows(orderField: 'CodCancelamento'),
+    );
+    if (audit == null || audit.length != 1) return false;
+    final entry = audit.single;
     return initial == _generation &&
         _connected &&
+        acceptsCompany(company) &&
+        entry.codEmpresa == company &&
+        entry.origem.code == 'SE' &&
+        entry.codOrigem == id &&
+        entry.itemOrigem.trim().isEmpty &&
+        entry.codCancelamento > 0 &&
+        entry.codUsuarioCancelamento > 0 &&
+        (entry.codMotivoCancelamento ?? 0) > 0 &&
+        entry.dataCancelamento.year > 1970 &&
+        RegExp(r'^([01]\d|2[0-3]):[0-5]\d:[0-5]\d$').hasMatch(entry.horaCancelamento.trim()) &&
         path.codEmpresa == company &&
         path.codCarrinhoPercurso == route &&
         path.origem.code == 'SE' &&

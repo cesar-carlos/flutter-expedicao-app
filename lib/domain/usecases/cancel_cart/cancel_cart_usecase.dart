@@ -1,3 +1,4 @@
+import 'package:data7_expedicao/domain/services/shortage_deletion.dart';
 import 'package:data7_expedicao/domain/services/active_separations.dart';
 import 'package:data7_expedicao/domain/services/cart_edit_guard.dart';
 import 'package:data7_expedicao/domain/services/cart_registration.dart';
@@ -25,6 +26,8 @@ import 'package:data7_expedicao/domain/services/stock_shortage_pending_guard.dar
 typedef CartStage = ExpeditionCartRouteInternshipConsultationModel;
 
 class CancelCartUseCase {
+  final ShortageDeletion deletion;
+  final _deletions = Expando<Map<String, dynamic>>();
   final EditPermission? beginEdit;
   final int Function()? generation;
   final BasicConsultationRepository<CartStage> stages;
@@ -45,6 +48,7 @@ class CancelCartUseCase {
     this.beginEdit,
     this.version,
     this.generation,
+    required this.deletion,
     required this.stages,
     required this.scans,
     required this.lines,
@@ -59,7 +63,9 @@ class CancelCartUseCase {
 
   Future<UserSystemModel> _operator(CartStage stage) async {
     final user = (await users.loadUserSession())?.userSystemModel;
-    if (user == null || user.codUsuario <= 0) throw AuthFailure.unauthenticated();
+    if (user == null || user.codUsuario <= 0 || user.codEmpresa != stage.codEmpresa) {
+      throw AuthFailure.unauthenticated();
+    }
     await guard.ensureResolved(stage.codEmpresa, stage.codOrigem);
     return user;
   }
@@ -173,6 +179,7 @@ class CancelCartUseCase {
           throw const StockShortageFailure('A falta selecionada mudou. Confira o item novamente.');
         }
         final verified = <VerifiedShortage>[];
+        Map<String, dynamic>? identity;
         if (marks.isNotEmpty) {
           if (!shortageEnabled) throw const StockShortageFailure('Cancelamento com falta desativado neste coletor.');
           if (marks.any((r) => r.codSeparador != user.codUsuario)) {
@@ -188,7 +195,9 @@ class CancelCartUseCase {
               ..allRows(thenBy: ['CodProduto']),
           );
           for (final mark in marks) {
-            verified.add(await _verify(mark, stage, requested, user));
+            final (verifiedMark, fields) = await _verify(mark, stage, requested, user);
+            verified.add(verifiedMark);
+            if (selected != null) identity = fields;
           }
         }
         final physical = rows.where((row) => row.situacao == ExpeditionItemSituation.separado);
@@ -217,12 +226,13 @@ class CancelCartUseCase {
           individual: selected != null,
           physicalScans: physical,
         );
+        _deletions[request] = identity;
         _pending[request] = initial;
         _allowed[request] = allowed;
         return request;
       });
 
-  Future<VerifiedShortage> _verify(
+  Future<(VerifiedShortage, Map<String, dynamic>)> _verify(
     SeparationItemModel mark,
     CartStage stage,
     List<SeparateItemModel> requested,
@@ -237,26 +247,36 @@ class CancelCartUseCase {
               r.codUnidadeMedida == mark.codUnidadeMedida,
         )
         .toList();
-    if (matches.length != 1 ||
+    if (matches.isEmpty ||
         mark.codProduto <= 0 ||
         mark.codUnidadeMedida.trim().isEmpty ||
         !RegExp(r'^\d{5}$').hasMatch(mark.item)) {
       throw const StockShortageFailure('Não foi possível identificar uma única linha solicitada para a falta.');
     }
-    final line = StockShortageLine(stage.codEmpresa, stage.codOrigem, matches.single.item);
-    final context = (await shortages.context(
-      line,
-      user: user.codUsuario,
-      sector: user.codSetorEstoque ?? 0,
-      correction: true,
-    )).getOrThrow();
+    final contexts = <StockShortageContext>[];
+    for (final candidate in matches) {
+      if (matches.length > 1) {
+        if (candidate.shortageText == null) throw const StockShortageFailure('Falta ausente na linha solicitada.');
+        if (candidate.exactShortage != mark.exactQuantity) continue;
+      }
+      final line = StockShortageLine(stage.codEmpresa, stage.codOrigem, candidate.item);
+      final context = (await shortages.context(
+        line,
+        user: user.codUsuario,
+        sector: user.codSetorEstoque ?? 0,
+        correction: true,
+      )).getOrThrow();
+      if (context.line.key != line.key) throw const StockShortageFailure('Linha de falta divergente.');
+      if (context.correctionFields['ItemMarca'] == mark.item) contexts.add(context);
+    }
+    if (contexts.length != 1) throw const StockShortageFailure('Vínculo da marca ausente ou ambíguo.');
+    final context = contexts.single;
     final fields = context.correctionFields;
     final version = context.markVersion;
     if (version == null || !RegExp(r'^0x[0-9A-Fa-f]{16}$').hasMatch(version)) {
       throw const StockShortageFailure('Versão da falta ausente ou inválida. Verifique a versão do servidor.');
     }
-    if (context.line.key != line.key ||
-        context.product != mark.codProduto ||
+    if (context.product != mark.codProduto ||
         context.unit != mark.codUnidadeMedida ||
         !context.shortage.isPositive ||
         context.shortage != mark.exactQuantity ||
@@ -266,7 +286,18 @@ class CancelCartUseCase {
         fields['ItemCarrinhoPercurso'] != stage.item) {
       throw const StockShortageFailure('A marca, o total ou o destino da falta mudou. Confira novamente.');
     }
-    return (row: mark, version: version, total: context.shortage);
+    return (
+      (row: mark, version: version, total: context.shortage),
+      <String, dynamic>{
+        ...context.line.fields,
+        ...fields,
+        'CodUsuario': user.codUsuario,
+        'CodSetorEstoqueUsuario': user.codSetorEstoque ?? 0,
+        'CodProduto': mark.codProduto,
+        'CodUnidadeMedida': mark.codUnidadeMedida,
+        'VersaoQuebra': version,
+      },
+    );
   }
 
   Future<Result<Unit>> call(CartCancellation request) => safeCall(() async {
@@ -285,12 +316,27 @@ class CancelCartUseCase {
       throw const StockShortageFailure('Conexão alterada. Confirme novamente.');
     }
     if (request.individual) {
-      await editCartItems(
-        guardItems,
-        request.stage.codEmpresa,
-        request.stage.codOrigem,
-        () => repository.deleteMark(request.marks.single),
-      );
+      await editCartItems(guardItems, request.stage.codEmpresa, request.stage.codOrigem, () async {
+        final row = _deletions[request]!;
+        final session = await users.loadUserSession();
+        final operator = session?.userSystemModel;
+        if (session == null ||
+            session.codLoginApp <= 0 ||
+            operator == null ||
+            operator.codEmpresa != request.stage.codEmpresa ||
+            operator.codUsuario != request.operatorId ||
+            (operator.codSetorEstoque ?? 0) != row['CodSetorEstoqueUsuario']) {
+          throw AuthFailure.unauthenticated();
+        }
+        final scope = guard.scopeFor(operator.codUsuario);
+        await deletion.run(
+          scope,
+          StockShortageLine(request.stage.codEmpresa, request.stage.codOrigem, row['Item']),
+          StockShortageCommand(ShortageDeletion.event, row, loginId: session.codLoginApp),
+          () => _allowed[request]?.call() != false && initial == (generation?.call() ?? 0),
+          send: (beforeEmit) => repository.deleteMark(request.marks.single, beforeEmit),
+        );
+      });
     } else {
       await repository.cancelCart(request);
     }

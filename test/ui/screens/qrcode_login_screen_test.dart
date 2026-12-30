@@ -35,13 +35,16 @@ void main() {
     late _FakeUserSessionService sessionService;
     late _FakeUserSystemRepository userSystemRepository;
     late AuthViewModel authViewModel;
+    var credential = true;
 
     setUp(() {
       scanService = _FakeCameraBarcodeScanService();
       registerUseCase = _FakeRegisterViaQRCodeUseCase();
       sessionService = _FakeUserSessionService();
       userSystemRepository = _FakeUserSystemRepository();
+      credential = true;
       authViewModel = AuthViewModel(
+        hasCredential: (_) => credential,
         loginUserUseCase: LoginUserUseCase(_FakeUserRepository()),
         userSessionService: sessionService,
         userSystemRepository: userSystemRepository,
@@ -196,33 +199,42 @@ void main() {
       expect(find.text('Tentar novamente'), findsOneWidget);
     });
 
-    testWidgets('should refresh auth status after successful registration', (tester) async {
-      final authoritativeUser = _userSystemModel(codUsuario: 123, nomeUsuario: 'Maria');
-      final confirmedUser = AppUser(
-        codLoginApp: 99,
-        ativo: Situation.ativo,
-        nome: 'Maria',
-        codUsuario: 123,
-        userSystemModel: authoritativeUser,
-      );
+    for (final signed in [false, true]) {
+      testWidgets('QR só ativa o perfil confirmado com credencial válida (prova $signed)', (tester) async {
+        credential = signed;
+        final authoritativeUser = _userSystemModel(codUsuario: 123, nomeUsuario: 'Maria');
+        final confirmedUser = AppUser(
+          codLoginApp: 99,
+          ativo: Situation.ativo,
+          nome: 'Maria',
+          codUsuario: 123,
+          userSystemModel: authoritativeUser,
+        );
 
-      userSystemRepository.user = authoritativeUser;
-      scanService.nextResult = Success(_validQrJson);
-      registerUseCase.nextResultBuilder = () async {
-        await sessionService.saveUserSession(confirmedUser);
-        return Success(RegisterViaQRCodeSuccess(user: confirmedUser, message: 'Cadastro realizado com sucesso'));
-      };
+        userSystemRepository.user = authoritativeUser;
+        scanService.nextResult = Success(_validQrJson);
+        registerUseCase.nextResultBuilder = () async {
+          await sessionService.saveUserSession(confirmedUser);
+          return Success(RegisterViaQRCodeSuccess(user: confirmedUser, message: 'Cadastro realizado com sucesso'));
+        };
 
-      await tester.pumpWidget(_buildScreen(authViewModel, scanService, registerUseCase));
+        await tester.pumpWidget(_buildScreen(authViewModel, scanService, registerUseCase));
 
-      await tester.tap(find.text('Escanear QR Code'));
-      await tester.pump();
-      await tester.pump(const Duration(milliseconds: 600));
+        await tester.tap(find.text('Escanear QR Code'));
+        await tester.pump();
+        await tester.pump(const Duration(milliseconds: 600));
 
-      expect(authViewModel.status, equals(AuthStatus.authenticated));
-      expect(authViewModel.currentUser?.userSystemModel, equals(authoritativeUser));
-      expect(find.text('Cadastro realizado com sucesso'), findsOneWidget);
-    });
+        if (!signed) {
+          expect(authViewModel.status, AuthStatus.unauthenticated);
+          expect(authViewModel.currentUser, isNull);
+          expect(find.text('Cadastro realizado com sucesso'), findsNothing);
+          return;
+        }
+        expect(authViewModel.status, equals(AuthStatus.authenticated));
+        expect(authViewModel.currentUser?.userSystemModel, equals(authoritativeUser));
+        expect(find.text('Cadastro realizado com sucesso'), findsOneWidget);
+      });
+    }
   });
 }
 

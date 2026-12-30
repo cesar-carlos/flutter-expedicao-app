@@ -12,6 +12,12 @@ de separação abertas. A troca de operador ou servidor invalida consultas e
 avisos anteriores. Se a conexão mudar durante um envio ou uma releitura,
 o coletor aguarda o término e consulta a pendência na sessão mais recente.
 
+Antes de emitir `separacao.carrinho.salvar` ou `separacao.carrinho.cancelar`,
+o coletor mede o pacote completo em UTF-8, incluindo o prefixo `42`, o nome
+do evento e o envelope serializado como string JSON. Acima de 8 MiB,
+interrompe antes de marcar o envio, sem dividir a operação ou deixar uma
+tentativa incerta. Revise o carrinho antes de confirmar novamente.
+
 ## Precisão e conferência do estágio
 
 Para salvar e cancelar, a quantidade recebida como texto decimal mantém
@@ -24,14 +30,18 @@ A recuperação verifica o histórico, cadastro, leituras de todas as páginas,
 progresso, documento, percurso, recibo e auditoria aplicável. Antes de uma
 nova confirmação, o estágio precisa ser o último uso. Na recuperação de
 um estágio encerrado, aceita reutilização SE ou CO somente se o uso posterior
-começar depois do encerramento original e o cadastro corresponder ao uso
+respeitar a ordem de encerramento e o cadastro corresponder ao uso
 mais recente. Se o último estágio SE estiver separado, o coletor consulta
 o progresso do documento desse estágio e aplica as
 [regras de cadastro e avanço do percurso](finalizacao-separacao.md#avisos-reconexão-e-avanço-do-percurso).
 
 Mesmo sem reutilização, o encerramento deve ter horário válido e não pode
-anteceder a abertura. Horários simultâneos entre usos, sobrepostos ou inválidos mantêm o
-bloqueio. Os itens e a auditoria continuam vinculados ao estágio original.
+anteceder a abertura. Para cada uso intermediário, confira início e fim em ordem cronológica.
+Quando o início de um uso coincidir com o fim do anterior, aceite somente
+o item maior no mesmo percurso. Se os dois começaram no mesmo segundo,
+o item menor precisa ter terminado naquele instante. Empate entre percursos,
+encerramento ausente, sobreposição ou horário inválido mantêm o bloqueio.
+Os itens e a auditoria continuam vinculados ao estágio original.
 Mesmo após resposta de sucesso, o coletor compara item, produto, unidade,
 quantidade exata, separador, situação esperada e a sessão da leitura
 quando presente na foto. Fotos antigas sem `SessionId` continuam válidas.

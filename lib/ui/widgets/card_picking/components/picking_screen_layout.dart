@@ -203,7 +203,7 @@ class _NextItemViewData {
 
 class _QuantitySelectorViewData {
   final String? nextItemId;
-  final num maxQuantity;
+  final String maxQuantity;
   final String? remaining;
 
   _QuantitySelectorViewData({this.nextItemId, required this.maxQuantity, this.remaining});
@@ -212,7 +212,7 @@ class _QuantitySelectorViewData {
     final nextItem = vm.nextItem;
     return _QuantitySelectorViewData(
       nextItemId: nextItem?.item,
-      maxQuantity: vm.maxQuantityForNextItem,
+      maxQuantity: vm.maxQuantityForNextItem.wireValue,
       remaining: nextItem?.physicalTarget.remainingAfter(vm.picked(nextItem.item)).wireValue,
     );
   }

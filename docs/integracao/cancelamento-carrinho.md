@@ -6,9 +6,10 @@ O cancelamento integral exige o evento transacional mesmo sem faltas.
 
 Antes da confirmação, valide o estágio SE aberto e consulte todas as páginas
 dos itens do carrinho. A presença de FN nesse estágio impede o envio (`50092`).
-Para cada QE, identifique uma única linha solicitada
-por empresa, separação, produto e unidade. Consulte o contexto de correção
-pelo item solicitado e confira `ItemMarca`, total, autoria, carrinho, percurso
+Para cada QE, procure as linhas da empresa e separação com o produto e a
+unidade da marca. Quando houver mais de uma, consulte o contexto de correção
+das linhas com falta igual à quantidade da marca. Exija um único vínculo
+por `ItemMarca` e confira total, autoria, carrinho, percurso
 e estágio. Só o autor pode cancelar a QE, inclusive quando o operador é
 supervisor. Preserve a `VersaoQuebra` original com prefixo `0x` e 16 dígitos
 hexadecimais.
@@ -24,6 +25,29 @@ vazia ao abrir o diálogo, envie `Quebras: []` mesmo que outra sessão tenha
 criado uma QE antes do aceite. O servidor deve recusar o conjunto desatualizado.
 Com a função de falta desativada, só é possível cancelar carrinho sem QE. Nenhuma falha autoriza
 substituir a operação por gravações avulsas.
+
+## Prova da exclusão individual
+
+Atualize primeiro o servidor. A consulta usa a estrutura existente da base.
+Antes de emitir a exclusão, [ShortageDeletion](../../lib/domain/services/shortage_deletion.dart)
+preserva a identidade no Hive com servidor, login, operador, linha, produto,
+unidade e versão. Após o recibo ou uma resposta incerta, use apenas
+`separacao.falta.exclusao.consulta`. Na reconexão ou após reiniciar, o
+operador deve autenticar-se na empresa e no setor originais. A revisão
+continua disponível mesmo com novos lançamentos F9 desligados.
+
+- Envie `Session`, `ResponseIn` e `Where` em lista de pares `key` e `value`.
+  As dez chaves são `CodEmpresa`, `CodSepararEstoque`, `Item` solicitado,
+  `CodUsuario` autor, `CodSetorEstoqueUsuario` (zero se nulo), `Ocorrencia`,
+  `ItemMarca`, `CodCarrinho`, `CodCarrinhoPercurso` e `ItemCarrinhoPercurso`.
+- Exija uma linha em `Data` com essas chaves, `Cancelada: true` e
+  `Falta: "0.0000"`. Compare o UUID da ocorrência sem distinguir maiúsculas.
+  [ScanReview](../../lib/data/repositories/scan_review.dart) confere a ausência
+  da marca, o espelho zerado, o estágio e a cobertura dos saldos atuais.
+- Atualize as grades e confirme a prova novamente antes de retirar a pendência.
+  Uma consulta vazia, divergente ou indisponível mantém o bloqueio para revisão.
+  Sem recibo, informe somente a remoção comprovada. A consulta não identifica
+  qual tentativa removeu a marca. Nunca repita o `delete` na recuperação.
 
 ## Recibo e reconciliação
 

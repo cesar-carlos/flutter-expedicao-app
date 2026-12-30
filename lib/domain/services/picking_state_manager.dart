@@ -43,15 +43,13 @@ class PickingStateManager extends ChangeNotifier {
     notifyListeners();
   }
 
-  void updateItemQuantityAndAddPending(String itemId, num quantityToAdd, DateTime timestamp) {
+  void updateItemQuantityAndAddPending(String itemId, StockShortageQuantity quantityToAdd, DateTime timestamp) {
     final current = _state.picked(itemId);
-    _state = _state
-        .updateExact(itemId, current + StockShortageQuantity.parse(quantityToAdd.toString()))
-        .addPendingOperation(itemId, quantityToAdd, timestamp);
+    _state = _state.updateExact(itemId, current + quantityToAdd).addPendingOperation(itemId, quantityToAdd, timestamp);
     notifyListeners();
   }
 
-  void addPendingOperation(String itemId, num quantity, DateTime timestamp) {
+  void addPendingOperation(String itemId, StockShortageQuantity quantity, DateTime timestamp) {
     _state = _state.addPendingOperation(itemId, quantity, timestamp);
     notifyListeners();
   }
@@ -73,11 +71,11 @@ class PickingStateManager extends ChangeNotifier {
 
   void revertQuantityAndMarkOperationFailed(
     String itemId,
-    num quantityToRevert,
+    StockShortageQuantity quantityToRevert,
     DateTime timestamp,
     String? errorMessage,
   ) {
-    final reverted = _state.picked(itemId).remainingAfter(StockShortageQuantity.parse(quantityToRevert.toString()));
+    final reverted = _state.picked(itemId).remainingAfter(quantityToRevert);
     _state = _state
         .updateExact(itemId, reverted)
         .updateOperationStatus(itemId, timestamp, PendingOperationStatus.failed, errorMessage: errorMessage);

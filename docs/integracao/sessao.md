@@ -24,12 +24,11 @@ autenticação. Isso vale também para falha de confirmação do QR.
 
 A queda de conexão suspende a edição. Uma operação iniciada antes da
 queda continua inválida após reconectar. O coletor relê o perfil do
-operador por empresa e usuário, sem cache. Com credencial em memória,
-a consulta exige confirmação de prova assinada. Sem a credencial, a
-restauração e a reconexão também exigem consulta exata e a fila permanece
-desabilitada. A recuperação de pendências por UUID continua disponível.
-Restaurar uma sessão em disco só inicia essa recuperação após validar
-o perfil. Falha de confirmação ou vínculo divergente encerra a sessão.
+operador por empresa e usuário, sem cache, com prova assinada em
+`X-Fila-Refresh`. Se a credencial em memória tiver expirado ou se o app
+reiniciar sem ela, faça novo login. O perfil salvo não libera a edição.
+A recuperação das pendências começa após confirmar o perfil na sessão
+atual. Falha de confirmação ou vínculo divergente encerra a sessão.
 A reconexão não solicita nova atribuição.
 
 Para a assinatura de uma atribuição e a retomada do documento, veja

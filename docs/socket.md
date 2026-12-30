@@ -31,7 +31,7 @@ como **Apenas referência** (sem uso no móvel) ou **Apenas proteção**
 | <a id="f7-e-f8-por-setor-em-outro-coletor"></a>[F7 e F8 remotos por setor](integracao/lotes-setor.md) | `separacao.carrinho.reconferirTudo.listen` `separacao.carrinho.separarTudo.listen` |
 | <a id="recuperação-de-sp-e-f9"></a>[Recuperação SP e F9 por UUID](integracao/recuperacao-sp-f9.md) | `separacao.falta.cobertura` `separacao.falta.correcao.resolver` `separacao.falta.registro.resolver` `separacao.item.bipar.resolver` |
 | [Impressão de ticket](integracao/impressao.md) | `separar.estoque.item.impresso.consulta` |
-| <a id="exclusão-física-e-saldo"></a>Lixeira de [SP](integracao/bipagem.md#exclusão-física-e-saldo) ou [QE](integracao/cancelamento-carrinho.md) | `separacao.item.delete` |
+| <a id="exclusão-física-e-saldo"></a>Lixeira de [SP](integracao/bipagem.md#exclusão-física-e-saldo) ou [QE](integracao/cancelamento-carrinho.md) | `separacao.item.delete` `separacao.falta.exclusao.consulta` |
 | <a id="bipagem-individual"></a>[Bipagem SP](integracao/bipagem.md) | `separacao.item.bipar` `separacao.item.insert.listen` `separar.item.consulta.update.listen` `separar.item.select` |
 | <a id="recuperação-pelo-f11-do-desktop"></a>[F11 remoto e sobras pendentes](integracao/recuperacao-f11.md) | `separacao.carrinho.recuperar.bloqueios` `separacao.carrinho.recuperar.itens.listen` `separacao.carrinho.recuperar.listen` |
 | <a id="salvamento-transacional"></a>[Salvar o carrinho SE](integracao/salvamento.md) | `separacao.carrinho.salvar` `separacao.carrinho.salvar.listen` |

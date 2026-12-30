@@ -45,7 +45,56 @@ class ScanReview {
 
   // O UUID prova a decisão. O saldo atual pode refletir outra correção,
   // exclusão de QE ou cancelamento posterior à primeira confirmação.
-  Future<void> reviewShortage(ScanPayload row, {bool Function()? current}) async {
+  Future<void> proveDeletion(ScanPayload row) async {
+    const fields = [
+      'CodEmpresa',
+      'CodSepararEstoque',
+      'Item',
+      'CodUsuario',
+      'CodSetorEstoqueUsuario',
+      'Ocorrencia',
+      'ItemMarca',
+      'CodCarrinho',
+      'CodCarrinhoPercurso',
+      'ItemCarrinhoPercurso',
+    ];
+    final query = QueryBuilder();
+    for (final field in fields) {
+      final value = row[field];
+      final valid = switch (field) {
+        'Ocorrencia' =>
+          value is String && RegExp(r'^[\da-fA-F]{8}-(?:[\da-fA-F]{4}-){3}[\da-fA-F]{12}$').hasMatch(value),
+        'Item' || 'ItemMarca' || 'ItemCarrinhoPercurso' => validScanItem(value),
+        _ => value is int && value >= (field == 'CodSetorEstoqueUsuario' ? 0 : 1) && value <= 2147483647,
+      };
+      if (!valid) _invalid();
+      query.equals(field, value);
+    }
+    final rows = await SocketRequestHelper.select<ScanPayload>(
+      baseEvent: 'separacao.falta.exclusao.consulta',
+      queryBuilder: query,
+      fromJson: (data) => data,
+      socket: socket,
+    );
+    if (rows.length != 1 ||
+        rows.single.length != 12 ||
+        rows.single['Cancelada'] != true ||
+        rows.single['Falta'] != '0.0000' ||
+        fields.any((field) {
+          final actual = rows.single[field];
+          if (field == 'Ocorrencia') {
+            return actual is! String || actual.toLowerCase() != row[field].toString().toLowerCase();
+          }
+          return (row[field] is int && actual is! int) || actual != row[field];
+        })) {
+      throw DataFailure(
+        code: 'QE_PENDING',
+        message: 'Exclusão de falta não comprovada. Confira a marca e a ocorrência.',
+      );
+    }
+  }
+
+  Future<void> reviewShortage(ScanPayload row, {bool Function()? current, bool deletion = false}) async {
     void check() {
       if (current?.call() == false) _invalid();
     }
@@ -92,6 +141,13 @@ class ScanReview {
           !const {'SP', 'FN', 'CA', 'QE'}.contains(scan.situacao.code)) {
         _invalid();
       }
+    }
+    if (deletion &&
+        (items.contains(row['ItemMarca']) ||
+            line.exactShortage.isPositive ||
+            line.codProduto != row['CodProduto'] ||
+            line.codUnidadeMedida != row['CodUnidadeMedida'])) {
+      _invalid();
     }
     await _coverage(row, line, check);
     final latest = await readLine();

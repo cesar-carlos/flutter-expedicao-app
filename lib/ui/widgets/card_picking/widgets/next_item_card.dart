@@ -333,7 +333,10 @@ class NextItemCard extends StatelessWidget {
           height: 1.2,
         ),
         children: [
-          TextSpan(text: '${unidade.codUnidadeMedida}/${unidade.fatorConversao.toStringAsFixed(0)} '),
+          TextSpan(
+            text:
+                '${unidade.codUnidadeMedida}/${(unidade.factorText ?? unidade.fatorConversao.toString()).replaceFirst(RegExp(r'\.0+$'), '').replaceAll('.', ',')} ',
+          ),
           TextSpan(
             text: unidade.codigoBarras ?? '',
             style: AppFonts.inter(fontWeight: FontWeight.bold, color: barcodeColor),

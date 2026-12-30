@@ -22,6 +22,8 @@ final class StockShortageQuantity implements Comparable<StockShortageQuantity> {
     return StockShortageQuantity._(value);
   }
 
+  static final maximum = StockShortageQuantity.parse('99999999999999.9999');
+  static final one = StockShortageQuantity.parse('1');
   static final zero = StockShortageQuantity._(BigInt.zero);
   num get numeric => scaledValue % BigInt.from(10000) == BigInt.zero
       ? (scaledValue ~/ BigInt.from(10000)).toInt()

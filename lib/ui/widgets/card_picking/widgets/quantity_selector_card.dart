@@ -1,3 +1,4 @@
+import 'package:data7_expedicao/domain/models/stock_shortage_quantity.dart';
 import 'dart:async' show Timer;
 import 'package:material_ui/material_ui.dart';
 import 'package:flutter/services.dart';
@@ -35,7 +36,7 @@ class _QuantitySelectorCardState extends State<QuantitySelectorCard> {
 
   static const Duration _repeatInterval = Duration(milliseconds: 100);
 
-  static const int _minQuantity = 1;
+  static final _minQuantity = StockShortageQuantity.one;
 
   @override
   void didUpdateWidget(covariant QuantitySelectorCard oldWidget) {
@@ -46,10 +47,9 @@ class _QuantitySelectorCardState extends State<QuantitySelectorCard> {
       _lastNextItemId = newNextItemId;
       if (!mounted) return;
       if (vm != null && widget.controller.text.isNotEmpty) {
-        final current = num.tryParse(widget.controller.text.replaceAll(',', '.')) ?? _minQuantity;
         final max = vm.maxQuantityForNextItem;
-        if (current <= max) return;
-        widget.controller.text = max.toString().replaceAll('.', ',');
+        if (_currentQuantity.compareTo(max) <= 0) return;
+        widget.controller.text = max.display;
         widget.controller.selection = TextSelection.fromPosition(TextPosition(offset: widget.controller.text.length));
       }
     }
@@ -90,33 +90,31 @@ class _QuantitySelectorCardState extends State<QuantitySelectorCard> {
     );
   }
 
-  num get _maxQuantity => widget.viewModel?.maxQuantityForNextItem ?? 999;
-
-  num get _currentQuantity => num.tryParse(widget.controller.text.replaceAll(',', '.')) ?? _minQuantity;
+  StockShortageQuantity get _maxQuantity => widget.viewModel?.maxQuantityForNextItem ?? StockShortageQuantity.maximum;
+  StockShortageQuantity get _currentQuantity {
+    try {
+      return StockShortageQuantity.parse(widget.controller.text, localized: true);
+    } on StockShortageQuantityFailure {
+      return _minQuantity;
+    }
+  }
 
   void _incrementOnce() {
     if (!mounted) return;
     final current = _currentQuantity;
     final max = _maxQuantity;
-
-    if (current < max) {
-      widget.controller.text = (current + 1)
-          .clamp(0.0001, max)
-          .toStringAsFixed(4)
-          .replaceFirst(RegExp(r'\.?0+$'), '')
-          .replaceAll('.', ',');
+    if (current.compareTo(max) < 0) {
+      widget.controller.text = max.remainingAfter(current).compareTo(_minQuantity) <= 0
+          ? max.display
+          : (current + _minQuantity).display;
     }
   }
 
   void _decrementOnce() {
     if (!mounted) return;
     final current = _currentQuantity;
-
-    if (current > _minQuantity) {
-      widget.controller.text = (current - 1)
-          .toStringAsFixed(4)
-          .replaceFirst(RegExp(r'\.?0+$'), '')
-          .replaceAll('.', ',');
+    if (current.compareTo(_minQuantity) > 0) {
+      widget.controller.text = current.remainingAfter(_minQuantity).display;
     }
   }
 
@@ -135,7 +133,7 @@ class _QuantitySelectorCardState extends State<QuantitySelectorCard> {
             _stopIncrementing();
             return;
           }
-          if (_isIncrementing && _currentQuantity < _maxQuantity) {
+          if (_isIncrementing && _currentQuantity.compareTo(_maxQuantity) < 0) {
             _incrementOnce();
           } else {
             _stopIncrementing();
@@ -166,7 +164,7 @@ class _QuantitySelectorCardState extends State<QuantitySelectorCard> {
             _stopDecrementing();
             return;
           }
-          if (_isDecrementing && _currentQuantity > _minQuantity) {
+          if (_isDecrementing && _currentQuantity.compareTo(_minQuantity) > 0) {
             _decrementOnce();
           } else {
             _stopDecrementing();
@@ -261,7 +259,7 @@ class _QuantitySelectorCardState extends State<QuantitySelectorCard> {
   Widget _buildQuantityField(ColorScheme colorScheme) {
     final currentQuantity = _currentQuantity;
     final maxQuantity = _maxQuantity;
-    final exceedsMax = currentQuantity > maxQuantity;
+    final exceedsMax = currentQuantity.compareTo(maxQuantity) > 0;
     final borderColor = exceedsMax ? AppColors.error : (widget.enabled ? AppColors.warning : colorScheme.outline);
 
     return Expanded(
@@ -273,20 +271,19 @@ class _QuantitySelectorCardState extends State<QuantitySelectorCard> {
         textAlign: TextAlign.center,
         inputFormatters: [
           TextInputFormatter.withFunction(
-            (oldValue, newValue) => RegExp(r'^\d{0,4}([,.]\d{0,4})?$').hasMatch(newValue.text) ? newValue : oldValue,
+            (oldValue, newValue) => RegExp(r'^\d{0,14}([,.]\d{0,4})?$').hasMatch(newValue.text) ? newValue : oldValue,
           ),
         ],
         onChanged: (value) {
           if (value.isEmpty) {
-            widget.controller.text = _minQuantity.toString();
+            widget.controller.text = _minQuantity.display;
             widget.controller.selection = TextSelection.fromPosition(
               TextPosition(offset: widget.controller.text.length),
             );
             return;
           }
-          final parsedQuantity = num.tryParse(value.replaceAll(',', '.'));
-          if (parsedQuantity != null && parsedQuantity > _maxQuantity) {
-            widget.controller.text = _maxQuantity.toString().replaceAll('.', ',');
+          if (_currentQuantity.compareTo(_maxQuantity) > 0) {
+            widget.controller.text = _maxQuantity.display;
             widget.controller.selection = TextSelection.fromPosition(
               TextPosition(offset: widget.controller.text.length),
             );
@@ -310,7 +307,7 @@ class _QuantitySelectorCardState extends State<QuantitySelectorCard> {
             borderRadius: BorderRadius.circular(8),
             borderSide: BorderSide(color: colorScheme.outline),
           ),
-          errorText: exceedsMax ? 'Máximo: $maxQuantity' : null,
+          errorText: exceedsMax ? 'Máximo: ${maxQuantity.display}' : null,
           errorMaxLines: 1,
           contentPadding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
           fillColor: widget.enabled ? null : colorScheme.surfaceContainerHighest,
@@ -341,7 +338,7 @@ class _QuantitySelectorCardState extends State<QuantitySelectorCard> {
 
     final helpText = remaining != null
         ? 'Quantidade restante a separar: $remaining'
-        : 'Defina a quantidade que será separada (máximo: $maxQuantity)';
+        : 'Defina a quantidade que será separada (máximo: ${maxQuantity.display})';
 
     return Text(
       helpText,

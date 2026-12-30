@@ -81,7 +81,33 @@ void main() {
     });
   }
 
-  test('should recheck exact company without a ticket and block actions until confirmed', () async {
+  for (final linked in [true, false]) {
+    test('sem prova não restaura edição nem libera após vínculo (vinculado $linked)', () async {
+      final api = _Api();
+      final sessions = _FakeUserSessionService(
+        session: linked
+            ? account.copyWith(userSystemModel: profile)
+            : AppUser(codLoginApp: 9, ativo: Situation.ativo, nome: 'Ana'),
+      );
+      final vm = AuthViewModel(
+        loginUserUseCase: LoginUserUseCase(_FakeUserRepository()),
+        userSessionService: sessions,
+        userSystemRepository: UserSystemRepositoryImpl(apiService: api),
+        hasCredential: (_) => false,
+      );
+      addTearDown(vm.dispose);
+      await vm.checkAuthStatus();
+      if (!linked) {
+        expect(vm.status, AuthStatus.needsUserSelection);
+        await vm.updateUserAfterSelection(account.copyWith(userSystemModel: profile));
+      }
+      expect(vm.status, AuthStatus.unauthenticated);
+      expect(sessions.session, isNull);
+      expect(api.queries, isEmpty);
+    });
+  }
+
+  test('should recheck exact company with a ticket and block actions until confirmed', () async {
     final access = OperatorAccess();
     final active = ActiveSeparations()..access = access;
     final sessions = _FakeUserSessionService(session: account.copyWith(userSystemModel: profile));
@@ -91,7 +117,7 @@ void main() {
       userSessionService: sessions,
       userSystemRepository: UserSystemRepositoryImpl(apiService: api),
       access: access,
-      hasCredential: (_) => false,
+      hasCredential: (_) => true,
     );
     addTearDown(vm.dispose);
     final initial = vm.checkAuthStatus();
@@ -105,7 +131,7 @@ void main() {
     await vm.queueConnectionChanged(false);
     final reconnect = vm.queueConnectionChanged(true);
     expect(allowed(), isFalse);
-    expect(api.queries, [(1, false), (1, false)]);
+    expect(api.queries, [(1, true), (1, true)]);
     expect(
       active.prepareMutation('separacao.item.bipar', {'CodEmpresa': 1, 'CodSepararEstoque': 32}),
       throwsStateError,
@@ -132,6 +158,7 @@ void main() {
       loginUserUseCase: LoginUserUseCase(_FakeUserRepository()),
       userSessionService: sessions,
       userSystemRepository: UserSystemRepositoryImpl(apiService: api),
+      hasCredential: (_) => true,
     );
     addTearDown(vm.dispose);
     final initial = vm.checkAuthStatus();
@@ -155,13 +182,14 @@ void main() {
       loginUserUseCase: LoginUserUseCase(_FakeUserRepository()),
       userSessionService: sessions,
       userSystemRepository: UserSystemRepositoryImpl(apiService: api),
+      hasCredential: (_) => true,
     );
     addTearDown(vm.dispose);
     await vm.checkAuthStatus();
     final selected = UserSystemModel.fromJson({...profile.toMap(), 'CodLoginApp': null, 'CodEmpresa': 2});
     final pending = vm.updateUserAfterSelection(account.copyWith(userSystemModel: selected));
     expect(sessions.savedSessions, isEmpty);
-    expect(api.queries, [(2, false)]);
+    expect(api.queries, [(2, true)]);
     api.responses.single.complete(
       UserSystemModel.fromJson({...profile.toMap(), 'CodEmpresa': 2, 'CodSetorEstoque': 7}),
     );
@@ -169,7 +197,7 @@ void main() {
     expect(sessions.savedSessions.single.userSystemModel?.codSetorEstoque, 7);
     await expectLater(vm.updateUserAfterSelection(account.copyWith(userSystemModel: profile)), throwsStateError);
     expect(vm.currentUser?.userSystemModel?.codEmpresa, 2);
-    expect(vm.queueReady, isFalse);
+    expect(vm.queueReady, isTrue);
   });
 
   test(
@@ -403,6 +431,7 @@ void main() {
       );
       final repository = _FakeUserSystemRepository(user: authoritativeUser);
       final viewModel = AuthViewModel(
+        hasCredential: (_) => true,
         loginUserUseCase: LoginUserUseCase(_FakeUserRepository()),
         userSessionService: sessionService,
         userSystemRepository: repository,

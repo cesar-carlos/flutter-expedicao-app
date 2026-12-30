@@ -1,3 +1,4 @@
+import 'package:data7_expedicao/domain/models/stock_shortage_quantity.dart';
 import 'package:zard/zard.dart';
 
 import 'package:data7_expedicao/core/validation/schemas/common_schemas.dart';
@@ -18,17 +19,16 @@ class AddItemSeparationParamsSchema {
         'NomeSeparador': CommonSchemas.nonEmptyStringSchema,
         'CodProduto': CommonSchemas.integerSchema,
         'CodUnidadeMedida': CommonSchemas.nonEmptyStringSchema,
-        'Quantidade': z.double()
-            .min(0.0001, message: 'Quantidade deve ser maior que zero')
-            .max(9999.9999, message: 'Quantidade não pode exceder 9999.9999'),
+        'Quantidade': z.double().min(0.0001, message: 'Quantidade deve ser maior que zero'),
         'Observacao': CommonSchemas.optionalStringSchema,
       })
       .refine((value) {
-        final quantidade = value['Quantidade'] as double;
-        final quantidadeStr = quantidade.toStringAsFixed(4);
-        final quantidadeParsed = double.parse(quantidadeStr);
-        return (quantidade - quantidadeParsed).abs() <= 0.0001;
-      }, message: 'Quantidade deve ter no máximo 4 casas decimais');
+        try {
+          return StockShortageQuantity.parse(value['Quantidade'].toString()).isPositive;
+        } on StockShortageQuantityFailure {
+          return false;
+        }
+      }, message: 'Quantidade deve ter até 14 inteiros e 4 casas decimais');
 
   static Map<String, dynamic> validate(Map<String, dynamic> data) {
     try {

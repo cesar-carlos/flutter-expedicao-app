@@ -277,6 +277,43 @@ void main() {
     expect(find.text('Bipar'), findsOneWidget);
   });
 
+  testWidgets('retorno sem reconexão reconsulta o ERP mesmo fora do carrinho', (tester) async {
+    final reply = Completer<CancellationStatus>();
+    var reads = 0;
+    final active = ActiveSeparations()
+      ..enableLock(
+        (_, _) async {
+          if (++reads > 1) return reply.future;
+          return CancellationStatus.parse({
+            ...keys,
+            'Situacao': 'SEPARANDO',
+            'Bloqueado': false,
+            'SegundosRestantes': 0,
+          });
+        },
+        (_, _) {},
+        (_, _) {},
+      );
+    active.lock!.connection(true);
+    await tester.pumpWidget(
+      MaterialApp(
+        home: SeparationAccess(active: active, company: 1, document: 32, child: const Text('Editar')),
+      ),
+    );
+    await tester.pump();
+    expect(find.text('Editar'), findsOneWidget);
+    tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.inactive);
+    tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.resumed);
+    await tester.pump();
+    expect(reads, 2);
+    expect(find.text('Editar'), findsNothing);
+    reply.complete(
+      CancellationStatus.parse({...keys, 'Situacao': 'CANCELADA', 'Bloqueado': false, 'SegundosRestantes': 0}),
+    );
+    await tester.pump();
+    expect(find.text('Editar'), findsNothing);
+  });
+
   testWidgets('reserva livre com documento encerrado exige nova consulta editável para montar o scanner', (
     tester,
   ) async {

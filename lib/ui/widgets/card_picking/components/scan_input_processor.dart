@@ -47,7 +47,6 @@ class ScanInputProcessor {
 
   Future<void> handleSuccessfulItemAddition(
     SeparateItemConsultationModel item,
-    num quantity,
     void Function() onResetQuantity,
     void Function() onInvalidateCache,
     Future<void> Function() onCheckSectorCompletion,

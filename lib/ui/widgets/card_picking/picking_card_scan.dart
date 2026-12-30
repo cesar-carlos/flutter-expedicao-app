@@ -498,11 +498,11 @@ class _PickingCardScanState extends State<PickingCardScan> with AutomaticKeepAli
 
       _scanController.clear();
 
-      final num inputQuantity;
+      final StockShortageQuantity inputQuantity;
       try {
         final value = StockShortageQuantity.parse(_quantityController.text, localized: true);
         if (!value.isPositive) throw const StockShortageQuantityFailure();
-        inputQuantity = value.numeric;
+        inputQuantity = value;
       } on StockShortageQuantityFailure {
         _dialogManager.showErrorDialog(
           barcode,
@@ -530,8 +530,8 @@ class _PickingCardScanState extends State<PickingCardScan> with AutomaticKeepAli
   Future<bool> _addItemToSeparation(
     SeparateItemConsultationModel item,
     String barcode,
-    num quantity,
-    num originalQuantity,
+    StockShortageQuantity quantity,
+    StockShortageQuantity originalQuantity,
   ) async {
     try {
       final result = await widget.viewModel.addScannedItem(itemId: item.item, quantity: quantity);
@@ -544,7 +544,6 @@ class _PickingCardScanState extends State<PickingCardScan> with AutomaticKeepAli
 
         await _scanProcessor.handleSuccessfulItemAddition(
           item,
-          quantity,
           _resetQuantityIfNeeded,
           _invalidateCartStatusCache,
           () async {},

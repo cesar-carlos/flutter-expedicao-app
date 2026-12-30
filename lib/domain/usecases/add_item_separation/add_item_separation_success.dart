@@ -39,7 +39,7 @@ class AddItemSeparationSuccess {
   }
 
   String get createdItemInfo {
-    return 'Item ${createdSeparationItem.item} - ${createdSeparationItem.quantidade.toStringAsFixed(4)} ${createdSeparationItem.codUnidadeMedida}';
+    return 'Item ${createdSeparationItem.item} - ${createdSeparationItem.exactQuantity.wireValue} ${createdSeparationItem.codUnidadeMedida}';
   }
 
   String get updateInfo {
@@ -60,7 +60,7 @@ class AddItemSeparationSuccess {
   DateTime get separationDate => createdSeparationItem.dataSeparacao;
 
   String get operationSummary {
-    return 'Produto $codProduto: +${addedQuantity.toStringAsFixed(4)} '
+    return 'Produto $codProduto: +${createdSeparationItem.exactQuantity.wireValue} '
         '(Total: ${updatedSeparateItem.exactPhysical.wireValue}/${updatedSeparateItem.exactQuantity.wireValue})';
   }
 
@@ -68,10 +68,10 @@ class AddItemSeparationSuccess {
     return {
       'operation': 'ADD_ITEM_SEPARATION',
       'codProduto': codProduto,
-      'quantidade_adicionada': addedQuantity,
-      'quantidade_total_separada': newTotalSeparationQuantity,
-      'quantidade_total_item': updatedSeparateItem.quantidade,
-      'quantidade_restante': remainingAvailableQuantity,
+      'quantidade_adicionada': createdSeparationItem.exactQuantity.wireValue,
+      'quantidade_total_separada': updatedSeparateItem.exactPhysical.wireValue,
+      'quantidade_total_item': updatedSeparateItem.exactQuantity.wireValue,
+      'quantidade_restante': updatedSeparateItem.available.wireValue,
       'percentual_separacao': separationPercentage,
       'separador': separatorName,
       'data_separacao': separationDate.toIso8601String(),
@@ -93,7 +93,7 @@ class AddItemSeparationSuccess {
     }
 
     if (addedQuantity < 1.0) {
-      warnings.add('Quantidade separada muito pequena (${addedQuantity.toStringAsFixed(4)})');
+      warnings.add('Quantidade separada muito pequena (${createdSeparationItem.exactQuantity.wireValue})');
     }
 
     return warnings;

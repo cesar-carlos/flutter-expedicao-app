@@ -105,12 +105,14 @@ class _SeparationAccessState extends State<SeparationAccess> with WidgetsBinding
   void didChangeAppLifecycleState(AppLifecycleState state) {
     if (state != AppLifecycleState.resumed ||
         !mounted ||
-        widget.cart == null ||
         _identity != widget.active.identity ||
         widget.active.cancelled(widget.company, widget.document)) {
       return;
     }
-    unawaited(widget.active.recovery?.refresh((widget.company, widget.document), suspend: true));
+    unawaited(widget.active.lock?.refresh(widget.company, widget.document));
+    if (widget.cart != null) {
+      unawaited(widget.active.recovery?.refresh((widget.company, widget.document), suspend: true));
+    }
   }
 
   @override

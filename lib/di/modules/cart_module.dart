@@ -1,3 +1,4 @@
+import 'package:data7_expedicao/domain/services/shortage_deletion.dart';
 import 'package:data7_expedicao/domain/services/active_separations.dart';
 import 'package:data7_expedicao/domain/usecases/check_separation_user_sector_link/check_separation_user_sector_link_usecase.dart';
 import 'package:data7_expedicao/domain/services/cart_edit_guard.dart';
@@ -60,6 +61,7 @@ void registerCartModule(GetIt locator) {
   );
   locator.registerLazySingleton<CancelCartUseCase>(
     () => CancelCartUseCase(
+      deletion: locator<ShortageDeletion>(),
       beginEdit: locator<ActiveSeparations>().beginEdit,
       version: locator<CartEditGuard>().version,
       generation: () => locator<DocumentFinalizationEvents>().generation,

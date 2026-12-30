@@ -74,12 +74,11 @@ class StartSeparationUseCase {
       }
 
       final existing = await _findExistingCartRoute(params);
-      if (separation.situacao == ExpeditionSituation.separando && existing != null && await current()) {
-        return success(StartSeparationSuccess.create(createdCartRoute: existing, updatedSeparation: separation));
-      }
-      if (separation.situacao != ExpeditionSituation.aguardando) {
+      final resuming = separation.situacao == ExpeditionSituation.separando && existing != null;
+      if (!resuming && separation.situacao != ExpeditionSituation.aguardando) {
         return failure(StartSeparationFailure.separationNotInAwaitingStatus(separation.situacaoDescription));
       }
+      if (!await current()) return failure(AuthFailure.unauthenticated());
       int routeId;
       try {
         routeId = await command.start(
@@ -93,7 +92,7 @@ class StartSeparationUseCase {
         AppLogger.warning('Início sem recibo', tag: 'StartSeparationUseCase', error: error, stackTrace: stack);
         if (!await current()) return failure(DataFailure(message: 'Sessão alterada. Consulte a fila novamente.'));
         final (doc, route) = await (_findSeparation(params), _findExistingCartRoute(params)).wait;
-        if (doc?.situacao == ExpeditionSituation.separando && route != null) {
+        if (!resuming && doc?.situacao == ExpeditionSituation.separando && route != null) {
           return failure(StartSeparationFailure.separationAlreadyStarted(route.codCarrinhoPercurso));
         }
         rethrow;

@@ -26,6 +26,7 @@ class StockShortageViewModel extends ChangeNotifier {
   });
 
   StockShortageContext? context;
+  bool deletionVerified = false;
   StockShortageCommand? pending;
   bool busy = false;
   bool saved = false;
@@ -111,6 +112,7 @@ class StockShortageViewModel extends ChangeNotifier {
     busy = true;
     error = null;
     saved = false;
+    deletionVerified = false;
     isCorrection = correction;
     _notify();
     try {
@@ -200,7 +202,10 @@ class StockShortageViewModel extends ChangeNotifier {
       }
       _check(allowed);
       _restorePending(stored, identity, line);
-      result.fold((_) => saved = true, (failure) => error = AppFailure.forUser(failure));
+      result.fold((row) {
+        deletionVerified = row['Cancelada'] == true;
+        saved = true;
+      }, (failure) => error = AppFailure.forUser(failure));
       if (pending != null) error = 'Resultado não confirmado. ${error ?? ''} Verifique a operação anterior.';
       if (!saved && pending == null) context = null;
     } catch (failure) {

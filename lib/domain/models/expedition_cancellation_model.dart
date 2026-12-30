@@ -69,7 +69,7 @@ class ExpeditionCancellationModel {
       itemOrigem: JsonParse.parseStringOr(json['ItemOrigem'], ''),
       codMotivoCancelamento: JsonParse.parseInt(json['CodMotivoCancelamento']),
       dataCancelamento: JsonParse.parseDateTimeOr(json['DataCancelamento'], DateTime.fromMillisecondsSinceEpoch(0)),
-      horaCancelamento: JsonParse.parseStringOr(json['HoraCancelamento'], '00:00:00'),
+      horaCancelamento: JsonParse.parseStringOr(json['HoraCancelamento'], ''),
       codUsuarioCancelamento: JsonParse.parseIntOr(json['CodUsuarioCancelamento'], 0),
       nomeUsuarioCancelamento: JsonParse.parseStringOr(json['NomeUsuarioCancelamento'], ''),
       observacaoCancelamento: JsonParse.parseStringOrNull(json['ObservacaoCancelamento']),

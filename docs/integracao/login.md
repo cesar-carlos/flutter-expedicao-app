@@ -18,7 +18,7 @@ No servidor, consulte `expedicao-server/docs/http/login-app.md`, `expedicao-serv
 - O login por QR envia `Nome`, `Senha`, `CodEmpresa` e `CodUsuario` para
   `POST /expedicao/login-app/qr`. O login manual usa
   `POST /expedicao/login-app`. Ambos solicitam `X-Fila: 1`. A confirmação
-  do perfil vem de `GET /usuarios` com o par exato e, havendo credencial,
+  do perfil vem de `GET /usuarios` com o par exato e
   prova `X-Fila-Refresh` confirmada pelo servidor com `ok`.
   A consulta global `GET /expedicao/login-app` não concede permissões.
 - No login manual vinculado, a conta global pode autenticar sem receber
@@ -31,8 +31,8 @@ No servidor, consulte `expedicao-server/docs/http/login-app.md`, `expedicao-serv
   vínculo, o coletor confirma que o perfil está ativo e disponível.
   O `PUT /expedicao/login-app?CodLoginApp=…` envia `CodEmpresa` para validar
   a empresa selecionada e `CodUsuario` para o vínculo global. Uma nova
-  consulta confirma o vínculo antes de salvar. Para habilitar a fila,
-  faça novo login. Para trocar de empresa, saia e use o QR da outra empresa.
+  consulta confirma o vínculo. Sem credencial assinada, o coletor encerra
+  a seleção e exige novo login antes de liberar a operação. Para trocar de empresa, saia e use o QR da outra empresa.
 
 ## Perfil confirmado e paginação
 

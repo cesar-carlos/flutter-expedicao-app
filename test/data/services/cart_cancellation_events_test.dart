@@ -641,6 +641,7 @@ void main() {
     late _Events events;
     late _Socket socket;
     late _Routes routes;
+    final erpAudit = _Table(<ExpeditionCancellationModel>[]);
     late _Query<ExpeditionCheckConsultationModel> checks;
     late _Query<SeparateConsultationModel> documents;
     late CartCancellationEvents service;
@@ -654,6 +655,7 @@ void main() {
       events = _Events();
       socket = _Socket();
       routes = _Routes()..row = ExpeditionCartRouteModel.fromJson(context);
+      erpAudit.rows.clear();
       checks = _Query(ExpeditionCheckConsultationModel.fromJson(context));
       documents = _Query(
         SeparateConsultationModel.fromJson({
@@ -667,7 +669,15 @@ void main() {
         events,
         _Query(ExpeditionCartRouteInternshipConsultationModel.fromJson({})),
         documents,
-        finalizations: DocumentFinalizationEvents(events, socket, checks, routes, documents, receipts = _Receipts()),
+        finalizations: DocumentFinalizationEvents(
+          events,
+          socket,
+          checks,
+          routes,
+          documents,
+          receipts = _Receipts(),
+          cancellationAudit: erpAudit,
+        ),
       );
       list = [];
       detail = [];
@@ -1118,7 +1128,34 @@ void main() {
       documents.row = SeparateConsultationModel.fromJson({...documents.row.toJson(), 'Situacao': 'CANCELADA'});
       expect(await monitor.cancelledByErp(1, 12, 7), isFalse);
       expect(await monitor.cancelledByErp(2, 12, 6), isFalse);
+      expect(await monitor.cancelledByErp(1, 12, 6), isFalse);
+      final valid = {
+        ...context,
+        'CodCancelamento': 5,
+        'CodUsuarioCancelamento': 7,
+        'CodMotivoCancelamento': 2,
+        'DataCancelamento': '2026-12-12',
+        'HoraCancelamento': '12:12:12',
+      };
+      for (final change in [
+        {'ItemOrigem': '00001'},
+        {'CodMotivoCancelamento': 0},
+        {'HoraCancelamento': null},
+        {'Origem': 'CO'},
+        {'CodOrigem': 11},
+      ]) {
+        erpAudit.rows
+          ..clear()
+          ..add(ExpeditionCancellationModel.fromJson({...valid, ...change}));
+        expect(await monitor.cancelledByErp(1, 12, 6), isFalse);
+      }
+      erpAudit.rows
+        ..clear()
+        ..add(ExpeditionCancellationModel.fromJson(valid));
       expect(await monitor.cancelledByErp(1, 12, 6), isTrue);
+      erpAudit.rows.add(erpAudit.rows.first);
+      expect(await monitor.cancelledByErp(1, 12, 6), isFalse);
+      erpAudit.rows.removeLast();
       documents.beforeRead = () => socket.connectState(false);
       expect(await monitor.cancelledByErp(1, 12, 6), isFalse);
     });

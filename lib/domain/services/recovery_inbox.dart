@@ -1,6 +1,7 @@
 import 'package:data7_expedicao/domain/models/stock_shortage.dart';
 
 enum RecoveryOutcome {
+  shortageRemoved('Marca de falta removida e saldo conferido'),
   shortageApplied('F9 aplicado'),
   shortageSealed('F9 não aplicado'),
   scanApplied('Bipagem aplicada'),

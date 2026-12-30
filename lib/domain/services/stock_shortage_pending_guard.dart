@@ -9,10 +9,12 @@ class StockShortagePendingGuard {
   final IUserSessionService users;
   const StockShortagePendingGuard({required this.store, required this.config, required this.users});
 
+  String scopeFor(int user) => '${config.getApiConfig().fullUrl}|$user';
+
   Future<void> ensureResolved(int company, int separation, {String? item}) async {
     final user = (await users.loadUserSession())?.userSystemModel;
     if (user == null) throw const StockShortageFailure('Operador não identificado.');
-    final scope = '${config.getApiConfig().fullUrl}|${user.codUsuario}';
+    final scope = scopeFor(user.codUsuario);
     final pending = item == null
         ? await store.hasPending(scope, company, separation)
         : await store.read(scope, StockShortageLine(company, separation, item)) != null;

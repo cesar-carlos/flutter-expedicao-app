@@ -1,7 +1,6 @@
 import 'package:data7_expedicao/domain/services/separation_line_edits.dart';
 import 'package:data7_expedicao/domain/repositories/i_reviewed_scan_repository.dart';
 import 'package:data7_expedicao/domain/services/active_separations.dart';
-import 'package:data7_expedicao/domain/models/stock_shortage_quantity.dart';
 import 'package:data7_expedicao/domain/services/cart_registration.dart';
 import 'package:data7_expedicao/domain/services/stock_shortage_pending_guard.dart';
 import 'package:data7_expedicao/core/utils/app_logger.dart';
@@ -100,12 +99,12 @@ class AddItemSeparationUseCase {
 
       // 4. Validar quantidade disponível
       final availableQuantity = separateItem.available;
-      if (availableQuantity.compareTo(StockShortageQuantity.parse(params.quantidade.toString())) < 0) {
+      if (availableQuantity.compareTo(params.exactQuantity) < 0) {
         _recordOperationEnd(operationId, started, false);
         return failure(
           AddItemSeparationFailure.insufficientQuantity(
-            requested: params.quantidade,
-            available: availableQuantity.numeric.toDouble(),
+            requested: params.exactQuantity,
+            available: availableQuantity,
             codProduto: params.codProduto,
           ),
         );
@@ -293,6 +292,7 @@ class AddItemSeparationUseCase {
       codProduto: params.codProduto,
       codUnidadeMedida: params.codUnidadeMedida,
       quantidade: params.quantidade,
+      quantityText: params.exactQuantity.wireValue,
     );
   }
 }

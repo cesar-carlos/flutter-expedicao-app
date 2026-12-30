@@ -301,17 +301,15 @@ class SeparatedProductsViewModel extends ChangeNotifier {
           warning = '${AppFailure.forUser(error)} Confira a falta antes de confirmar novamente.';
         }
         try {
-          await Future.wait([
-            cancel.readStage(cart).then((stage) {
-              _cartStatusChanged = stage.situacao != cart.situacao;
-              _cartRouteInternshipConsultation = stage;
-            }),
-            _loadItemsForCart(cart).then((rows) {
-              _items = rows;
-            }),
-          ]);
+          final revision = _revision;
+          final (stage, rows) = await (cancel.readStage(cart), _loadItemsForCart(cart)).wait;
+          if (_disposed || revision != _revision || _documentBlocked) return false;
+          _cartStatusChanged = stage.situacao != cart.situacao;
+          _cartRouteInternshipConsultation = stage;
+          _items = rows;
           _hasError = false;
         } catch (error) {
+          _verified = false;
           warning = '${warning ?? "Exclusão confirmada."} Falha ao atualizar: ${AppFailure.forUser(error)}';
           _hasError = true;
         }

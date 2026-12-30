@@ -1,3 +1,4 @@
+import 'package:data7_expedicao/domain/services/shortage_deletion.dart';
 import 'package:data7_expedicao/domain/services/separation_line_edits.dart';
 import 'dart:async';
 import 'package:data7_expedicao/domain/services/recovery_inbox.dart';
@@ -22,6 +23,7 @@ class StockShortageUseCase {
   }
 
   final Future<void> Function(StockShortageCommand command, bool background, bool Function() current) review;
+  final ShortageDeletion? deletion;
   final IRecoveryInbox inbox;
 
   Future<Result<bool>> _decision(StockShortageCommand pending, bool Function()? current) async {
@@ -87,6 +89,7 @@ class StockShortageUseCase {
   final SeparationLineEdits lineEdits;
   StockShortageUseCase({
     SeparationLineEdits? lineEdits,
+    this.deletion,
     required this.inbox,
     this.beginEdit,
     this.guardItems,
@@ -120,10 +123,18 @@ class StockShortageUseCase {
         if (command == null ||
             command.loginId != login ||
             !current() ||
-            !const {'separacao.falta.registro', 'separacao.falta.correcao'}.contains(command.event) ||
+            !const {
+              ShortageDeletion.event,
+              'separacao.falta.registro',
+              'separacao.falta.correcao',
+            }.contains(command.event) ||
             command.payload['CodUsuario'] != user ||
             command.payload['CodSetorEstoqueUsuario'] != sector ||
             line.fields.entries.any((e) => command.payload[e.key] != e.value)) {
+          continue;
+        }
+        if (command.event == ShortageDeletion.event) {
+          await deletion?.run(scope, line, command, current, background: true);
           continue;
         }
         final decision = await _decision(command, current);
@@ -198,6 +209,15 @@ class StockShortageUseCase {
   }) async {
     if ((command.loginId ?? 0) <= 0) {
       return Failure(const StockShortageFailure('Login original da falta não identificado. Confira a pendência.'));
+    }
+    if (resolveOnly && command.event == ShortageDeletion.event) {
+      final service = deletion;
+      if (service == null) return Failure(ShortageDeletion.pending);
+      final allowed = beginEdit?.call(line.company, line.separation);
+      return safeCall(() async {
+        await service.run(scope, line, command, () => allowed?.call() != false);
+        return <String, dynamic>{...line.fields, 'Cancelada': true};
+      });
     }
     if (!const ['separacao.falta.registro', 'separacao.falta.correcao'].contains(command.event) ||
         line.fields.entries.any((entry) => command.payload[entry.key] != entry.value)) {
